@@ -14,6 +14,7 @@ on:
       - "Cargo.lock"
       - "crates/nsb/**"
       - "crates/nsb-gui/**"
+      - "crates/nsb-presets/**"
       - "README.md"
       - ".github/workflows/gui.yml"
   push:
@@ -24,6 +25,7 @@ on:
       - "Cargo.lock"
       - "crates/nsb/**"
       - "crates/nsb-gui/**"
+      - "crates/nsb-presets/**"
       - "README.md"
       - ".github/workflows/gui.yml"
 
