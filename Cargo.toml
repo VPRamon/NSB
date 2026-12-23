@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/nsb", "crates/nsb-cli", "crates/nsb-data-tools", "crates/nsb-gui", "crates/nsb-presets"]
+members = ["crates/nsb", "crates/nsb-cli", "crates/nsb-data-tools", "crates/nsb-gui", "crates/nsb-instrument", "crates/nsb-presets"]
 resolver = "2"
 
 # Physical-model regressions exercise dense authoritative spectral evaluation.

@@ -1992,6 +1992,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nsb-instrument"
+version = "0.3.0"
+dependencies = [
+ "chrono",
+ "nsb",
+ "rayon",
+ "siderust",
+ "tempoch",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nsb-presets"
 version = "0.3.0"
 dependencies = [
