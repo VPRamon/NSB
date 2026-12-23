@@ -14,6 +14,8 @@ SemVer policy, and the snapshot gate are documented in
 | --- | --- | --- |
 | `nsb` | Typed scientific models, component composition, point evaluation, threshold-window search, runtime assets, and scientific metadata | Linked by applications and the CLI |
 | `nsb-cli` | User-facing parsing, site aliases, logging, and stable output rendering | Installed as the `nsb` executable |
+| `nsb-gui` | Desktop explorer of the components over the sky and the night | Unpublished application; see its [README](../../crates/nsb-gui/README.md) |
+| `nsb-presets` | Observatory catalogue, aliases, and site profiles | Linked by `nsb-cli` and `nsb-gui` |
 | `nsb-data-tools` | Offline acquisition, transformation, validation, reconciliation, and packaging of scientific data | Maintainer-only; never invoked by runtime evaluation |
 | `scripts/coverage-gate.sh` | Overall and changed-production coverage gates over llvm-cov LCOV | CI/local quality tool; not a scientific runtime |
 | `scripts/check-public-api.sh` | Public API snapshot integrity and baseline SemVer gates via `cargo-public-api` | CI/local quality tool; not a scientific runtime |
