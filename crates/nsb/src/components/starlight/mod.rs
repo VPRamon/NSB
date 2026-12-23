@@ -26,6 +26,7 @@ mod model;
 mod output;
 mod photometry;
 mod product;
+pub(crate) mod propagation;
 mod provenance;
 mod validated;
 
@@ -33,6 +34,7 @@ pub use map::{StarlightMap, StarlightPixel};
 pub(crate) use model::Starlight;
 pub(crate) use output::StarlightOutputs;
 pub use product::StarlightProduct;
+pub use propagation::{StarlightExtinction, StarlightPropagation};
 pub use provenance::StarlightProvenance;
 pub use provenance::{StarlightBrightStarInputProvenance, StarlightBrightStarSupplementProvenance};
 pub use validated::{StarlightValidationDiagnostics, ValidatedStarlightMap};

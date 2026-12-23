@@ -9,7 +9,7 @@ use nsb::components::airglow::{AirglowGeometryModel, VerticalEmissionProfile};
 use nsb::solar_activity::F107Store;
 use nsb::{
     AirglowModel, MoonlightModel, NsbEvaluator, NsbModelConfig, PointQuery, SolarFluxUnits,
-    ZodiacalExtinction,
+    StarlightExtinction, ZodiacalExtinction,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -115,6 +115,12 @@ pub(crate) fn model_config(
     config = config.with_zodiacal_extinction(match args.zodiacal_extinction {
         crate::cli::ZodiacalExtinctionArg::Noll2012 => ZodiacalExtinction::Noll2012Approx,
         crate::cli::ZodiacalExtinctionArg::None => ZodiacalExtinction::None,
+    });
+    config = config.with_starlight_extinction(match args.starlight_extinction {
+        crate::cli::StarlightExtinctionArg::SolarShapeFirstOrder => {
+            StarlightExtinction::SolarShapeFirstOrder
+        }
+        crate::cli::StarlightExtinctionArg::None => StarlightExtinction::None,
     });
     match components.starlight {
         Some(components::StarlightSelection::Production) => {

@@ -9,7 +9,7 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use nsb::units::SolarFluxUnits;
 use nsb::{
     AirglowModel, ComponentMask, HorizontalTarget, MoonlightModel, NsbModelConfig, Observer,
-    Target, TargetDirection, ZodiacalExtinction, DEG,
+    StarlightExtinction, Target, TargetDirection, ZodiacalExtinction, DEG,
 };
 use nsb_presets::site_profiles;
 use siderust::coordinates::centers::Geodetic;
@@ -302,6 +302,7 @@ pub struct ModelChoice {
     /// `None` follows the library's automatic selection.
     pub airglow: Option<AirglowModel>,
     pub zodiacal_extinction: ZodiacalExtinction,
+    pub starlight_extinction: StarlightExtinction,
     pub atmosphere: Atmosphere,
     /// Explicit F10.7 in sfu; `None` resolves it from the bundled store.
     pub f107_sfu: Option<f64>,
@@ -313,6 +314,7 @@ impl Default for ModelChoice {
             moonlight: MoonlightModel::Jones2013Spectral,
             airglow: None,
             zodiacal_extinction: ZodiacalExtinction::Noll2012Approx,
+            starlight_extinction: StarlightExtinction::SolarShapeFirstOrder,
             atmosphere: Atmosphere::GenericClearSky,
             f107_sfu: None,
         }
@@ -326,7 +328,8 @@ impl ModelChoice {
     pub fn config(&self) -> NsbModelConfig {
         let mut config = NsbModelConfig::generic_clear_sky()
             .with_moonlight_model(self.moonlight)
-            .with_zodiacal_extinction(self.zodiacal_extinction);
+            .with_zodiacal_extinction(self.zodiacal_extinction)
+            .with_starlight_extinction(self.starlight_extinction);
         if let Some(model) = self.airglow {
             config = config.with_airglow_model(model);
         }
@@ -349,7 +352,18 @@ impl ModelChoice {
     pub fn scoped_to(&self, component: Component) -> Self {
         let defaults = Self::default();
         match component {
-            Component::Starlight => defaults,
+            // Without extinction the map is read above any atmosphere.
+            Component::Starlight if self.starlight_extinction == StarlightExtinction::None => {
+                Self {
+                    starlight_extinction: self.starlight_extinction,
+                    ..defaults
+                }
+            }
+            Component::Starlight => Self {
+                starlight_extinction: self.starlight_extinction,
+                atmosphere: self.atmosphere,
+                ..defaults
+            },
             Component::Zodiacal => Self {
                 zodiacal_extinction: self.zodiacal_extinction,
                 ..defaults

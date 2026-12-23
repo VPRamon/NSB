@@ -40,6 +40,8 @@ fn validated_external_starlight_is_production_labelled_in_json() {
             map_path.to_str().unwrap(),
             "--starlight-manifest",
             manifest_path.to_str().unwrap(),
+            "--starlight-extinction",
+            "none",
         ])
         .assert()
         .success()

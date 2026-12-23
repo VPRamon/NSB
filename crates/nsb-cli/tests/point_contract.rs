@@ -33,7 +33,7 @@ fn default_point_json_reports_schema_versions_and_components() {
     assert_eq!(value["target"]["frame"], "icrs");
     assert!((value["target"]["ra_deg"].as_f64().unwrap() - 181.8).abs() < 1e-10);
     assert!((value["target"]["dec_deg"].as_f64().unwrap() + 24.6275).abs() < 1e-10);
-    assert_eq!(value["version"]["model_version"], "nsb-model-v1");
+    assert_eq!(value["version"]["model_version"], "nsb-model-v2");
     assert_eq!(value["version"]["siderust_version"], "0.15.1");
     assert_eq!(
         value["version"]["siderust_source"],
@@ -63,6 +63,10 @@ fn default_point_json_reports_schema_versions_and_components() {
     assert_eq!(
         value["model"]["zodiacal_extinction"],
         "noll-2012-approximation"
+    );
+    assert_eq!(
+        value["model"]["starlight_extinction"],
+        "solar-shape-first-order"
     );
     assert!(value["version"]["data_assets"].as_array().unwrap().len() >= 4);
     let components = value["components"].as_array().unwrap();

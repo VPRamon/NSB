@@ -27,7 +27,7 @@ uncertainty metadata.
 | Component | Physical origin | Main dependencies | Runtime implementation | Default behaviour |
 | --- | --- | --- | --- | --- |
 | Zodiacal light | Sunlight scattered by interplanetary dust | Ecliptic geometry, solar spectrum, line-of-sight extinction | Leinert brightness grid with solar spectrum and optional Noll-style atmospheric extinction | Included in `all` |
-| Integrated starlight | Unresolved stellar flux represented by a Galactic HEALPix product | Galactic direction and the selected map/manifest | Bundled validated production map, validated external map, or explicit experimental map/seed | Included in `all` only when a production asset is embedded |
+| Integrated starlight | Unresolved stellar flux represented by a Galactic HEALPix product | Galactic direction, altitude, atmosphere, and the selected map/manifest | Bundled validated production map, validated external map, or explicit experimental map/seed, with approximate atmospheric propagation | Included in `all` only when a production asset is embedded |
 | Airglow | Emission from the upper atmosphere | Season, time within the night, solar activity, zenith angle, observer altitude, geometry/profile, site profile | Empirical continuum with temporal and solar terms, selectable emitting-volume geometry, and independent Noll attenuation | Included in `all` |
 | Moonlight | Lunar light scattered by the atmosphere | Moon phase and geometry, target separation, atmosphere, wavelength | Jones et al. (2013) spectral model or KS91 analytic V-band reference | Included in `all` |
 
@@ -74,6 +74,19 @@ The supported selections are deliberately distinct:
   `--starlight-map` and `--starlight-manifest`;
 - **experimental library map**: supplied through
   `StarlightProduct::with_experimental_map`.
+
+The map is measured above the atmosphere. By default NSB attenuates it, adds an
+approximate scattered term, and gives zero below the horizon:
+
+```bash
+--components starlight
+--starlight-extinction solar-shape-first-order
+```
+
+Use `--starlight-extinction none` to get the map value itself, for example when
+another tool applies the atmosphere. Library callers use
+`NsbModelConfig::with_starlight_extinction`. The model and its limits are in
+[Integrated starlight](../nsb_components/starlight/README.md#atmospheric-propagation).
 
 There is no bundled experimental seed. Missing or invalid production evidence is
 an error.

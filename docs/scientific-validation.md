@@ -32,6 +32,7 @@ machine-readable metadata see
 | Automatic PALACE Oxygen | Continuum plus Og/Or lines, deterministic equivalence to explicit Oxygen, development comparisons | **Experimental** planning estimate, standard continuum geometry and zenith distance **≤60°** |
 | Moonlight | Jones 2013 spectral regressions; KS91 published V-band reference case | Model comparisons and planning; no full instrument calibration |
 | Bundled Starlight | Checksum-pinned Gaia-derived 300–650 nm HEALPix map, numerical and cross-implementation checks, scoped data redistribution decision | Source-specific validated data product; independent astrophysical truth is **not** established by cross-implementation agreement |
+| Starlight propagation to the ground | Independent quadrature and layered-solver comparison of the numerical factors | Generic approximation with an assumed solar spectral shape; **no** observational validation |
 | CTAO planning profiles | Explicit geographic/site assumptions | Hypothetical planning configuration, **not** CTAO-N or CTAO-S observational calibration |
 | Spectral scattering and transport | Analytic, SciPy and synthetic independent numerical references within bounded configurations | Experimental numerical method, not complete multiple scattering or empirical sky admission |
 
@@ -110,6 +111,8 @@ versions, source hashes and scientific scope.
 - Reported uncertainty fields depend on the component and data product.
   Unknown/missing error terms must not be interpreted as zero or as a complete
   covariance budget. See [scientific metadata](specifications/scientific-metadata.md).
+- Default Starlight propagation assumes a solar spectral shape and a uniform
+  diffuse sky. Its error is not included in the reported uncertainties.
 - Band-integrated Starlight cannot be treated as a native wavelength-resolved
   source for arbitrary-band transport without explicit spectral data and domain
   validation.

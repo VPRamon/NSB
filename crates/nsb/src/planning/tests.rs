@@ -833,7 +833,7 @@ fn corrected_frame_recovers_the_independently_validated_north_october_window() {
         )
         .with_components(ComponentMask::from_bits(15).unwrap())
         .with_target_altitude_floor(Some(Degrees::new(20.0)));
-        q.threshold += evaluator.evaluate_starlight(target).unwrap().integrated;
+        q.threshold += evaluator.starlight_source(target).unwrap().integrated;
         let context = evaluator.prepare_site_window_context(&q).unwrap();
         let prepared = super::prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
         let out = evaluator

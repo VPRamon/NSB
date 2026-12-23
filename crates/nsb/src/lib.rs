@@ -96,7 +96,9 @@ pub mod units;
 pub use components::airglow::AirglowModel;
 pub use components::airglow::AirglowSelection;
 pub use components::moonlight::MoonlightModel;
-pub use components::starlight::{DirectStarlightBounds, StarlightProduct};
+pub use components::starlight::{
+    DirectStarlightBounds, StarlightExtinction, StarlightProduct, StarlightPropagation,
+};
 pub use components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 pub use error::{NsbError, Result};
 pub use evaluator::SpectralStarlightMode;
@@ -122,7 +124,7 @@ pub(crate) const NSB_S10_ZP: SurfaceBrightness = SurfaceBrightness::new(27.78);
 /// Version of the NSB library crate.
 pub const NSB_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Versioned model-composition contract used in operational metadata.
-pub const MODEL_VERSION: &str = "nsb-model-v1";
+pub const MODEL_VERSION: &str = "nsb-model-v2";
 /// Siderust package version represented by the locked dependency.
 pub const SIDERUST_VERSION: &str = "0.15.1";
 /// Truthful package-source identity for the Siderust dependency.

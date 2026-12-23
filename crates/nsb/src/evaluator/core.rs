@@ -12,6 +12,7 @@ use crate::components::moonlight::MoonlightModel;
 use crate::components::zodiacal::{self, ZodiacalLight};
 use crate::components::{airglow, moonlight, starlight};
 use crate::error::{NsbError, Result};
+use crate::units::angular::Degrees;
 use std::sync::Arc;
 use tempoch::{Time, UTC};
 
@@ -103,6 +104,8 @@ impl NsbEvaluator {
                     self.starlight
                         .as_ref()
                         .map(|model| model.map().provenance()),
+                    self.config.starlight_extinction(),
+                    self.config.site_profile(),
                 ),
             });
         }
@@ -140,6 +143,37 @@ impl NsbEvaluator {
             components: query.components,
         };
         point::evaluate(self, &prepared, query.time)
+    }
+
+    /// Effect of the configured propagation on Starlight seen at `altitude`.
+    ///
+    /// Applied to the values of the same configuration with
+    /// [`crate::StarlightExtinction::None`], it gives what [`Self::evaluate`]
+    /// reports for that altitude. Use it for images of the whole sky, where the
+    /// altitude of each pixel is already known.
+    ///
+    /// # Errors
+    /// Fails when no Starlight product is configured or `altitude` is not finite.
+    pub fn starlight_propagation(
+        &self,
+        observer: Observer,
+        altitude: Degrees,
+    ) -> Result<starlight::StarlightPropagation> {
+        if !altitude.is_finite() {
+            return Err(NsbError::OutOfRange("altitude must be finite".into()));
+        }
+        let model = self
+            .starlight
+            .as_ref()
+            .ok_or_else(|| NsbError::Unsupported("no starlight product is configured".into()))?;
+        match self.config.starlight_extinction() {
+            starlight::StarlightExtinction::None => {
+                Ok(starlight::StarlightPropagation::above_atmosphere())
+            }
+            starlight::StarlightExtinction::SolarShapeFirstOrder => {
+                model.propagation(self.config.site_profile().atmosphere_at(observer), altitude)
+            }
+        }
     }
 
     pub(crate) fn identity(&self) -> &Arc<()> {
@@ -188,7 +222,36 @@ impl NsbEvaluator {
         Ok((outputs, solar))
     }
 
-    pub(crate) fn evaluate_starlight(&self, target: Target) -> Result<starlight::StarlightOutputs> {
+    /// Starlight that reaches the observer from a resolved target.
+    pub(crate) fn evaluate_starlight(
+        &self,
+        observer: Observer,
+        time: Time<UTC>,
+        target: Target,
+    ) -> Result<starlight::StarlightOutputs> {
+        self.starlight_at_ground(self.starlight_source(target)?, observer, time, target)
+    }
+
+    /// Apply the configured propagation to a [`Self::starlight_source`] value.
+    pub(crate) fn starlight_at_ground(
+        &self,
+        source: starlight::StarlightOutputs,
+        observer: Observer,
+        time: Time<UTC>,
+        target: Target,
+    ) -> Result<starlight::StarlightOutputs> {
+        match (self.config.starlight_extinction(), &self.starlight) {
+            (starlight::StarlightExtinction::SolarShapeFirstOrder, Some(model)) => model.at_ground(
+                source,
+                self.config.site_profile().atmosphere_at(observer),
+                airglow::target_altitude(time, observer, target),
+            ),
+            _ => Ok(source),
+        }
+    }
+
+    /// Map value above the atmosphere. It does not depend on place or time.
+    pub(crate) fn starlight_source(&self, target: Target) -> Result<starlight::StarlightOutputs> {
         let model = self.starlight.as_ref().ok_or_else(|| {
             NsbError::Unsupported(
                 concat!(

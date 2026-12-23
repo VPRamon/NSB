@@ -73,6 +73,19 @@ def test_default_components_and_embedded_starlight(observer, direction, point_ti
     )
 
 
+def test_starlight_extinction_choice(observer, direction, point_time):
+    config = nsb.NsbModelConfig.generic_clear_sky()
+    assert config.starlight_extinction == nsb.StarlightExtinction.SOLAR_SHAPE_FIRST_ORDER
+    source = config.with_starlight_extinction(nsb.StarlightExtinction.NONE)
+    assert source.starlight_extinction.as_str() == "none"
+    query = nsb.PointQuery(
+        observer, point_time, direction, components=nsb.ComponentMask.STARLIGHT
+    )
+    ground = nsb.NsbEvaluator(config).evaluate(query).integrated_photons_cm2_ns_sr
+    above = nsb.NsbEvaluator(source).evaluate(query).integrated_photons_cm2_ns_sr
+    assert 0 < ground != above
+
+
 def test_automatic_and_explicit_oxygen_identity_and_domain(observer, direction, point_time):
     import siderust
 

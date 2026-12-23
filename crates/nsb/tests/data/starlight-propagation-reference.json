@@ -1,0 +1,131 @@
+{
+ "schema": "nsb-starlight-propagation-reference-v1",
+ "cases": [
+  {
+   "name": "paranal-average",
+   "pressure_hpa": 744.0,
+   "aerosol_tau_550": 0.05,
+   "points": [
+    {
+     "zenith_deg": 0.0,
+     "direct": 0.8162310155155093,
+     "scattered": 0.08366684204292951
+    },
+    {
+     "zenith_deg": 20.0,
+     "direct": 0.8063495543357185,
+     "scattered": 0.08697222626321147
+    },
+    {
+     "zenith_deg": 45.0,
+     "direct": 0.755703532956544,
+     "scattered": 0.1033941780194366
+    },
+    {
+     "zenith_deg": 60.0,
+     "direct": 0.6816324407187355,
+     "scattered": 0.1263843354192059
+    },
+    {
+     "zenith_deg": 75.0,
+     "direct": 0.5089980446207109,
+     "scattered": 0.1778574743262619
+    },
+    {
+     "zenith_deg": 85.0,
+     "direct": 0.2199657928902952,
+     "scattered": 0.2590052899444554
+    },
+    {
+     "zenith_deg": 89.0,
+     "direct": 0.05032763770684987,
+     "scattered": 0.29535775828904043
+    }
+   ]
+  },
+  {
+   "name": "sea-level-hazy",
+   "pressure_hpa": 1013.25,
+   "aerosol_tau_550": 0.2,
+   "points": [
+    {
+     "zenith_deg": 0.0,
+     "direct": 0.6573509907395858,
+     "scattered": 0.15787208918077633
+    },
+    {
+     "zenith_deg": 20.0,
+     "direct": 0.6411559162778904,
+     "scattered": 0.16142805019419385
+    },
+    {
+     "zenith_deg": 45.0,
+     "direct": 0.5614833011377772,
+     "scattered": 0.176828483879051
+    },
+    {
+     "zenith_deg": 60.0,
+     "direct": 0.45471302981592465,
+     "scattered": 0.19363381558577605
+    },
+    {
+     "zenith_deg": 75.0,
+     "direct": 0.24907803339121964,
+     "scattered": 0.21707343770192855
+    },
+    {
+     "zenith_deg": 85.0,
+     "direct": 0.041162995758133716,
+     "scattered": 0.21575211525434906
+    },
+    {
+     "zenith_deg": 89.0,
+     "direct": 0.001414716667922436,
+     "scattered": 0.1884154950554644
+    }
+   ]
+  },
+  {
+   "name": "rayleigh-only",
+   "pressure_hpa": 780.0,
+   "aerosol_tau_550": 0.0,
+   "points": [
+    {
+     "zenith_deg": 0.0,
+     "direct": 0.8589037116560592,
+     "scattered": 0.05111047686450822
+    },
+    {
+     "zenith_deg": 20.0,
+     "direct": 0.8512055802065309,
+     "scattered": 0.053529590378688645
+    },
+    {
+     "zenith_deg": 45.0,
+     "direct": 0.8115403548385208,
+     "scattered": 0.06630534942250824
+    },
+    {
+     "zenith_deg": 60.0,
+     "direct": 0.7528252432656461,
+     "scattered": 0.08580801166159574
+    },
+    {
+     "zenith_deg": 75.0,
+     "direct": 0.6116708914055405,
+     "scattered": 0.13416752726262487
+    },
+    {
+     "zenith_deg": 85.0,
+     "direct": 0.3479528191842648,
+     "scattered": 0.2276590037357525
+    },
+    {
+     "zenith_deg": 89.0,
+     "direct": 0.138349286281163,
+     "scattered": 0.3023255835182769
+    }
+   ]
+  }
+ ]
+}

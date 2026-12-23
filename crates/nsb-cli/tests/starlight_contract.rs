@@ -69,6 +69,8 @@ fn validated_external_starlight_is_labelled_in_window_json() {
             map_path.to_str().unwrap(),
             "--starlight-manifest",
             manifest_path.to_str().unwrap(),
+            "--starlight-extinction",
+            "none",
         ])
         .assert()
         .success()
@@ -86,6 +88,55 @@ fn validated_external_starlight_is_labelled_in_window_json() {
         value["component_metadata"][0]["metadata"]["calibration_status"],
         "production"
     );
+}
+
+/// The map keeps its evidence, but the approximate propagation limits the claim.
+#[test]
+fn propagated_starlight_is_not_production_labelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let map_path = dir.path().join("starlight.csv");
+    let manifest_path = dir.path().join("starlight.toml");
+    write_validated_fixture(&map_path, &manifest_path);
+    let point = |extra: &[&str]| -> serde_json::Value {
+        let mut cmd = Command::cargo_bin("nsb").unwrap();
+        let output = cmd
+            .args([
+                "--format",
+                "json",
+                "point",
+                "--time",
+                "2026-12-18T04:00:00Z",
+            ])
+            .args(["--site", "PARANAL", "--ra", "83.0", "--dec", "-22.0"])
+            .args(["--components", "starlight"])
+            .args(["--starlight-map", map_path.to_str().unwrap()])
+            .args(["--starlight-manifest", manifest_path.to_str().unwrap()])
+            .args(extra)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        serde_json::from_slice(&output).unwrap()
+    };
+    let radiance = |value: &serde_json::Value| {
+        value["components"][0]["integrated_ph_cm2_ns_sr"]
+            .as_f64()
+            .unwrap()
+    };
+    let ground = point(&[]);
+    let source = point(&["--starlight-extinction", "none"]);
+    assert_eq!(
+        ground["model"]["starlight_extinction"],
+        "solar-shape-first-order"
+    );
+    assert_eq!(source["model"]["starlight_extinction"], "none");
+    let status = |value: &serde_json::Value| {
+        value["components"][0]["metadata"]["calibration_status"].clone()
+    };
+    assert_eq!(status(&ground), "generic-clear-sky");
+    assert_eq!(status(&source), "production");
+    assert_ne!(radiance(&ground), radiance(&source));
 }
 
 #[test]
@@ -112,6 +163,8 @@ fn starlight_uncertainties_are_serialized_in_json_and_csv() {
         map_path.to_str().unwrap(),
         "--starlight-manifest",
         manifest_path.to_str().unwrap(),
+        "--starlight-extinction",
+        "none",
     ];
 
     let mut json_cmd = Command::cargo_bin("nsb").unwrap();

@@ -193,6 +193,7 @@ pub struct NsbModelConfig {
     solar_activity: crate::solar_activity::SolarActivitySource,
     airglow_geometry: airglow::AirglowGeometryModel,
     zodiacal_extinction: zodiacal::ZodiacalExtinction,
+    starlight_extinction: starlight::StarlightExtinction,
 }
 
 impl NsbModelConfig {
@@ -216,6 +217,7 @@ impl NsbModelConfig {
             solar_activity: crate::solar_activity::SolarActivitySource::Automatic,
             airglow_geometry: airglow::AirglowGeometryModel::default(),
             zodiacal_extinction: zodiacal::ZodiacalExtinction::Noll2012Approx,
+            starlight_extinction: starlight::StarlightExtinction::SolarShapeFirstOrder,
         }
     }
 
@@ -335,6 +337,22 @@ impl NsbModelConfig {
     /// Return the configured Starlight data product, if any.
     pub fn starlight_product(&self) -> Option<&starlight::StarlightProduct> {
         self.starlight_product.as_ref()
+    }
+
+    /// Select how integrated Starlight maps are carried through the atmosphere.
+    ///
+    /// [`starlight::StarlightExtinction::None`] returns the top-of-atmosphere
+    /// map values that model version `nsb-model-v1` added to the total. Spectral
+    /// maps are not affected; see
+    /// [`crate::NsbEvaluator::evaluate_spectral_starlight`].
+    pub fn with_starlight_extinction(mut self, extinction: starlight::StarlightExtinction) -> Self {
+        self.starlight_extinction = extinction;
+        self
+    }
+
+    /// Return the selected Starlight atmospheric propagation.
+    pub const fn starlight_extinction(&self) -> starlight::StarlightExtinction {
+        self.starlight_extinction
     }
 
     /// Set an explicit caller-owned F10.7 override (highest resolver precedence).

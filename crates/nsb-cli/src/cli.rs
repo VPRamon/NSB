@@ -112,6 +112,14 @@ pub enum ZodiacalExtinctionArg {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum StarlightExtinctionArg {
+    /// Direct transmission plus first-order scattering, assuming a solar spectral shape.
+    SolarShapeFirstOrder,
+    /// Top-of-atmosphere map values, without attenuation or horizon.
+    None,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum SiteProfileArg {
     GenericClearSky,
     CtaNorth,
@@ -181,6 +189,10 @@ pub struct ModelArgs {
     /// Zodiacal atmospheric extinction model.
     #[arg(long, value_enum, default_value_t = ZodiacalExtinctionArg::Noll2012)]
     pub zodiacal_extinction: ZodiacalExtinctionArg,
+
+    /// Atmospheric propagation of band-integrated Starlight.
+    #[arg(long, value_enum, default_value_t = StarlightExtinctionArg::SolarShapeFirstOrder)]
+    pub starlight_extinction: StarlightExtinctionArg,
 }
 
 #[derive(Debug, Args)]

@@ -49,6 +49,8 @@ pub mod single;
 /// Experimental opt-in scalar full-sphere multiple-scattering reference.
 pub mod multiple;
 
+pub(crate) use single::quadrature::gauss as gauss_unit_interval;
+
 pub use direct::DirectTransmission;
 pub use extinction::{ExtinctionIngredients, MolecularAbsorption, OpticalDepthBreakdown};
 pub use geometry::DirectPathGeometry;

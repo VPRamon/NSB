@@ -603,7 +603,8 @@ fn pixel_uncertainty_presence_states_are_validated_without_loss() {
             // Exercise the public component adapter as well as pixel lookup.
             use crate::{ComponentMask, NsbEvaluator, NsbModelConfig, PointQuery};
             let config = NsbModelConfig::generic_clear_sky()
-                .with_starlight_product(StarlightProduct::with_experimental_map(map));
+                .with_starlight_product(StarlightProduct::with_experimental_map(map))
+                .with_starlight_extinction(StarlightExtinction::None);
             let evaluator = NsbEvaluator::with_config(config).unwrap();
             let time = tempoch::Time::<tempoch::UTC>::from_chrono(
                 chrono::DateTime::parse_from_rfc3339("2023-09-04T01:48:00Z")
