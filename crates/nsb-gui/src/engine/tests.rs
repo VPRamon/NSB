@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::evaluate::{contribution, Evaluators};
+use super::stars::{HorizontalAxes, StarImage};
 use super::*;
 use crate::ephemeris;
 use crate::model::{
@@ -121,23 +122,68 @@ fn the_dome_is_undefined_exactly_below_the_airglow_limit() {
     let view = first_view(moonlit_sky(Pointing::Horizontal { alt: 90.0, az: 0.0 }));
     let dome = view.dome.as_ref().unwrap();
     let airglow = ComponentSet::only(Component::Airglow);
-    for ring in 0..=dome.rings() {
+    for altitude in [0.0, 12.0, 29.9, 30.1, 48.0, 90.0] {
         assert_eq!(
-            dome.total(ring, 0, airglow).is_some(),
-            dome.altitude(ring) >= ModelChoice::OXYGEN_MIN_ALTITUDE,
-            "altitude {}",
-            dome.altitude(ring)
+            dome.total_at(altitude, 10.0, airglow).is_some(),
+            altitude >= ModelChoice::OXYGEN_MIN_ALTITUDE,
+            "altitude {altitude}"
         );
     }
+    let limit = Some(ModelChoice::OXYGEN_MIN_ALTITUDE);
+    assert_eq!(dome.lowest_altitude(airglow), limit);
     let mut rest = ComponentSet::all_available();
     rest.toggle(Component::Airglow);
-    assert!(dome.total(0, 0, rest).is_some());
+    assert!(dome.total_at(0.0, 0.0, rest).is_some());
 
     // Interpolation between vertices agrees with the exact target value.
     let all = ComponentSet::all_available();
     let zenith = dome.total_at(90.0, 0.0, all).unwrap();
     let exact = total_radiance(&view.target, all).unwrap();
     assert!((zenith / exact - 1.0).abs() < 1e-3, "{zenith} {exact}");
+}
+
+/// The three axes stand in for the library's own transformation.
+#[test]
+fn rotated_axes_agree_with_the_library_everywhere() {
+    let time = utc("2026-12-24T04:00:00Z");
+    let axes = HorizontalAxes::new(&site(), time).unwrap();
+    for step in 0..60 {
+        let (alt, az) = (1.5 * f64::from(step), 47.0 * f64::from(step) % 360.0);
+        let exact = Pointing::Horizontal { alt, az }
+            .direction()
+            .resolve(site().observer(), library_time(time))
+            .unwrap();
+        let rotated = axes.target(alt, az);
+        let dec = (exact.dec().value() - rotated.dec().value()) * 3600.0;
+        let turn = (exact.ra().value() - rotated.ra().value() + 180.0).rem_euclid(360.0) - 180.0;
+        let ra = turn * 3600.0 * exact.dec().value().to_radians().cos();
+        assert!(ra.hypot(dec) < 0.1, "{alt} {az}: {ra}\" {dec}\"");
+    }
+}
+
+#[test]
+fn every_pixel_shows_the_exact_starlight_of_its_direction() {
+    let (site, time) = (site(), utc("2026-12-24T04:00:00Z"));
+    let evaluator = NsbEvaluator::with_config(ModelChoice::default().config()).unwrap();
+    for step in [1, 2] {
+        let image = StarImage::compute(&evaluator, &site, time, step, &|| false);
+        let Ok(image) = image else {
+            panic!("the bundled map covers the whole sky");
+        };
+        for (row, column) in [(360, 360), (100, 300), (400, 80), (610, 500), (332, 640)] {
+            let (alt, az) = SkyRaster::direction(row, column).unwrap();
+            assert_eq!(SkyRaster::pixel(alt, az), (row, column));
+            let exact = contribution(
+                &evaluator,
+                Component::Starlight,
+                &site,
+                time,
+                Pointing::Horizontal { alt, az }.direction(),
+            );
+            let exact = exact.unwrap().unwrap().radiance as f32;
+            assert_eq!(image.row(row)[column], exact, "{alt} {az}");
+        }
+    }
 }
 
 /// The dome evaluates airglow at one azimuth per ring; this is why it may.

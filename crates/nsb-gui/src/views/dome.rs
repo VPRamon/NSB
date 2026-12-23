@@ -3,7 +3,7 @@
 //! All-sky map: zenith at the centre, North up, East left.
 
 use super::{active_airglow_limit, no_night_reason, Results};
-use crate::engine::SkyDome;
+use crate::engine::{SkyDome, SkyRaster};
 use crate::ephemeris;
 use crate::model::{Component, ComponentSet, Pointing};
 use crate::scenario::Scenario;
@@ -11,9 +11,10 @@ use crate::text::{self, format_radiance, RADIANCE_UNIT};
 use crate::theme::{self, palette, sky_color, stroke};
 use crate::widgets::{fact, hatch, plate};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Id, Mesh, Painter, Pos2, Rect, RichText, Sense,
-    Shape, Ui,
+    self, pos2, vec2, Align2, Color32, ColorImage, CursorIcon, Id, Mesh, Painter, Pos2, Rect,
+    RichText, Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2,
 };
+use rayon::prelude::*;
 
 const FACTS_WIDTH: f32 = 176.0;
 const SCALE_WIDTH: f32 = 96.0;
@@ -44,16 +45,19 @@ impl Default for SkyScale {
 }
 
 impl SkyScale {
-    /// Fit to increasing totals. The top is their 99th percentile: a single
-    /// bright star would otherwise flatten the rest of the sky.
-    fn follow(&mut self, totals: &[f64]) {
+    /// Fit to the defined values of a picture, leaving out the darkest and the
+    /// brightest 1%: a few extreme pixels would flatten the rest of the sky.
+    fn follow(&mut self, picture: &[f32]) {
         if self.locked {
             return;
         }
-        let (Some(&low), Some(&high)) = (totals.first(), totals.get(totals.len() * 99 / 100))
-        else {
+        let mut totals: Vec<f32> = picture.iter().copied().filter(|t| t.is_finite()).collect();
+        if totals.is_empty() {
             return;
-        };
+        }
+        let count = totals.len();
+        let mut rank = |index| f64::from(*totals.select_nth_unstable_by(index, f32::total_cmp).1);
+        let (low, high) = (rank(count / 100), rank(count * 99 / 100));
         if high <= 0.0 {
             return;
         }
@@ -73,6 +77,72 @@ impl SkyScale {
     fn value(&self, position: f64) -> f64 {
         self.low * (self.high / self.low).powf(position)
     }
+}
+
+/// The sky as last drawn, with its colour scale.
+#[derive(Default)]
+pub struct SkyPicture {
+    scale: SkyScale,
+    drawn: Option<Drawn>,
+}
+
+struct Drawn {
+    dome: SkyDome,
+    shown: ComponentSet,
+    scale: SkyScale,
+    totals: Vec<f32>,
+    texture: TextureHandle,
+}
+
+impl SkyPicture {
+    /// Redraw only when the values, the components or the scale changed.
+    fn update(&mut self, ctx: &egui::Context, dome: &SkyDome, shown: ComponentSet) -> &Drawn {
+        let previous = self.drawn.take();
+        let same_values = previous
+            .as_ref()
+            .is_some_and(|drawn| drawn.shown == shown && drawn.dome.shares_values_with(dome));
+        let drawn = match previous {
+            Some(drawn) if same_values && drawn.scale == self.scale => drawn,
+            previous => {
+                let (totals, texture) = match previous {
+                    Some(drawn) if same_values => (drawn.totals, Some(drawn.texture)),
+                    Some(drawn) => (dome.picture(shown), Some(drawn.texture)),
+                    None => (dome.picture(shown), None),
+                };
+                self.scale.follow(&totals);
+                let image = colored(&totals, &self.scale);
+                let texture = match texture {
+                    Some(mut texture) => {
+                        texture.set(image, TextureOptions::LINEAR);
+                        texture
+                    }
+                    None => ctx.load_texture("sky", image, TextureOptions::LINEAR),
+                };
+                Drawn {
+                    dome: dome.clone(),
+                    shown,
+                    scale: self.scale,
+                    totals,
+                    texture,
+                }
+            }
+        };
+        self.drawn.insert(drawn)
+    }
+}
+
+fn colored(totals: &[f32], scale: &SkyScale) -> ColorImage {
+    let pixels = totals
+        .par_iter()
+        .map(|total| {
+            if total.is_finite() {
+                sky_color(scale.position(f64::from(*total)))
+            } else {
+                Color32::TRANSPARENT
+            }
+        })
+        .collect();
+    ColorImage::new([SkyRaster::SIZE; 2], pixels)
 }
 
 /// Round away from the data to two significant digits.
@@ -120,7 +190,7 @@ pub fn show(
     ui: &mut Ui,
     scenario: &mut Scenario,
     results: &Results,
-    scale: &mut SkyScale,
+    picture: &mut SkyPicture,
     dimmed: bool,
 ) {
     let area = ui.available_rect_before_wrap();
@@ -128,10 +198,6 @@ pub fn show(
     let (dome_area, scale_area) = rest.split_left_right_at_x(area.right() - SCALE_WIDTH);
     let dome = results.sky.as_ref().and_then(|sky| sky.dome.as_ref());
     let shown = scenario.shown();
-    if let Some(dome) = dome {
-        scale.follow(&dome.sorted_totals(shown));
-    }
-
     let projection = Projection::within(dome_area);
     let response = ui
         .interact(dome_area, dome_id(), Sense::click_and_drag())
@@ -156,7 +222,8 @@ pub fn show(
         Some(dome) => {
             let mut faded = painter.clone();
             faded.multiply_opacity(if dimmed { 0.45 } else { 1.0 });
-            paint_sky(ui, &faded, &projection, dome, shown, scale);
+            let drawn = picture.update(ui.ctx(), dome, shown);
+            paint_sky(ui, &faded, &projection, drawn);
         }
         None => fill_disc(ui, &painter, &projection),
     }
@@ -176,7 +243,7 @@ pub fn show(
     if dome.is_some() {
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(scale_area.shrink2(vec2(0.0, RIM))),
-            |ui| scale_bar(ui, scale),
+            |ui| scale_bar(ui, &mut picture.scale),
         );
     }
     ui.advance_cursor_after_rect(area);
@@ -186,48 +253,22 @@ fn fill_disc(ui: &Ui, painter: &Painter, projection: &Projection) {
     painter.circle_filled(projection.center, projection.radius, palette(ui).shade);
 }
 
-fn paint_sky(
-    ui: &Ui,
-    painter: &Painter,
-    projection: &Projection,
-    dome: &SkyDome,
-    shown: ComponentSet,
-    scale: &SkyScale,
-) {
+fn paint_sky(ui: &Ui, painter: &Painter, projection: &Projection, drawn: &Drawn) {
+    let Projection { center, radius } = *projection;
     fill_disc(ui, painter, projection);
-    let mut mesh = Mesh::default();
-    let mut lowest = dome.rings();
-    for ring in 0..dome.rings() {
-        for sector in 0..dome.sectors() {
-            let corners = [
-                (ring, sector),
-                (ring, sector + 1),
-                (ring + 1, sector + 1),
-                (ring + 1, sector),
-            ];
-            let first = mesh.vertices.len() as u32;
-            let totals = corners.map(|(ring, sector)| dome.total(ring, sector, shown));
-            if totals.iter().any(Option::is_none) {
-                continue;
-            }
-            lowest = lowest.min(ring);
-            for ((ring, sector), total) in corners.into_iter().zip(totals) {
-                mesh.colored_vertex(
-                    projection.project(dome.altitude(ring), dome.azimuth(sector)),
-                    sky_color(scale.position(total.unwrap_or_default())),
-                );
-            }
-            mesh.add_triangle(first, first + 1, first + 2);
-            mesh.add_triangle(first, first + 2, first + 3);
-        }
-    }
-    if lowest > 0 {
+    let lowest = drawn.dome.lowest_altitude(drawn.shown).unwrap_or(90.0);
+    if lowest > 0.0 {
         // Hatch the whole disc first; the defined sky then covers its centre.
         hatch_disc(ui, painter, projection);
-        let defined = projection.radius * ((90.0 - dome.altitude(lowest)) / 90.0) as f32;
-        painter.circle_filled(projection.center, defined, palette(ui).shade);
+        let defined = radius * ((90.0 - lowest) / 90.0) as f32;
+        painter.circle_filled(center, defined, palette(ui).shade);
     }
-    painter.add(mesh);
+    painter.image(
+        drawn.texture.id(),
+        Rect::from_center_size(center, Vec2::splat(2.0 * radius)),
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
 }
 
 fn hatch_disc(ui: &Ui, painter: &Painter, projection: &Projection) {
@@ -486,7 +527,11 @@ fn scale_bar(ui: &mut Ui, scale: &mut SkyScale) {
             Align2::LEFT_CENTER,
             format!(
                 "{}{}",
-                if tick == 4 { "≥" } else { "" },
+                match tick {
+                    0 => "≤",
+                    4 => "≥",
+                    _ => "",
+                },
                 format_scale_value(scale.value(position))
             ),
             theme::small_mono(),
@@ -494,7 +539,7 @@ fn scale_bar(ui: &mut Ui, scale: &mut SkyScale) {
         );
     }
     response.on_hover_text(format!(
-        "Total radiance, {RADIANCE_UNIT}\nLogarithmic scale; the brightest 1% saturates.\nThe map is sampled every 1.5°, so single stars may be missed."
+        "Total radiance, {RADIANCE_UNIT}\nLogarithmic scale; the darkest and brightest 1% saturate."
     ));
     ui.horizontal(|ui| {
         ui.add_space(4.0);
