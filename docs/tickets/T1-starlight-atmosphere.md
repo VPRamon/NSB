@@ -20,8 +20,7 @@ gave starlight. `integrate_band` already refused that same sum.
 
 ## Left out
 
-- **Sub-bands.** `integrate_band*` still rejects starlight; see
-  [T3](T3-ground-bands-all-components.md).
+- **Sub-bands.** Done later in [T3](T3-ground-bands-all-components.md).
 - **The real sky as diffuse source.** The scattered term uses the map mean.
 - **A spectrum per pixel.** It would remove the assumed solar shape, which is the
   largest known error. It needs a full-sky spectral map over 300–650 nm; the

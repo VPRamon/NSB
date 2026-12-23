@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! Zodiacal light and airglow in the pixels of a made-up telescope.
+//! The whole sky background in the pixels of a made-up telescope.
 //!
 //! The numbers are round values for a large Cherenkov telescope. They do not
 //! describe a real instrument.
@@ -10,7 +10,10 @@
 //! ```
 
 use nsb::units::{area::SquareMeters, length::Meters, length::Nanometers};
-use nsb::{ComponentMask, HorizontalTarget, NsbEvaluator, PointQuery, DEG};
+use nsb::{
+    ComponentMask, HorizontalTarget, NsbEvaluator, NsbModelConfig, PointQuery, StarlightSpectrum,
+    DEG,
+};
 use nsb_instrument::{Bandpass, Camera, IdealOptics, InstrumentEvaluator};
 use std::time::Instant;
 
@@ -27,13 +30,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let bandpass = Bandpass::new(efficiency.map(|(w, e)| (Nanometers::new(w), e)))?;
     let cut = bandpass.clipped_to_model()?;
-    let instrument = InstrumentEvaluator::new(NsbEvaluator::new()?, camera, optics, cut.bandpass)?;
+    // The star map has no colour: accept the colour of the Sun for every star.
+    let config =
+        NsbModelConfig::generic_clear_sky().with_starlight_spectrum(StarlightSpectrum::SolarShape);
+    let sky = NsbEvaluator::with_config(config)?;
+    let instrument = InstrumentEvaluator::new(sky, camera, optics, cut.bandpass)?;
 
-    let time = tempoch::Time::<tempoch::UTC>::from_chrono("2023-09-15T05:00:00Z".parse()?);
+    let time = tempoch::Time::<tempoch::UTC>::from_chrono("2023-09-22T03:00:00Z".parse()?);
     let site = siderust::catalogs::observatories::EL_PARANAL.geodetic();
     let pointing = HorizontalTarget::new(70.0 * DEG, 180.0 * DEG);
-    let query = PointQuery::new(site, time, pointing)
-        .with_components(ComponentMask::ZODIACAL | ComponentMask::AIRGLOW);
+    let query = PointQuery::new(site, time, pointing).with_components(ComponentMask::all());
     let started = Instant::now();
     let signal = instrument.evaluate(&query)?;
     let elapsed = started.elapsed();
@@ -61,6 +67,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rates[0],
         rates[rates.len() - 1]
     );
-    println!("starlight and moonlight are not included");
+    println!("the colour of the stars is assumed to be that of the Sun");
     Ok(())
 }

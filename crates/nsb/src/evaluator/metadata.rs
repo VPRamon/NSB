@@ -15,7 +15,7 @@ use crate::components::starlight::{StarlightExtinction, StarlightProduct, Starli
 use crate::components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 use crate::site::{CalibrationStatus, SiteProfileConfig};
 use crate::units::photometry::SurfaceBrightness;
-use crate::NSB_S10_ZP;
+use crate::{NsbEvaluator, NSB_S10_ZP};
 use siderust::qtty::Nanometers;
 use std::borrow::Cow;
 
@@ -336,6 +336,28 @@ pub(super) fn starlight_metadata(
     let provenance = metadata.provenance.to_mut();
     provenance.push_str("; ");
     provenance.push_str(&propagation);
+    metadata
+}
+
+/// Metadata of a Starlight sub-band, which also names the assumed spectrum.
+pub(crate) fn starlight_band_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
+    let config = evaluator.model_config();
+    let mut metadata = starlight_metadata(
+        config.starlight_product(),
+        evaluator.starlight().map(|model| model.map().provenance()),
+        config.starlight_extinction(),
+        config.site_profile(),
+    );
+    // The map is validated for its full band only.
+    if metadata.status == ComponentCalibrationStatus::Production {
+        metadata.status = ComponentCalibrationStatus::GenericClearSky;
+    }
+    metadata.validated_domain.to_mut().push_str(
+        "; the map has no spectrum: its share in this band is assumed, without validation",
+    );
+    let provenance = metadata.provenance.to_mut();
+    provenance.push_str("; assumed sub-band spectrum ");
+    provenance.push_str(config.starlight_spectrum().as_str());
     metadata
 }
 

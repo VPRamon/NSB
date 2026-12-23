@@ -22,9 +22,15 @@ cargo run --release -p nsb-instrument --example synthetic_telescope
 
 ## What it covers
 
-- **Components:** zodiacal light and airglow only. `nsb` has no ground spectrum
-  for starlight or for a Moon above the horizon. Selecting them is an error,
-  never a silent zero, so the result is **not** the total background.
+- **Components:** zodiacal light, starlight, airglow and moonlight.
+- **Colour of the stars:** the star map has none, so starlight is an error until
+  the sky model accepts an assumed colour with
+  `NsbModelConfig::with_starlight_spectrum`. With the efficiency of the example,
+  light with the colour of a 4500 K or 10000 K blackbody would change the detected
+  starlight by −7 % or +5 %. A narrow filter can be wrong by
+  [a factor of two](../../docs/nsb_components/starlight/README.md#sub-bands).
+- **Bright stars:** the map spreads each star over about 0.46°. Pixels around a
+  bright star share light that one or two of them should receive.
 - **Sky directions:** the whole field must be above the horizon and inside the
   domain of the sky models. The airglow model with oxygen lines, which `nsb`
   selects by default, ends at 60° from the zenith.
@@ -49,9 +55,12 @@ cargo run --release -p nsb-instrument --example synthetic_telescope
 `Sampling` sets the spectral bins (5 nm) and the grid of sky directions (1°).
 Efficiency points are always bin edges, and `nsb` integrates the airglow lines
 inside each bin. Radiance is interpolated between directions, so the cost
-depends on the field of view and not on the number of pixels.
+depends on the field of view and not on the number of pixels. Starlight is the
+exception: the map is read at every ray of the optics.
 
 Measured with a smooth efficiency curve, the default bins are wrong by up to
 0.3 % for airglow, because its lines do not fall at the centre of a bin, and by
 0.002 % for zodiacal light. With 1 nm bins the airglow error is 0.005 %. The
-default grid adds less than 0.02 % over a 4° field.
+default grid adds less than 0.03 % over a 4° field, except near the Moon. There
+the moonlight is wrong by up to 0.1 % at 6–12° from it, 0.5 % at 4°, 2 % at 3° and
+10 % at 2°; use a finer grid for those fields.

@@ -18,7 +18,9 @@ pub use spectral_starlight::StarlightIncident;
 mod types;
 
 pub use core::NsbEvaluator;
-pub(crate) use metadata::{airglow_selection_metadata, moonlight_metadata, zodiacal_metadata};
+pub(crate) use metadata::{
+    airglow_selection_metadata, moonlight_metadata, starlight_band_metadata, zodiacal_metadata,
+};
 pub use metadata::{
     BandDiagnostic, ComponentCalibrationStatus as CalibrationStatus, NsbComponentMetadata,
 };

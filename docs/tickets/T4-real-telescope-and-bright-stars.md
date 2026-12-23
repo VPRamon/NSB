@@ -1,7 +1,8 @@
 # T4. Real telescope, single stars and comparison with nsb2
 
-Status: not started. Depends on ticket T3 (ground sub-bands for every
-component), without which the camera has no total background.
+Status: not started. Builds on
+[T3](T3-ground-bands-all-components.md), which gives the camera its total
+background.
 
 ## Goal
 
@@ -16,7 +17,9 @@ and to measurements.
 - **Point-spread function and vignetting.** A second `Optics` implementation that
   returns more rays per pixel. The trait already allows it.
 - **Single stars.** The bundled map spreads each star over a pixel of about
-  0.46°, several times wider than a camera pixel. Bright stars need catalogue
+  0.46°, several times wider than a camera pixel. In the synthetic telescope
+  example, δ¹ and δ² Gruis raise the starlight of about twenty pixels from 53 MHz
+  to as much as 2371 MHz, when only one or two pixels should see them. Bright stars need catalogue
   positions and fluxes, and must be removed from the map so that they are not
   counted twice.
 - **Comparison with `nsb2`.** Same telescope, place, time and pointing, component
