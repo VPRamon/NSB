@@ -3,6 +3,7 @@
 use super::map::StarlightMap;
 use super::output::StarlightOutputs;
 use super::photometry::scale_outputs;
+use super::propagation::{PropagationTable, StarlightPropagation};
 #[cfg(nsb_bundled_production_starlight)]
 use super::validated::ValidatedStarlightMap;
 #[cfg(nsb_bundled_production_starlight)]
@@ -11,6 +12,8 @@ use crate::data::bundled::{
 };
 use crate::error::{NsbError, Result};
 use crate::evaluator::Target;
+use crate::site::AtmosphericConditions;
+use crate::units::angular::Degrees;
 use crate::units::ScaleFactors;
 use siderust::coordinates::spherical::direction;
 use siderust::coordinates::transform::TransformFrame;
@@ -20,6 +23,8 @@ use std::sync::Arc;
 /// Directional starlight evaluator backed by one immutable shared map.
 pub(crate) struct Starlight {
     map: Arc<StarlightMap>,
+    /// Sky average of the map, the source of the scattered term.
+    mean: StarlightOutputs,
     scale: ScaleFactors,
 }
 
@@ -59,12 +64,13 @@ impl Starlight {
     /// Build from shared ownership of a caller-provided map.
     pub(crate) fn with_shared_map(map: Arc<StarlightMap>) -> Self {
         Self {
+            mean: map.mean(),
             map,
             scale: ScaleFactors::new(1.0),
         }
     }
 
-    /// Transform a target to Galactic coordinates and evaluate the map.
+    /// Top-of-atmosphere map value in the direction of a target.
     pub(crate) fn compute(&self, target: Target) -> Result<StarlightOutputs> {
         // Spectral products are measured at TOA, not at the observer.
         // Even full 300–650 nm spectral coverage cannot justify addition to
@@ -84,6 +90,27 @@ impl Starlight {
             self.map.lookup(galactic.to_cartesian()),
             self.scale,
         ))
+    }
+
+    /// Carry a [`Self::compute`] value to an observer that sees it at `altitude`.
+    pub(crate) fn at_ground(
+        &self,
+        source: StarlightOutputs,
+        atmosphere: AtmosphericConditions,
+        altitude: Degrees,
+    ) -> Result<StarlightOutputs> {
+        let mean = scale_outputs(self.mean, self.scale);
+        Ok(PropagationTable::shared(atmosphere)?.apply(source, mean, altitude))
+    }
+
+    /// The integrated part of [`Self::at_ground`] for any map value.
+    pub(crate) fn propagation(
+        &self,
+        atmosphere: AtmosphericConditions,
+        altitude: Degrees,
+    ) -> Result<StarlightPropagation> {
+        let mean = scale_outputs(self.mean, self.scale).integrated;
+        Ok(PropagationTable::shared(atmosphere)?.integrated(mean, altitude))
     }
 
     pub(crate) fn shared_map(&self) -> Arc<StarlightMap> {

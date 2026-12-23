@@ -67,9 +67,14 @@ fixed during a query and introduce no temporal edges. Discovery probes are
 15 s apart, with the same recursive refinement and empirical limitation for
 unwitnessed return excursions. Solar longitude uses the exact shared cache.
 
+Default Starlight follows the altitude of the target through the atmosphere, so
+an equatorial target reads the map once (`PreparedStarlight::Propagated`) and
+gets horizon cuts, like the other components.
+
 Certified search refuses a constant-Starlight whole-interval certificate
-for horizontal targets (`PreparedStarlight::Dynamic`); only equatorial cached
-Starlight retains that enclosure. Zodiacal geometry rotates targets into mean
+for propagated Starlight and for horizontal targets
+(`PreparedStarlight::Dynamic`); only equatorial Starlight with
+`StarlightExtinction::None` retains that enclosure. Zodiacal geometry rotates targets into mean
 J2000 ecliptic axes shared by solar longitude. Lunar positions start
 geocentric/ecliptic, rotate to J2000 equatorial axes, and use Siderust's apparent
 topocentric and horizontal transformations. Moon/source separation uses Affn
@@ -185,7 +190,7 @@ observed scientific coverage, not universal mathematical completeness.
 
 Strict certified methods reuse the same orchestration and accept only sound
 whole-interval enclosures. They remain useful for the empty sum, the cached
-Starlight scalar, and Moon-down interiors where the prepared evaluator skips
+Starlight scalar without atmospheric propagation, and Moon-down interiors where the prepared evaluator skips
 Moonlight. Inclusive Moon visibility edges cannot be certified as zero.
 Active Zodiacal, Airglow and either Moon model lack validated temporal envelopes
 and return `Unsupported`; sampling never substitutes for proof. No second

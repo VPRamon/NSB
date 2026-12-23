@@ -182,3 +182,13 @@ length through emitting volume and the latter describes Noll effective
 Rayleigh/Mie transmission. It is also independent of the continuum asset and
 `solar_activity` record. None of these selections changes an uncalibrated
 Airglow component's maturity.
+
+## Starlight data product and propagation
+
+The Starlight product and its atmospheric propagation are also separate.
+`StarlightProduct` selects the map, and `StarlightExtinction` selects the
+propagation, reported as `starlight_extinction` in the CLI model audit. The
+component provenance names the propagation and the atmosphere that were used.
+With the default propagation, a production map is reported as
+`generic-clear-sky`, because the value at the ground depends on an approximate
+model without observational validation.

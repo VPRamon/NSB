@@ -85,7 +85,7 @@ Identity transport accepts every origin (no atmosphere is applied).
 | Component | Runtime behaviour change? | Notes |
 | --- | --- | --- |
 | Zodiacal | **No** | Still uses `ZodiacalExtinction::{None,Noll2012Approx}` |
-| Starlight | **No** | Admitted HEALPix product unchanged; band-integrated radiance is **not** a public monochromatic transport input |
+| Starlight | **No** (generic transport is not used) | Admitted HEALPix product unchanged. `StarlightExtinction::{None,SolarShapeFirstOrder}` applies component-specific band-averaged propagation; band-integrated radiance is **not** a public monochromatic transport input |
 | Moonlight | **No** | Jones/KS91 retain validated embedded scattering |
 | Airglow | **No** | Retains Noll in-atmosphere scattering and emitting-volume geometry |
 

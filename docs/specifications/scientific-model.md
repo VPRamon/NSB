@@ -34,7 +34,13 @@ Zodiacal light is sunlight scattered by interplanetary dust. Airglow is
 atmospheric emission varying with season, time of night, solar activity, and
 viewing geometry. Moonlight is lunar light scattered in the atmosphere.
 Integrated starlight is unresolved catalogue-star flux mapped in Galactic
-coordinates.
+coordinates. The map is measured above the atmosphere; `StarlightExtinction`
+carries it to the observer with an approximate band-averaged model. See
+[Integrated starlight](../nsb_components/starlight/README.md#atmospheric-propagation).
+
+`MODEL_VERSION` is `nsb-model-v2` since that propagation became the default. In
+`nsb-model-v1` the total added the unattenuated map value to the other
+components, which are evaluated at the ground.
 
 `ALL` includes Zodiacal, Airglow, Moonlight and the registered compact production
 Starlight map. The exact runtime assets have conditional redistribution approval

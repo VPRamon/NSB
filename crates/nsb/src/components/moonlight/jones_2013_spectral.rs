@@ -218,7 +218,7 @@ fn single_scattering_midpoint_kernel(
     scatter * am_target.value() * transmission.value()
 }
 
-fn mie_grid() -> &'static ScatterGrid {
+pub(crate) fn mie_grid() -> &'static ScatterGrid {
     static GRID: OnceLock<ScatterGrid> = OnceLock::new();
     GRID.get_or_init(|| ScatterGrid::mie_phase().expect("bundled Mie phase grid"))
 }
@@ -230,7 +230,7 @@ fn correction_grid() -> &'static ScatterGrid {
     })
 }
 
-fn bundled_solar_spectrum() -> &'static SolarSpectrum {
+pub(crate) fn bundled_solar_spectrum() -> &'static SolarSpectrum {
     static SPECTRUM: OnceLock<SolarSpectrum> = OnceLock::new();
     SPECTRUM.get_or_init(|| solar::load().expect("bundled solar spectrum"))
 }

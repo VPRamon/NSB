@@ -9,7 +9,7 @@
 use super::evaluate::{contribution, evaluate_all, resolve, Stop};
 use crate::model::{Component, Pointing, Site};
 use chrono::{DateTime, Utc};
-use nsb::{NsbEvaluator, Target, DEG};
+use nsb::{NsbEvaluator, StarlightExtinction, Target, DEG};
 
 /// Square picture of the sky: zenith at the centre, horizon touching the edges,
 /// North up and East left. Distance to the centre is proportional to the zenith
@@ -76,14 +76,24 @@ impl StarImage {
     ) -> Result<Self, Stop> {
         const SIZE: usize = SkyRaster::SIZE;
         let axes = HorizontalAxes::new(site, time)?;
+        // Reading the map and applying the air apart spares the library from
+        // working out the altitude of every pixel, which takes 20 times longer.
+        let above = evaluator
+            .config()
+            .clone()
+            .with_starlight_extinction(StarlightExtinction::None);
+        let above = NsbEvaluator::with_config(above).map_err(|e| e.to_string())?;
         let look_up = |row: usize, column: usize| -> Result<f32, String> {
             let Some((alt, az)) = SkyRaster::direction(row, column) else {
                 return Ok(0.0);
             };
             let target = axes.target(alt, az);
-            contribution(evaluator, Component::Starlight, site, time, target)?
-                .map(|value| value.radiance as f32)
-                .ok_or_else(|| "Starlight is not defined over the whole sky".to_owned())
+            let source = contribution(&above, Component::Starlight, site, time, target)?
+                .ok_or_else(|| "Starlight is not defined over the whole sky".to_owned())?;
+            let air = evaluator
+                .starlight_propagation(site.observer(), alt * DEG)
+                .map_err(|e| e.to_string())?;
+            Ok((air.direct.value() * source.radiance + air.scattered.value()) as f32)
         };
         let rows = evaluate_all(SIZE.div_ceil(step), superseded, |row| {
             (0..SIZE.div_ceil(step))

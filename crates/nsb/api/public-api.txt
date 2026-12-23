@@ -146,6 +146,11 @@ pub nsb::components::moonlight::MoonlightModel::KrisciunasSchaefer1991
 impl nsb::components::moonlight::MoonlightModel
 pub const fn nsb::components::moonlight::MoonlightModel::as_str(self) -> &'static str
 pub mod nsb::components::starlight
+#[non_exhaustive] pub enum nsb::components::starlight::StarlightExtinction
+pub nsb::components::starlight::StarlightExtinction::None
+pub nsb::components::starlight::StarlightExtinction::SolarShapeFirstOrder
+impl nsb::StarlightExtinction
+pub const fn nsb::StarlightExtinction::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::components::starlight::StarlightProduct
 pub nsb::components::starlight::StarlightProduct::BundledProductionGaiaDr3
 pub nsb::components::starlight::StarlightProduct::ExperimentalMap(alloc::sync::Arc<nsb::components::starlight::StarlightMap>)
@@ -221,6 +226,9 @@ impl nsb::components::starlight::StarlightPixel
 pub fn nsb::components::starlight::StarlightPixel::new(integrated: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian, b_flux_s10: qtty_core::units::radiometry::S10s, v_flux_s10: qtty_core::units::radiometry::S10s) -> Self
 pub fn nsb::components::starlight::StarlightPixel::with_uncertainties(self, statistical: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian, systematic: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian, total: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> Self
 pub fn nsb::components::starlight::StarlightPixel::without_s10_diagnostics(self) -> Self
+#[non_exhaustive] pub struct nsb::components::starlight::StarlightPropagation
+pub nsb::components::starlight::StarlightPropagation::direct: qtty_core::units::dimensionless::Transmittances
+pub nsb::components::starlight::StarlightPropagation::scattered: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 #[non_exhaustive] pub struct nsb::components::starlight::StarlightProvenance
 pub nsb::components::starlight::StarlightProvenance::band_definition: alloc::string::String
 pub nsb::components::starlight::StarlightProvenance::bright_star_supplement: core::option::Option<nsb::components::starlight::StarlightBrightStarSupplementProvenance>
@@ -824,6 +832,11 @@ pub fn nsb::SpectralStarlightResult::single(&self) -> core::option::Option<qtty_
 pub fn nsb::SpectralStarlightResult::toa(&self) -> qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 pub fn nsb::SpectralStarlightResult::total_scattered(&self) -> core::option::Option<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
 pub fn nsb::SpectralStarlightResult::uncertainty(&self) -> core::option::Option<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+#[non_exhaustive] pub enum nsb::StarlightExtinction
+pub nsb::StarlightExtinction::None
+pub nsb::StarlightExtinction::SolarShapeFirstOrder
+impl nsb::StarlightExtinction
+pub const fn nsb::StarlightExtinction::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::StarlightProduct
 pub nsb::StarlightProduct::BundledProductionGaiaDr3
 pub nsb::StarlightProduct::ExperimentalMap(alloc::sync::Arc<nsb::components::starlight::StarlightMap>)
@@ -986,6 +999,7 @@ pub fn nsb::NsbEvaluator::config(&self) -> &nsb::NsbModelConfig
 pub fn nsb::NsbEvaluator::describe_components(&self, observer: nsb::Observer, components: nsb::ComponentMask) -> nsb::Result<alloc::vec::Vec<nsb::NsbComponentDescriptor>>
 pub fn nsb::NsbEvaluator::evaluate(&self, query: &nsb::PointQuery) -> nsb::Result<nsb::NsbResult>
 pub fn nsb::NsbEvaluator::new() -> nsb::Result<Self>
+pub fn nsb::NsbEvaluator::starlight_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees) -> nsb::Result<nsb::StarlightPropagation>
 pub fn nsb::NsbEvaluator::with_config(config: nsb::NsbModelConfig) -> nsb::Result<Self>
 impl nsb::NsbEvaluator
 pub fn nsb::NsbEvaluator::evaluate_spectral_starlight(&self, geometry: nsb::transport::single::starlight::StarlightGeometry, view: siderust::coordinates::spherical::direction::Horizontal, band: [qtty_core::units::length::Nanometers; 2], mode: nsb::SpectralStarlightMode<'_>) -> nsb::Result<nsb::SpectralStarlightResult>
@@ -1014,6 +1028,7 @@ pub const fn nsb::NsbModelConfig::is_airglow_site_calibrated(&self) -> bool
 pub const fn nsb::NsbModelConfig::moonlight_model(&self) -> nsb::components::moonlight::MoonlightModel
 pub fn nsb::NsbModelConfig::site_profile_name(&self) -> &str
 pub fn nsb::NsbModelConfig::solar_activity(&self) -> &nsb::solar_activity::SolarActivitySource
+pub const fn nsb::NsbModelConfig::starlight_extinction(&self) -> nsb::StarlightExtinction
 pub fn nsb::NsbModelConfig::starlight_product(&self) -> core::option::Option<&nsb::StarlightProduct>
 pub fn nsb::NsbModelConfig::with_airglow_calibration(self, profile: nsb::site::airglow_profile::AirglowCalibrationProfile) -> nsb::Result<Self>
 pub fn nsb::NsbModelConfig::with_airglow_geometry(self, geometry: nsb::components::airglow::AirglowGeometryModel) -> Self
@@ -1023,6 +1038,7 @@ pub fn nsb::NsbModelConfig::with_f107_store(self, store: alloc::sync::Arc<nsb::s
 pub fn nsb::NsbModelConfig::with_moonlight_model(self, model: nsb::components::moonlight::MoonlightModel) -> Self
 pub fn nsb::NsbModelConfig::with_site_profile<P: nsb::site::SiteProfileTag>(self, site_profile: nsb::site::SiteProfile<P>) -> Self
 pub fn nsb::NsbModelConfig::with_solar_radio_flux(self, flux: nsb::SolarFluxUnits) -> Self
+pub fn nsb::NsbModelConfig::with_starlight_extinction(self, extinction: nsb::StarlightExtinction) -> Self
 pub fn nsb::NsbModelConfig::with_starlight_product(self, starlight_product: nsb::StarlightProduct) -> Self
 pub fn nsb::NsbModelConfig::with_zodiacal_extinction(self, extinction: nsb::ZodiacalExtinction) -> Self
 pub fn nsb::NsbModelConfig::with_zodiacal_model(self, model: nsb::ZodiacalModel) -> Self
@@ -1092,6 +1108,9 @@ pub nsb::StarlightIncident::geometry: nsb::transport::single::starlight::Starlig
 pub nsb::StarlightIncident::source: alloc::sync::Arc<nsb::components::starlight::StarlightMap>
 pub nsb::StarlightIncident::toa: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 pub nsb::StarlightIncident::view: siderust::coordinates::spherical::direction::Horizontal
+#[non_exhaustive] pub struct nsb::StarlightPropagation
+pub nsb::StarlightPropagation::direct: qtty_core::units::dimensionless::Transmittances
+pub nsb::StarlightPropagation::scattered: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 #[non_exhaustive] pub struct nsb::ThresholdQuery
 pub nsb::ThresholdQuery::components: nsb::ComponentMask
 pub nsb::ThresholdQuery::observer: nsb::Observer

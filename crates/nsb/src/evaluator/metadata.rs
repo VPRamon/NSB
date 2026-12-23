@@ -11,7 +11,7 @@ use crate::components::airglow::{
     NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG,
 };
 use crate::components::moonlight::MoonlightModel;
-use crate::components::starlight::{StarlightProduct, StarlightProvenance};
+use crate::components::starlight::{StarlightExtinction, StarlightProduct, StarlightProvenance};
 use crate::components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 use crate::site::{CalibrationStatus, SiteProfileConfig};
 use crate::units::photometry::SurfaceBrightness;
@@ -308,6 +308,38 @@ fn airglow_metadata_inner(
 }
 
 pub(super) fn starlight_metadata(
+    product: Option<&StarlightProduct>,
+    provenance: Option<&StarlightProvenance>,
+    extinction: StarlightExtinction,
+    site_profile: &SiteProfileConfig,
+) -> NsbComponentMetadata {
+    let mut metadata = starlight_source_metadata(product, provenance);
+    let propagation = match extinction {
+        StarlightExtinction::None => {
+            "atmospheric propagation none (top-of-atmosphere values)".to_owned()
+        }
+        StarlightExtinction::SolarShapeFirstOrder => {
+            // The map keeps its evidence; the generic propagation limits the claim.
+            if metadata.status == ComponentCalibrationStatus::Production {
+                metadata.status = ComponentCalibrationStatus::GenericClearSky;
+            }
+            metadata.validated_domain.to_mut().push_str(
+                "; ground radiance adds an approximate propagation without observational validation: assumed solar spectral shape, uniform diffuse sky, first-order Rayleigh/Mie scattering, no molecular absorption",
+            );
+            format!(
+                "atmospheric propagation {}; atmosphere: {}",
+                extinction.as_str(),
+                site_profile.atmosphere_provenance()
+            )
+        }
+    };
+    let provenance = metadata.provenance.to_mut();
+    provenance.push_str("; ");
+    provenance.push_str(&propagation);
+    metadata
+}
+
+fn starlight_source_metadata(
     product: Option<&StarlightProduct>,
     provenance: Option<&StarlightProvenance>,
 ) -> NsbComponentMetadata {

@@ -21,13 +21,17 @@ pub(crate) fn adaptive_threshold_windows(
     if windows.is_empty() {
         return Ok(windows);
     }
-    // Constant equatorial Starlight alone needs no extra regime cuts. Dynamic
-    // horizontal Starlight still requires HEALPix pixel-transition partitions.
+    // Constant equatorial Starlight alone needs no extra regime cuts. Propagated
+    // Starlight has a horizon, and dynamic horizontal Starlight still requires
+    // HEALPix pixel-transition partitions.
     if prepared
         .components
         .difference(ComponentMask::STARLIGHT)
         .is_empty()
-        && !matches!(prepared.starlight, PreparedStarlight::Dynamic)
+        && !matches!(
+            prepared.starlight,
+            PreparedStarlight::Propagated(_) | PreparedStarlight::Dynamic
+        )
     {
         return Ok(windows);
     }

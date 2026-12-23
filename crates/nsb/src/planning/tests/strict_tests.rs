@@ -86,12 +86,16 @@ fn strict_real_masks_both_models_and_inclusive_moon_boundary() {
         MoonlightModel::KrisciunasSchaefer1991,
     ] {
         let evaluator = super::test_fixtures::evaluator_with_moon(false, true, moon);
-        for bits in 0..16 {
+        let constant = super::test_fixtures::without_starlight_extinction(&evaluator);
+        for (evaluator, bits) in (0..16).flat_map(|b| [(&evaluator, b), (&constant, b)]) {
             let q = base
                 .clone()
                 .with_components(ComponentMask::from_bits(bits).unwrap());
             let result = evaluator.periods_below_threshold_certified(&q);
-            if bits == 0 || bits == ComponentMask::STARLIGHT.bits() {
+            let certifiable = evaluator.config().starlight_extinction()
+                == crate::StarlightExtinction::None
+                && bits == ComponentMask::STARLIGHT.bits();
+            if bits == 0 || certifiable {
                 assert!(result.is_ok());
             } else {
                 assert!(matches!(result, Err(NsbError::Unsupported(_))));

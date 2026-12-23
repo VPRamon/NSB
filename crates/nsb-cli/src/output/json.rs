@@ -82,6 +82,7 @@ struct ModelJson {
     airglow_geometry: &'static str,
     zodiacal_model: &'static str,
     zodiacal_extinction: &'static str,
+    starlight_extinction: &'static str,
 }
 
 #[derive(Serialize)]
@@ -416,6 +417,7 @@ fn model_json(
         airglow_geometry: config.airglow_geometry().model_id(),
         zodiacal_model: config.zodiacal_model().as_str(),
         zodiacal_extinction: config.zodiacal_extinction().as_str(),
+        starlight_extinction: config.starlight_extinction().as_str(),
     }
 }
 

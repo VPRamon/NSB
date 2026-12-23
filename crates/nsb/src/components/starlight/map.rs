@@ -390,6 +390,33 @@ impl StarlightMap {
         self.pixel_at(direction).output()
     }
 
+    /// Average of every pixel; HEALPix pixels have equal areas.
+    pub(super) fn mean(&self) -> StarlightOutputs {
+        let pixels = self.pixels();
+        let share = 1.0 / pixels.len() as f64;
+        let uncertainty = |value: fn(&StarlightPixel) -> Option<BandPhotonRadiance>| {
+            pixels
+                .iter()
+                .map(value)
+                .try_fold(BandPhotonRadiance::new(0.0), |sum, x| {
+                    Some(sum + x? * share)
+                })
+        };
+        let mut mean = pixels[0].output();
+        mean.integrated = BandPhotonRadiance::new(0.0);
+        mean.b_flux_s10 = S10s::new(0.0);
+        mean.v_flux_s10 = S10s::new(0.0);
+        for pixel in pixels {
+            mean.integrated += pixel.integrated * share;
+            mean.b_flux_s10 += pixel.b_flux_s10 * share;
+            mean.v_flux_s10 += pixel.v_flux_s10 * share;
+        }
+        mean.statistical_uncertainty = uncertainty(|pixel| pixel.statistical_uncertainty);
+        mean.systematic_uncertainty = uncertainty(|pixel| pixel.systematic_uncertainty);
+        mean.total_uncertainty = uncertainty(|pixel| pixel.total_uncertainty);
+        mean
+    }
+
     /// Return map provenance.
     pub fn provenance(&self) -> &StarlightProvenance {
         &self.provenance

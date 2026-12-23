@@ -211,7 +211,8 @@ pub struct SkyState {
     instant: Option<(Site, DateTime<Utc>)>,
     directions: Vec<(Grid, Arc<Vec<Target>>)>,
     layers: Vec<CachedLayer>,
-    stars: Option<Arc<StarImage>>,
+    /// With the scope of the model it was computed for.
+    stars: Option<(ModelChoice, Arc<StarImage>)>,
 }
 
 struct CachedLayer {
@@ -318,8 +319,8 @@ impl SkyState {
         })
     }
 
-    /// Starlight depends on the place and the instant alone; the grid only tells
-    /// whether this is the preview, which has half the resolution.
+    /// The grid only tells whether this is the preview, which has half the
+    /// resolution.
     fn stars(
         &mut self,
         request: &SkyRequest,
@@ -327,18 +328,23 @@ impl SkyState {
         job: &Job<'_, SkyRequest, SkyUpdate>,
     ) -> Result<Option<Arc<StarImage>>, Stop> {
         let step = if grid == Grid::COARSE { 2 } else { 1 };
-        let sharp_enough = self
+        let scope = request.model.scoped_to(Component::Starlight);
+        let reusable = self
             .stars
             .as_ref()
-            .is_some_and(|stars| stars.step() <= step);
-        if !sharp_enough && Component::Starlight.available() {
-            let evaluator = self.evaluators.get(Component::Starlight, &request.model)?;
-            let superseded = || gives_way(grid, job);
-            let image =
-                StarImage::compute(&evaluator, &request.site, request.time, step, &superseded)?;
-            self.stars = Some(Arc::new(image));
+            .filter(|(cached, stars)| *cached == scope && stars.step() <= step);
+        if let Some((_, stars)) = reusable {
+            return Ok(Some(Arc::clone(stars)));
         }
-        Ok(self.stars.clone())
+        if !Component::Starlight.available() {
+            return Ok(None);
+        }
+        let evaluator = self.evaluators.get(Component::Starlight, &request.model)?;
+        let superseded = || gives_way(grid, job);
+        let image = StarImage::compute(&evaluator, &request.site, request.time, step, &superseded)?;
+        let image = Arc::new(image);
+        self.stars = Some((scope, Arc::clone(&image)));
+        Ok(Some(image))
     }
 
     fn compute_layer(

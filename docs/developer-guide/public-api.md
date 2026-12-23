@@ -33,7 +33,7 @@ subtraction of independently contracted intervals.
 
 The separate `periods_below_threshold_certified` methods require sound interval
 classification for every eligible region, with no scan fallback. Certificates
-currently cover cached Starlight, the empty sum and prepared Moon-down intervals;
+currently cover Starlight without atmospheric propagation, the empty sum and prepared Moon-down intervals;
 active dynamic components remain unsupported by this strict contract. Native
 UTC conversion contracts inward; Python and CLI own their representation limits.
 See [search contracts and limitations](../specifications/adaptive-search.md).
@@ -55,7 +55,7 @@ Typical imports from the crate root:
 | --- | --- |
 | Point evaluation | `NsbEvaluator`, `PointQuery`, `ComponentMask`, `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`, `DEG` |
 | Threshold / window search | `ThresholdQuery`, `ThresholdQueryResult`, `SiteWindowContext` |
-| Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
+| Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `StarlightExtinction`, `StarlightPropagation`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
 | Site profiles | `SiteProfile::<GenericClearSky>::generic_clear_sky()`, `SiteProfile::<P>::planning(...)` with caller-defined `P: SiteProfileTag`; `AtmosphericConditions` under `nsb::site` |
 | Scientific maturity | `NsbComponentMetadata`, `ComponentCalibrationStatus`, `BandDiagnostic` |
 | Errors | `NsbError`, `Result` |
@@ -73,7 +73,8 @@ Includes evaluator types (`NsbEvaluator`, queries, results, `ComponentMask`,
 `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`), opaque
 `NsbModelConfig` with getters/builders,
 model-selection enums (`AirglowModel`, `AirglowSelection`, `MoonlightModel`,
-`ZodiacalModel`, `ZodiacalExtinction`, `StarlightProduct`), `SiteProfileTag`,
+`ZodiacalModel`, `ZodiacalExtinction`, `StarlightProduct`,
+`StarlightExtinction`), `SiteProfileTag`,
 `SiteProfile`, `GenericClearSky`, `CalibrationStatus`, crate version constants
 (`NSB_VERSION`, `MODEL_VERSION`), and
 the [`DEG`](../../crates/nsb/src/lib.rs) re-export used in
@@ -148,6 +149,11 @@ and root-exported for normal configuration. It selects the validated bundled
 Gaia DR3 XP product, an explicit caller experimental map, or a manifest-admitted
 validated external map. `NsbModelConfig::with_starlight_product` configures the
 selection and `starlight_product()` inspects it.
+
+`StarlightExtinction` independently selects how the map value is carried to the
+ground (`with_starlight_extinction`, `starlight_extinction()`).
+`NsbEvaluator::starlight_propagation` returns the two factors of that
+propagation for one altitude, for callers that draw whole-sky images.
 
 The concrete directional `Starlight` evaluator and `StarlightOutputs` are
 runtime implementation details. Applications evaluate Starlight through

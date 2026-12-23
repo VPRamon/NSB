@@ -109,6 +109,29 @@ fn a_parameter_only_invalidates_the_components_that_use_it() {
 }
 
 #[test]
+fn starlight_follows_the_atmosphere_unless_it_is_read_above_it() {
+    let base = ModelChoice::default();
+    let choice = |starlight_extinction| ModelChoice {
+        starlight_extinction,
+        ..base
+    };
+    for (extinction, depends) in [
+        (StarlightExtinction::SolarShapeFirstOrder, true),
+        (StarlightExtinction::None, false),
+    ] {
+        let here = choice(extinction);
+        let there = ModelChoice {
+            atmosphere: Atmosphere::CtaoSouth,
+            ..here
+        };
+        assert_eq!(
+            here.scoped_to(Component::Starlight) != there.scoped_to(Component::Starlight),
+            depends
+        );
+    }
+}
+
+#[test]
 fn only_the_continuum_airglow_model_reaches_the_horizon() {
     let mut model = ModelChoice::default();
     assert_eq!(model.airglow_min_altitude(), Some(30.0));

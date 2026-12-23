@@ -23,13 +23,68 @@ ICRS/J2000 target direction
   -> transform to Galactic coordinates
   -> HEALPix pixel lookup in the admitted map
   -> apply optional non-negative scale
+  -> carry the radiance through the atmosphere to the observer
   -> return diagnostics and 300–650 nm photon radiance
 ```
 
-Atmospheric propagation is not applied inside the Starlight component. The
-admitted HEALPix product is treated as top-of-atmosphere sky radiance.
-Wavelength-resolved transport belongs with spectral products; a band-integrated
-map must not be treated as monochromatic radiance.
+The admitted HEALPix product is top-of-atmosphere radiance and is not modified.
+
+## Atmospheric propagation
+
+`StarlightExtinction` selects how a map value reaches the ground:
+
+| Choice | Identity | Result |
+| --- | --- | --- |
+| `SolarShapeFirstOrder` (default) | `solar-shape-first-order` | Attenuated light plus an approximate scattered term; zero at and below the horizon |
+| `None` | `none` | Top-of-atmosphere map value at any altitude, as in `nsb-model-v1` |
+
+The default model is
+
+```text
+L_ground(pixel, z) = L_toa(pixel) · T(z) + mean(L_toa) · S(z)
+```
+
+- `T(z)` is the direct transmission `exp(−τ X(z))`.
+- `S(z)` is the first-order scattering of a uniform sky of unit radiance.
+- `τ` adds Rayleigh scattering at the local pressure (Bodhaine et al. 1999) and
+  the aerosols of the site profile. `X` is the Young (1994) airmass. The aerosol
+  phase function is the bundled Mie table of the moonlight component.
+- Both factors are averages over 300–650 nm. The map holds one number per pixel,
+  so its spectrum is not known; the photon spectrum of the bundled solar
+  reference, a 5772 K Planck curve, is used instead.
+
+B/V diagnostics, when the map has them, use the factors at 445 and 551 nm.
+Map uncertainties go through the same factors and are added linearly. They do
+not include the error of the propagation itself.
+
+For average Paranal conditions:
+
+| Zenith distance | `T` | `S` | `T + S` |
+| ---: | ---: | ---: | ---: |
+| 0° | 0.816 | 0.084 | 0.900 |
+| 45° | 0.756 | 0.103 | 0.859 |
+| 60° | 0.682 | 0.126 | 0.808 |
+| 75° | 0.509 | 0.178 | 0.687 |
+
+Known limits:
+
+- **Assumed spectrum.** Real pixels are redder or bluer than the assumed curve.
+  With blackbodies of 4500 K and 10000 K, `T + S` moves by +2 % and −5 % at the
+  zenith, +4 % and −9 % at 60°, and +7 % and −14 % at 75°. This is a
+  sensitivity, not a calibrated uncertainty.
+- **Uniform diffuse sky.** The scattered term uses the average of the map, so it
+  is too low near the Milky Way and too high far from it.
+- **Simplified air.** Aerosols do not absorb, the ground is black, and ozone and
+  higher scattering orders are left out.
+
+The model has numerical checks only: an independent quadrature
+(`scripts/generate-starlight-propagation-reference.py`) and, for Rayleigh
+scattering, the layered solver of `nsb::transport::single`. It has not been
+compared with observations, so the component is labelled `generic-clear-sky` by
+default. With `None`, an admitted map keeps its `production` label.
+
+Spectral maps do not use this approximation. They have their own bins and go
+through the experimental evaluator listed at the end of this page.
 
 ## Approved, registered and published configurations
 

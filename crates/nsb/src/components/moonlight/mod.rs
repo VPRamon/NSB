@@ -46,7 +46,9 @@ mod jones_2013_spectral;
 mod krisciunas_schaefer1991;
 mod scattering;
 
-pub(crate) use jones_2013_spectral::Jones2013Spectral;
+pub(crate) use jones_2013_spectral::{
+    bundled_solar_spectrum, mie_grid as mie_phase_grid, Jones2013Spectral,
+};
 pub(crate) use krisciunas_schaefer1991::KrisciunasSchaefer1991;
 
 /// Supported scattered-moonlight scientific models.
