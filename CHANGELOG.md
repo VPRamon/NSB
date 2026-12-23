@@ -5,6 +5,11 @@ tag-triggered publication workflow succeeds.
 
 ## [Unreleased]
 
+### Added
+
+- `nsb-gui`, a native desktop explorer of the sky background by component, run
+  from a checkout and not published on crates.io (#223).
+
 ## [0.3.0]
 
 Horizontal targets, scientific diagnostics and opt-in evaluation capabilities
