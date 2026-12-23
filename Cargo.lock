@@ -1985,6 +1985,8 @@ dependencies = [
  "chrono",
  "eframe",
  "nsb",
+ "nsb-presets",
+ "rayon",
  "siderust",
  "tempoch",
 ]

@@ -7,3 +7,18 @@ resolver = "2"
 [profile.test]
 opt-level = 1
 debug-assertions = true
+
+# The desktop explorer evaluates thousands of directions per change; keep
+# `cargo run -p nsb-gui` usable without a release build.
+[profile.dev.package.nsb]
+opt-level = 3
+
+[profile.dev.package.siderust]
+opt-level = 3
+
+# Tests keep the uniform level chosen above.
+[profile.test.package.nsb]
+opt-level = 1
+
+[profile.test.package.siderust]
+opt-level = 1

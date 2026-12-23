@@ -4,7 +4,10 @@
 
 mod app;
 mod compute;
+pub mod engine;
+pub mod ephemeris;
 mod input;
+pub mod model;
 
 pub use app::NsbApp;
 
