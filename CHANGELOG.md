@@ -7,6 +7,10 @@ tag-triggered publication workflow succeeds.
 
 ### Added
 
+- `nsb-instrument`, an unpublished library that turns ground radiance into photon
+  rates per camera pixel, with an ideal synthetic telescope. It covers zodiacal
+  light and airglow; starlight and a Moon above the horizon are errors. It has
+  not been compared with camera data.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223).
 

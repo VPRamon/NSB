@@ -13,6 +13,7 @@ NSB is a Cargo workspace with deliberately separated responsibilities:
 | `nsb` | Typed scientific runtime API, component composition, point evaluation, threshold-window search, runtime assets, and scientific metadata | CLI parsing, named operational aliases, output formatting, catalogue downloads, or release orchestration |
 | `nsb-cli` | Command-line parsing, named site aliases, timestamp and coordinate parsing, stable JSON/CSV/table presentation, and operational logging | Scientific algorithms or offline data generation |
 | `nsb-gui` | Native desktop explorer: interactive state, background evaluation, and plots | Scientific algorithms, partial totals, or its own window search |
+| `nsb-instrument` | Telescope response: pixel geometry, effective area, efficiency, and photon rates per pixel | Sky models, atmospheric transport, or spectra that `nsb` does not provide |
 | `nsb-presets` | Observatory catalogue, aliases, and site profiles shared by `nsb-cli` and `nsb-gui` | Scientific algorithms or user-facing output |
 | `nsb-data-tools` | Offline acquisition, transformation, validation, reconciliation, and packaging of scientific data products | Runtime query behaviour or an alternative CLI model implementation |
 | `scripts/coverage-gate.sh` | Local overall and diff coverage checks consumed by CI | Scientific models or coverage-percentage gaming |
