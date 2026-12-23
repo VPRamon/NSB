@@ -131,6 +131,12 @@ and an MIT-licensed emoji icon font. The corresponding license texts are
 distributed in the upstream crates and must accompany redistributed GUI
 binaries as required by those licenses.
 
+`nsb-gui` also embeds IBM Plex Sans (Regular, SemiBold) and IBM Plex Mono
+(Regular), © 2017 IBM Corp. with Reserved Font Name "Plex", unmodified from
+<https://github.com/IBM/plex> and licensed under the SIL Open Font License 1.1.
+The licence text is in
+[`crates/nsb-gui/assets/fonts/LICENSE-IBM-Plex.txt`](crates/nsb-gui/assets/fonts/LICENSE-IBM-Plex.txt).
+
 ## Reporting a missing or incorrect notice
 
 Open an issue identifying the affected bundled asset or dependency.

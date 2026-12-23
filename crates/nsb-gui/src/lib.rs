@@ -2,14 +2,15 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Native desktop interface for the NSB scientific library.
 
-mod app;
-mod compute;
+pub mod app;
 pub mod engine;
 pub mod ephemeris;
-mod input;
 pub mod model;
 pub mod scenario;
 pub mod text;
+pub mod theme;
+pub mod views;
+mod widgets;
 
 pub use app::NsbApp;
 
@@ -17,8 +18,8 @@ pub use app::NsbApp;
 pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([1320.0, 860.0])
-            .with_min_inner_size([980.0, 650.0]),
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([1100.0, 700.0]),
         ..Default::default()
     };
     eframe::run_native(
