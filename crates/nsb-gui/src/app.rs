@@ -10,7 +10,7 @@ use crate::model::Site;
 use crate::scenario::Scenario;
 use crate::text;
 use crate::theme;
-use crate::views::dome::SkyScale;
+use crate::views::dome::SkyPicture;
 use crate::views::top_bar::SiteEntry;
 use crate::views::{components, dome, night, top_bar, windows, Results};
 use chrono::Utc;
@@ -26,7 +26,7 @@ pub struct NsbApp {
     scenario: Scenario,
     results: Results,
     sites: Vec<SiteEntry>,
-    scale: SkyScale,
+    picture: SkyPicture,
     dragged_threshold: Option<f64>,
     sky: Worker<SkyRequest, SkyUpdate>,
     night: Worker<SeriesKey, NightUpdate>,
@@ -63,7 +63,7 @@ impl NsbApp {
             scenario: Scenario::new(site, now),
             results: Results::default(),
             sites,
-            scale: SkyScale::default(),
+            picture: SkyPicture::default(),
             dragged_threshold: None,
             sky: engine::spawn_sky(Arc::clone(&wake)),
             night: engine::spawn_night(Arc::clone(&wake)),
@@ -160,7 +160,7 @@ impl NsbApp {
                     ui,
                     &mut self.scenario,
                     &self.results,
-                    &mut self.scale,
+                    &mut self.picture,
                     sky_faded,
                 );
             });

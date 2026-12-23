@@ -10,12 +10,14 @@
 mod dome;
 mod evaluate;
 mod night;
+mod stars;
 mod windows;
 mod worker;
 
 pub use dome::{SkyDome, SkyRequest, SkyUpdate, SkyView};
 pub use evaluate::{ComponentInfo, SolarFlux};
 pub use night::{NightFrame, NightSeries, NightUpdate, SeriesKey, Span, TrackPoint};
+pub use stars::SkyRaster;
 pub use windows::{effective_min_altitude, ObservingWindows, WindowsKey, WindowsUpdate};
 pub use worker::Worker;
 

@@ -43,12 +43,12 @@ time by five minutes.
   twilight or daylight component, so its sum would be misleading outside it.
 - **Totals are never partial.** If one visible component has no value, neither
   has the total.
-- **The colour scale stops at the 99th percentile** (`≥`), so a few bright
-  stars do not hide the rest of the sky.
-- **Bright stars are sampled, not averaged.** The sky is evaluated every 1.5° in
-  altitude and 2.5° in azimuth, more coarsely than the bundled star map. Near
-  the zenith, single map pixels therefore look like radial streaks. Point at a
-  direction for its exact value.
+- **The colour scale leaves out the darkest and brightest 1%** (`≤`, `≥`), so a
+  few extreme pixels do not hide the rest of the sky.
+- **Starlight is drawn at the resolution of the star map** (0.46°), so single
+  bright stars, dust lanes and the Magellanic Clouds are visible. The other
+  components vary smoothly and are interpolated between directions 1.5° apart in
+  altitude and 2.5° in azimuth.
 - **B and V are proxies** at a central wavelength, not passband magnitudes. They
   are not available while starlight is included.
 - **The F10.7 slider marks the range the airglow model was trained on.**
