@@ -130,10 +130,11 @@ pub fn show(
     paint_night(ui, &painter, &layout, frame);
     paint_axes(ui, &painter, &layout);
     paint_twilight_labels(ui, &painter, &layout, frame);
+    let mut reasons = Vec::new();
     if let Some(series) = series {
         let mut faded = painter.clone();
         faded.multiply_opacity(if dimmed { 0.4 } else { 1.0 });
-        paint_components(ui, &faded, &layout, scenario, results, series);
+        reasons = paint_components(ui, &faded, &layout, scenario, results, series);
         paint_clipped_peaks(ui, &faded, &layout, scenario, series);
         paint_altitudes(ui, &faded, &layout, scenario, frame, series);
     }
@@ -161,6 +162,10 @@ pub fn show(
         threshold,
         dragged_threshold,
     );
+    // Drawn last so that no line crosses their text.
+    for (rect, reason) in &reasons {
+        paint_reason(ui, &painter, *rect, reason);
+    }
 
     let x = layout.x(scenario.time());
     if layout.radiance.x_range().contains(x) {
@@ -283,6 +288,7 @@ fn paint_twilight_labels(ui: &Ui, painter: &Painter, layout: &Layout, frame: &Ni
     }
 }
 
+/// Returns the hatched spans wide enough for text, with why they have no total.
 fn paint_components(
     ui: &Ui,
     painter: &Painter,
@@ -290,7 +296,8 @@ fn paint_components(
     scenario: &Scenario,
     results: &Results,
     series: &NightSeries,
-) {
+) -> Vec<(Rect, String)> {
+    let mut reasons = Vec::new();
     let colors = palette(ui);
     let shown: Vec<Component> = scenario.shown().iter().collect();
     let painter = painter.with_clip_rect(layout.radiance);
@@ -312,7 +319,7 @@ fn paint_components(
                     altitude.max(series.key.pointing.alt_az(&series.key.site, last.time).0);
                 let reason = results.missing_total_reason(scenario, altitude);
                 if rect.width() > 110.0 {
-                    paint_reason(ui, &painter, rect, &reason);
+                    reasons.push((rect, reason));
                 }
                 continue;
             }
@@ -343,6 +350,7 @@ fn paint_components(
             }
         }
     }
+    reasons
 }
 
 /// Totals above the axis are cut off, so write their value where they leave.
