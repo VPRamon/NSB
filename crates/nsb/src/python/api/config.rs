@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 use super::selectors::PySiteProfile;
 use crate::{
     AirglowModel, AirglowSelection, MoonlightModel, NsbModelConfig, StarlightExtinction,
-    ZodiacalExtinction,
+    StarlightSpectrum, ZodiacalExtinction,
 };
 
 #[pymethods]
@@ -67,6 +67,11 @@ impl NsbModelConfig {
         self.clone().with_starlight_extinction(extinction)
     }
 
+    #[pyo3(name = "with_starlight_spectrum")]
+    fn py_with_starlight_spectrum(&self, spectrum: StarlightSpectrum) -> Self {
+        self.clone().with_starlight_spectrum(spectrum)
+    }
+
     #[getter(site_profile)]
     fn py_site_profile(&self) -> PyResult<PySiteProfile> {
         PySiteProfile::from_name(self.site_profile_name()).ok_or_else(|| {
@@ -102,6 +107,11 @@ impl NsbModelConfig {
         self.starlight_extinction()
     }
 
+    #[getter(starlight_spectrum)]
+    fn py_starlight_spectrum(&self) -> StarlightSpectrum {
+        self.starlight_spectrum()
+    }
+
     #[getter(is_airglow_site_calibrated)]
     fn py_is_airglow_site_calibrated(&self) -> bool {
         self.is_airglow_site_calibrated()
@@ -109,12 +119,13 @@ impl NsbModelConfig {
 
     fn __repr__(&self) -> String {
         format!(
-            "NsbModelConfig(site_profile='{}', moonlight_model='{}', airglow_selection='{}', zodiacal_extinction='{}', starlight_extinction='{}')",
+            "NsbModelConfig(site_profile='{}', moonlight_model='{}', airglow_selection='{}', zodiacal_extinction='{}', starlight_extinction='{}', starlight_spectrum='{}')",
             self.site_profile_name(),
             self.moonlight_model().as_str(),
             self.airglow_selection().as_str(),
             self.zodiacal_extinction().as_str(),
             self.starlight_extinction().as_str(),
+            self.starlight_spectrum().as_str(),
         )
     }
 }

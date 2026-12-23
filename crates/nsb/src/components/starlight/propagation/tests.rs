@@ -54,7 +54,90 @@ fn factors_match_the_independent_quadrature() {
                 (actual.scattered / expected("scattered") - 1.0).abs() < 1e-3,
                 "{context}"
             );
+            for (limits, expected) in reference["sub_bands_nm"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .zip(point["sub_bands"].as_array().unwrap())
+            {
+                let [lower, upper] = [0, 1].map(|i| limits[i].as_f64().unwrap());
+                let [direct, scattered] = [0, 1].map(|i| expected[i].as_f64().unwrap());
+                let actual = sub_band(&propagation, 90.0 - zenith, lower, upper);
+                let context = format!("{context} {limits}: {actual:?} {expected}");
+                assert!((actual.direct - direct).abs() < 1e-5, "{context}");
+                let error = (actual.scattered - scattered).abs();
+                assert!(error < 2e-3 * scattered + 1e-6, "{context}");
+            }
         }
+    }
+}
+
+fn sub_band(propagation: &PropagationTable, altitude: f64, lower: f64, upper: f64) -> Factors {
+    let [lower, upper] = [lower, upper].map(Nanometers::new);
+    let mean = BandPhotonRadiance::new(1.0);
+    let air = propagation
+        .sub_band(mean, Degrees::new(altitude), lower, upper)
+        .unwrap();
+    Factors {
+        direct: air.direct.value(),
+        scattered: air.scattered.value(),
+    }
+}
+
+#[test]
+fn sub_bands_of_any_partition_add_up_to_the_band() {
+    let propagation = PropagationTable::new(atmosphere(744.0, 0.05)).unwrap();
+    let edges = [300.0, 300.001, 317.3, 360.0, 450.25, 451.0, 649.9, 650.0];
+    for altitude in [-3.0, 0.0, 2.0, 30.0, 90.0] {
+        let whole = band(&propagation, altitude);
+        let full = sub_band(&propagation, altitude, 300.0, 650.0);
+        let (mut direct, mut scattered) = (0.0, 0.0);
+        for pair in edges.windows(2) {
+            let part = sub_band(&propagation, altitude, pair[0], pair[1]);
+            assert!(part.direct >= 0.0 && part.scattered >= 0.0, "{pair:?}");
+            assert_eq!(part.scattered > 0.0, altitude > 0.0, "{pair:?}");
+            direct += part.direct;
+            scattered += part.scattered;
+        }
+        for (actual, expected) in [
+            (direct, whole.direct),
+            (scattered, whole.scattered),
+            (full.direct, whole.direct),
+            (full.scattered, whole.scattered),
+        ] {
+            // Near the horizon some direct ultraviolet factors are cut at zero.
+            let tolerance = if altitude < 10.0 { 1e-6 } else { 1e-13 };
+            assert!(
+                (actual - expected).abs() < tolerance,
+                "{altitude}: {actual} {expected}"
+            );
+        }
+    }
+}
+
+/// Fine midpoint sum over the tabulated solar spectrum, without Gauss nodes.
+#[test]
+fn source_fractions_follow_the_solar_photon_spectrum() {
+    let sun = bundled_solar_spectrum();
+    let photons = |low: f64, high: f64| -> f64 {
+        let table = sun.xs_raw().windows(2).zip(sun.ys_raw().windows(2));
+        table
+            .filter(|(x, _)| x[0] >= low && x[1] <= high)
+            .map(|(x, y)| 0.5 * (x[1] - x[0]) * (x[0] * y[0] + x[1] * y[1]))
+            .sum()
+    };
+    for (low, high) in [
+        (300.0, 650.0),
+        (300.0, 350.0),
+        (400.0, 401.0),
+        (500.0, 650.0),
+    ] {
+        let expected = photons(low, high) / photons(300.0, 650.0);
+        let actual = source_fraction(Nanometers::new(low), Nanometers::new(high)).unwrap();
+        assert!(
+            (actual / expected - 1.0).abs() < 1e-5,
+            "{low}-{high}: {actual} {expected}"
+        );
     }
 }
 
