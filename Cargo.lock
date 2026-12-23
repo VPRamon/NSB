@@ -1942,6 +1942,7 @@ dependencies = [
  "csv",
  "log",
  "nsb",
+ "nsb-presets",
  "predicates",
  "serde",
  "serde_json",
@@ -1986,6 +1987,17 @@ dependencies = [
  "nsb",
  "siderust",
  "tempoch",
+]
+
+[[package]]
+name = "nsb-presets"
+version = "0.3.0"
+dependencies = [
+ "nsb",
+ "serde",
+ "siderust",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]

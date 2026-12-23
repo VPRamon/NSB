@@ -62,7 +62,7 @@ subcommand.
 
 Siderust owns the observatory catalog model and `[[observatory]]` parsing. The
 default effective catalog is Siderust builtins extended by
-`crates/nsb-cli/data/observatories.toml` (CTAO-N/S, H.E.S.S., MAGIC, FACT,
+`crates/nsb-presets/data/observatories.toml` (CTAO-N/S, H.E.S.S., MAGIC, FACT,
 VERITAS, FAST, GTC, …). Pass `--observatory-catalog <path>` to `point`,
 `window`, or `sites` to **replace** that effective catalog for the command.
 NSB aliases are naming conveniences only, and `--site-profile` independently

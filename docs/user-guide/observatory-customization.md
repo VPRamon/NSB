@@ -23,7 +23,7 @@ The CLI composes three layers:
 1. **Siderust bundled observatories** — generic facilities shipped with
    `ObservatoryCatalog::builtin()` (Paranal, Roque de los Muchachos, Mauna Kea,
    La Silla, …).
-2. **NSB bundled extensions** — `crates/nsb-cli/data/observatories.toml` using
+2. **NSB bundled extensions** — `crates/nsb-presets/data/observatories.toml` using
    the same Siderust `[[observatory]]` schema. This is where CTAO-N/S and other
    NSB-relevant facilities live without requiring them upstream in Siderust.
 3. **User-provided catalog** — `--observatory-catalog path/to/file.toml`.
@@ -39,7 +39,7 @@ Deterministic policy:
 - Duplicate exact names inside one TOML file are rejected by Siderust.
 - CTAO-N is never an alias for ORM; CTAO-S is never an alias for Paranal.
 
-NSB CLI aliases in `crates/nsb-cli/data/observatory-aliases.toml` map short
+NSB CLI aliases in `crates/nsb-presets/data/observatory-aliases.toml` map short
 names onto exact catalog names only. They carry neither coordinates nor
 `SiteProfile` selection.
 
@@ -126,8 +126,8 @@ active catalog. Custom observatories default to `generic-clear-sky` unless
 `--site-profile` is set.
 
 Rust applications construct CTAO planning assumptions with application-layer
-`SiteProfileTag` markers (the CLI module
-`crates/nsb-cli/src/site_profiles.rs` is the reference implementation):
+`SiteProfileTag` markers (the shared module
+`crates/nsb-presets/src/site_profiles.rs` is the reference implementation):
 
 ```rust,no_run
 use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
@@ -212,11 +212,11 @@ The complete sidecar schema is documented in
 
 To expose a new facility in the default CLI catalog without waiting for a
 Siderust release, add an `[[observatory]]` record to
-`crates/nsb-cli/data/observatories.toml` using Siderust's schema. Do not
+`crates/nsb-presets/data/observatories.toml` using Siderust's schema. Do not
 redefine an exact Siderust builtin name.
 
 To add only a short name for an existing catalog record, add an entry to
-`crates/nsb-cli/data/observatory-aliases.toml`. Aliases do not map to
+`crates/nsb-presets/data/observatory-aliases.toml`. Aliases do not map to
 site-profile markers; profile selection remains explicit via `--site-profile` or
 typed `with_site_profile`.
 
