@@ -8,6 +8,8 @@ pub mod engine;
 pub mod ephemeris;
 mod input;
 pub mod model;
+pub mod scenario;
+pub mod text;
 
 pub use app::NsbApp;
 
