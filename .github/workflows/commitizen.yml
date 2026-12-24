@@ -1,0 +1,57 @@
+name: Commitizen
+
+# Enforces the Siderust Commitizen policy (.github/devops/governance/commitizen.toml):
+# every commit reachable from a pull request and the pull request title, which
+# becomes the squash-merge subject, must be a Conventional Commit.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commitizen:
+    name: Conventional commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout full history with the pinned DevOps tooling
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+          lfs: false
+      - name: Install pinned Commitizen
+        uses: ./.github/devops/actions/setup-commitizen
+      - name: Check pull request title
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bash .github/devops/scripts/check-commits.sh --title "$PR_TITLE"
+      - name: Check every commit in the pull request
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/devops/scripts/check-commits.sh --range "$PR_BASE..$PR_HEAD"
+      - name: Audit commits pushed to main
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          if [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
+            bash .github/devops/scripts/check-commits.sh --message-file <(git log -1 --format=%B "$PUSH_AFTER")
+          else
+            bash .github/devops/scripts/check-commits.sh --range "$PUSH_BEFORE..$PUSH_AFTER"
+          fi
