@@ -1,3 +1,0 @@
-[submodule ".github/devops"]
-	path = .github/devops
-	url = https://github.com/Siderust/DevOps.git

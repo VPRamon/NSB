@@ -1,8 +1,8 @@
-# Commitizen configuration for local `cz commit` / `cz check`.
-# It mirrors the Siderust policy that CI and the shared Git hooks enforce
-# (.github/devops/governance/commitizen.toml): Conventional Commits with the
-# standard types and no prefix bypass, so merge, fixup! and squash! commits
-# must be rebased away before a pull request can pass.
+# Commitizen policy enforced by CI (.github/workflows/commitizen.yml), the Git
+# hooks in scripts/commitizen/hooks and `cz commit` / `cz check`. It matches the
+# Siderust governance policy: Conventional Commits with the standard types and
+# no prefix bypass, so merge, fixup! and squash! commits must be rebased away
+# before a pull request can pass.
 #
 # Release versions are still prepared with scripts/check-release-metadata.py
 # and docs/maintainer-guide/releases.md, not with `cz bump`.

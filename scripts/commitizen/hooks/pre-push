@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Adapted from Siderust/DevOps (BSD-3-Clause, see ../LICENSE-Siderust-DevOps).
+set -euo pipefail
+remote=$1
+while read -r local_ref local_sha _remote_ref remote_sha; do
+    [[ "$local_ref" == refs/heads/* ]] || continue
+    base=$remote_sha
+    if [[ "$base" =~ ^0+$ ]]; then
+        base=$(git symbolic-ref -q "refs/remotes/$remote/HEAD" || printf 'refs/remotes/%s/main' "$remote")
+    fi
+    if ! git cat-file -e "$base^{commit}"; then
+        echo "Fetch $remote and its default branch before pushing." >&2
+        exit 1
+    fi
+    if [[ -n "$(git rev-list -n 1 "$base..$local_sha")" ]]; then
+        bash "$(dirname "$0")/../check-commits.sh" --range "$base..$local_sha"
+    fi
+done

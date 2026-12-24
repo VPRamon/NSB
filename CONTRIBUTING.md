@@ -32,15 +32,14 @@ merging it into your branch, and squash `fixup!` commits before review. The
 CI **Commitizen** workflow checks the whole range, so one invalid older commit
 blocks the pull request.
 
-The policy and pinned tooling live in the
-[Siderust DevOps](https://github.com/Siderust/DevOps) submodule. Once per
-clone, with Python 3.12 on `PATH`:
+The policy is [`.cz.toml`](.cz.toml) and the hash-pinned tooling lives in
+[`scripts/commitizen`](scripts/commitizen). Once per clone, with Python 3.12 on
+`PATH`:
 
 ```bash
-git submodule update --init --recursive
-bin=$(bash .github/devops/scripts/install-commitizen.sh "${XDG_CACHE_HOME:-$HOME/.cache}/siderust/commitizen-venv")
+bin=$(bash scripts/commitizen/install-commitizen.sh "${XDG_CACHE_HOME:-$HOME/.cache}/nsb/commitizen-venv")
 export PATH="$bin:$PATH"            # add to your shell profile
-bash .github/devops/scripts/install-hooks.sh
+bash scripts/commitizen/install-hooks.sh
 ```
 
 The `commit-msg` hook validates each message and the `pre-push` hook validates

@@ -1,7 +1,6 @@
 # Maintainers review changes to CI, release, governance and scientific
 # reproducibility controls.
 /.github/ @VPRamon
-/.gitmodules @VPRamon
 /.cz.toml @VPRamon
 /.cargo/ @VPRamon
 /Cargo.toml @VPRamon

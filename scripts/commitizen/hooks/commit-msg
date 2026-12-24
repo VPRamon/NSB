@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Adapted from Siderust/DevOps (BSD-3-Clause, see ../LICENSE-Siderust-DevOps).
+set -euo pipefail
+bash "$(dirname "$0")/../check-commits.sh" --message-file "$1"
