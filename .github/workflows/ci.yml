@@ -21,19 +21,21 @@ jobs:
   check-license-headers:
     name: Check license headers
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Verify SPDX headers
         run: bash scripts/check-license-headers.sh
 
   release_metadata:
     name: Release metadata preflight
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Check Rust, Python, workspace versions and release inputs
@@ -58,21 +60,22 @@ jobs:
       - name: Test matched Starlight helpers and artifact consistency
         run: python -m pytest scripts/tests/test_matched_starlight_nsb2.py -q
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.24'
           cache: false
-      - name: Lint GitHub Actions release expressions
+      - name: Lint every GitHub Actions workflow
         # v1.7.7 predates GitHub's hosted macos-15-intel label; ignore only this
         # known label diagnostic, not expression or dependency errors.
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -ignore 'label "macos-15-intel" is unknown' .github/workflows/publish.yml .github/workflows/ci.yml .github/workflows/scientific-validation.yml
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -ignore 'label "macos-15-intel" is unknown' .github/workflows/*.yml
 
   format:
     name: Format
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Enforce cfg(test) module boundaries
@@ -80,7 +83,7 @@ jobs:
           bash scripts/check-cfg-test-boundaries.sh
           bash scripts/test-cfg-test-boundaries.sh
       - name: Install Rustfmt
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - name: Check formatting
@@ -89,15 +92,16 @@ jobs:
   check:
     name: Check (all features)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Check workspace targets
         run: cargo check --workspace --lib --bins --tests --examples --all-features --locked
       - name: Check NSB without default features
@@ -106,32 +110,34 @@ jobs:
   clippy:
     name: Clippy (all features)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Clippy
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Run Clippy
         run: cargo clippy --workspace --lib --bins --tests --examples --all-features --locked -- -D warnings
 
   unit_tests:
     name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Run library and binary unit tests
         run: cargo test --workspace --lib --bins --all-features --locked
       - name: Run all workspace targets acceptance gate
@@ -144,45 +150,48 @@ jobs:
   runtime_integration_tests:
     name: Runtime integration tests
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Test nsb integrations
         run: cargo test --locked -p nsb --tests --all-features
 
   cli_tests:
     name: CLI integration tests
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Test nsb-cli integrations
         run: cargo test --locked -p nsb-cli --tests --all-features
 
   data_tools_tests:
     name: Data tools and scientific assets
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Test nsb-data-tools integrations
         run: cargo test --locked -p nsb-data-tools --tests --all-features
       - name: Verify scientific asset registry explicitly
@@ -262,7 +271,7 @@ jobs:
           test -n "$crate"
           test "$(stat -c '%s' "$crate")" -lt "$((10 * 1024 * 1024))"
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -276,7 +285,7 @@ jobs:
             --manifest-path "$fixture/crates/nsb/Cargo.toml" --target-dir "$PWD/target" --out "$fixture/wheels"
           python -m pip install --force-reinstall "$fixture"/wheels/*.whl
           mkdir -p "$fixture/wheel-tests"
-          cp -r python/tests/. "$fixture/wheel-tests"
+          cp -R python/tests/. "$fixture/wheel-tests"
           cp "$fixture/rust-result.json" "$fixture/wheel-tests/rust-result.json"
           cat > "$fixture/wheel-tests/test_embedded_parity.py" <<'PYCODE'
           import json
@@ -323,30 +332,32 @@ jobs:
   doctests:
     name: Doctests
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Run doctests
         run: cargo test --workspace --doc --all-features --locked
 
   docs:
     name: Documentation
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build documentation
         env:
           RUSTDOCFLAGS: -D warnings
@@ -355,15 +366,16 @@ jobs:
   release:
     name: Release build
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build release workspace
         run: cargo build --workspace --release --all-features --locked
       - name: Verify registry package and scientific asset exclusions
@@ -398,33 +410,35 @@ jobs:
   dependency_policy:
     name: Dependency policy
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Check advisories, licenses, bans, and sources
-        uses: EmbarkStudios/cargo-deny-action@v2
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check
 
   api_policy:
     name: Public API policy
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           lfs: false
       - name: Install nightly rustdoc toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: nightly-2026-09-02
       - name: Install stable Rust for cargo install
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: public-api
       - name: Install cargo-public-api
@@ -457,15 +471,16 @@ jobs:
   msrv:
     name: Rust 1.89 workspace check
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Install MSRV
-        uses: dtolnay/rust-toolchain@1.89
+        uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Check workspace at MSRV
         run: cargo check --workspace --lib --bins --locked
 
@@ -479,21 +494,21 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           lfs: false
       - name: Install nightly Rust and LLVM tools
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: nightly-2026-09-02
           components: llvm-tools-preview
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-llvm-cov@0.9.0
       - name: Clean previous coverage data
@@ -510,7 +525,7 @@ jobs:
       - name: Write HTML report
         run: cargo +nightly-2026-09-02 llvm-cov report --html --output-dir coverage_html
       - name: Build coverage summary
-        uses: irongut/CodeCoverageSummary@v1.3.0
+        uses: irongut/CodeCoverageSummary@51cc3a756ddcd398d447c044c02cb6aa83fdae95 # v1.3.0
         with:
           filename: coverage.xml
           badge: true
@@ -520,35 +535,35 @@ jobs:
         run: cat code-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
       - name: Post or update coverage comment
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false }}
-        uses: mshick/add-pr-comment@v2
+        uses: mshick/add-pr-comment@b8f338c590a895d50bcbfa6c5859251edc8952fc # v2.8.2
         with:
           message-id: nsb-coverage
           message-path: code-coverage-results.md
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload coverage HTML
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-html
           path: coverage_html
           retention-days: 7
       - name: Upload coverage JSON
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-json
           path: coverage.json
           retention-days: 7
       - name: Upload coverage Cobertura
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-cobertura
           path: coverage.xml
           retention-days: 7
       - name: Upload coverage LCOV
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-lcov
           path: coverage.lcov
@@ -582,6 +597,7 @@ jobs:
   python_bindings:
     name: Python abi3 wheel (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -606,19 +622,19 @@ jobs:
             venv-python: ./.wheel-venv/Scripts/python.exe
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build abi3 wheel
-        uses: PyO3/maturin-action@v1
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: build
           maturin-version: v1.15.0
@@ -644,7 +660,7 @@ jobs:
           ${{ matrix.venv-python }} -m pytest python/tests/test_interface_equivalence.py -q
       - name: Set up additional Linux Python
         if: ${{ matrix.additional-python }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.additional-python }}
       - name: Test the same installed wheel on additional Linux Python
@@ -661,14 +677,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install NSB interface and pinned reference with test dependencies
         run: |
           python -m pip install "maturin==1.15.0" "pytest>=8,<10" "numpy>=2,<3"
@@ -679,3 +695,37 @@ jobs:
         env:
           NSB_REQUIRE_CROSS_IMPLEMENTATION: "1"
         run: python -m pytest scripts/tests/test_matched_starlight_nsb2.py -q
+
+  ci_success:
+    name: CI success
+    # Single required status for branch protection: it fails when any gate
+    # fails or is cancelled, so new jobs only need adding to this list.
+    if: ${{ always() }}
+    needs:
+      - check-license-headers
+      - release_metadata
+      - format
+      - check
+      - clippy
+      - unit_tests
+      - runtime_integration_tests
+      - cli_tests
+      - data_tools_tests
+      - doctests
+      - docs
+      - release
+      - dependency_policy
+      - api_policy
+      - msrv
+      - coverage
+      - python_bindings
+      - matched_starlight_operators
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every CI gate to succeed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'all(.[]; . == "success")' <<<"$RESULTS" > /dev/null

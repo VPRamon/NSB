@@ -1,0 +1,13 @@
+# Maintainers review changes to CI, release, governance and scientific
+# reproducibility controls.
+/.github/ @VPRamon
+/.gitmodules @VPRamon
+/.cz.toml @VPRamon
+/.cargo/ @VPRamon
+/Cargo.toml @VPRamon
+/Cargo.lock @VPRamon
+/crates/*/Cargo.toml @VPRamon
+/pyproject.toml @VPRamon
+/deny.toml @VPRamon
+/coverage-policy.toml @VPRamon
+/scripts/ @VPRamon

@@ -1,0 +1,41 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    # Scientific dependencies (siderust, tempoch, qtty, optica, ...) and PyO3,
+    # which must match the published siderust-py/tempoch-py bridges, are
+    # upgraded deliberately with evidence; Dependabot proposes only
+    # semver-compatible tooling updates in one grouped PR.
+    groups:
+      cargo-compatible:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "siderust*"
+      - dependency-name: "tempoch*"
+      - dependency-name: "qtty*"
+      - dependency-name: "optica*"
+      - dependency-name: "affn*"
+      - dependency-name: "pyo3*"
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+      include: scope
