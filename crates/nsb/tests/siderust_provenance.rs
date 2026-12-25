@@ -133,7 +133,14 @@ fn siderust_provenance_matches_manifest_and_lockfile() {
         } else {
             assert!(matches!(
                 package["name"].as_str(),
-                Some("nsb" | "nsb-cli" | "nsb-data-tools" | "nsb-gui" | "nsb-presets")
+                Some(
+                    "nsb"
+                        | "nsb-cli"
+                        | "nsb-data-tools"
+                        | "nsb-gui"
+                        | "nsb-instrument"
+                        | "nsb-presets"
+                )
             ));
         }
     }
