@@ -44,7 +44,7 @@ that CTAO-S inherits a Paranal calibration.
 ## API usage
 
 Application layer (`nsb-cli`): CTAO presets are marker types in
-`crates/nsb-cli/src/site_profiles.rs`:
+`crates/nsb-presets/src/site_profiles.rs`:
 
 ```rust
 use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
@@ -126,7 +126,7 @@ nsb point --site CTAO-S --site-profile cta-south ...
 
 The second command selects a planning preset. Neither command claims a calibrated
 CTAO-S Airglow model. In `nsb-cli`, CTAO presets are defined in
-`crates/nsb-cli/src/site_profiles.rs`.
+`crates/nsb-presets/src/site_profiles.rs`.
 
 ## Maturity invariants
 

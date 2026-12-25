@@ -32,6 +32,8 @@ def main() -> None:
     core = read_toml("crates/nsb/Cargo.toml")["package"]
     cli = read_toml("crates/nsb-cli/Cargo.toml")
     data_tools = read_toml("crates/nsb-data-tools/Cargo.toml")
+    gui = read_toml("crates/nsb-gui/Cargo.toml")
+    presets = read_toml("crates/nsb-presets/Cargo.toml")
     python = read_toml("pyproject.toml")
     lockfile = read_toml("Cargo.lock")
 
@@ -44,7 +46,8 @@ def main() -> None:
     require(core["license"] == "AGPL-3.0-only", "core license changed unexpectedly")
     require(core["rust-version"] == "1.89", "README minimum Rust version is 1.89")
 
-    for name, manifest in [("nsb-cli", cli), ("nsb-data-tools", data_tools)]:
+    for name, manifest in [("nsb-cli", cli), ("nsb-data-tools", data_tools),
+                           ("nsb-gui", gui), ("nsb-presets", presets)]:
         package = manifest["package"]
         require(package["name"] == name, f"{name} package name changed")
         require(package["version"] == version,
@@ -55,7 +58,8 @@ def main() -> None:
         require(dep.get("version") == f"={version}" and dep.get("path") == "../nsb",
                 f"{name} must depend on the exact local nsb release version")
 
-    for name in ("nsb", "nsb-cli", "nsb-data-tools"):
+    for name in ("nsb", "nsb-cli", "nsb-data-tools", "nsb-gui",
+                 "nsb-presets"):
         matches = [item for item in lockfile["package"] if item["name"] == name]
         require(len(matches) == 1 and matches[0]["version"] == version,
                 f"Cargo.lock entry for {name} must match {version}")
@@ -108,7 +112,7 @@ def main() -> None:
             "release dependencies must not use workspace patches or replacements")
     registry = "registry+https://github.com/rust-lang/crates.io-index"
     for package in lockfile["package"]:
-        if package["name"] in {"nsb", "nsb-cli", "nsb-data-tools"}:
+        if package["name"] in {"nsb", "nsb-cli", "nsb-data-tools", "nsb-gui", "nsb-presets"}:
             require("source" not in package, "workspace packages must be local")
         else:
             require(package.get("source") == registry,

@@ -1,0 +1,16 @@
+[package]
+name = "nsb-presets"
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+license = "AGPL-3.0-only"
+description = "Application-layer observatory catalog and site-profile presets shared by the NSB CLI and GUI."
+
+[dependencies]
+nsb = { version = "=0.3.0", path = "../nsb" }
+
+serde = { version = "1", features = ["derive"] }
+siderust = { version = "=0.15.1", features = ["atmosphere", "photometry"] }
+thiserror = "2.0"
+toml = "1.1.2"

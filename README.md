@@ -173,6 +173,17 @@ Use `--format json` or `--format csv` for machine-readable output.
 For observing-window searches (`nsb window`), named observatories and advanced
 options, follow the [CLI getting-started guide](docs/user-guide/getting-started.md).
 
+### Desktop explorer
+
+From a checkout, `nsb-gui` shows every component over the whole sky and through
+the night, and applies each change of site, time, target or model at once:
+
+```bash
+cargo run --locked --release -p nsb-gui
+```
+
+It is not published on crates.io. See the [explorer guide](crates/nsb-gui/README.md).
+
 ## What can NSB do?
 
 | Capability | What you get |

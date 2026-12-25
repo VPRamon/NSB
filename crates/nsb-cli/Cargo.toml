@@ -14,6 +14,7 @@ doc = false
 
 [dependencies]
 nsb = { version = "=0.3.0", path = "../nsb" }
+nsb-presets = { version = "=0.3.0", path = "../nsb-presets" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
