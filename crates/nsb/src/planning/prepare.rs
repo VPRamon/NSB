@@ -4,6 +4,7 @@
 
 use super::types::{PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery};
 use crate::components::airglow;
+use crate::components::starlight::StarlightExtinction;
 use crate::error::{NsbError, Result};
 use crate::evaluator::{ComponentMask, NsbEvaluator, TargetDirection};
 use siderust::bodies::Moon as MoonBody;
@@ -181,9 +182,13 @@ fn prepare_starlight(
         return Ok(PreparedStarlight::Disabled);
     }
     match query.target {
-        TargetDirection::Equatorial(target) => Ok(PreparedStarlight::Constant(
-            evaluator.evaluate_starlight(target)?.integrated,
-        )),
+        TargetDirection::Equatorial(target) => {
+            let source = evaluator.starlight_source(target)?;
+            Ok(match evaluator.config().starlight_extinction() {
+                StarlightExtinction::None => PreparedStarlight::Constant(source.integrated),
+                StarlightExtinction::SolarShapeFirstOrder => PreparedStarlight::Propagated(source),
+            })
+        }
         TargetDirection::Horizontal(_) => Ok(PreparedStarlight::Dynamic),
     }
 }

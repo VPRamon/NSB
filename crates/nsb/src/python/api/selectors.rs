@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use crate::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
 use crate::{
     AirglowModel, ComponentMask, GenericClearSky, MoonlightModel, NsbModelConfig,
-    ZodiacalExtinction,
+    StarlightExtinction, ZodiacalExtinction,
 };
 use siderust::qtty::{Hectopascals, Kilometers};
 
@@ -120,6 +120,7 @@ selector_methods!(PySiteProfile, "SiteProfile");
 selector_methods!(MoonlightModel, "MoonlightModel");
 selector_methods!(AirglowModel, "AirglowModel");
 selector_methods!(ZodiacalExtinction, "ZodiacalExtinction");
+selector_methods!(StarlightExtinction, "StarlightExtinction");
 
 #[pymethods]
 impl ComponentMask {

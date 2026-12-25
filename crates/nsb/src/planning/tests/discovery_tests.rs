@@ -1277,7 +1277,8 @@ fn physical_boundary_accuracy_reference() {
                 {
                     q.threshold += match p.starlight {
                         super::types::PreparedStarlight::Constant(v) => v,
-                        _ => panic!("expected constant starlight"),
+                        super::types::PreparedStarlight::Propagated(source) => source.integrated,
+                        _ => panic!("expected one starlight map value"),
                     };
                 }
                 let actual: Vec<_> = evaluator

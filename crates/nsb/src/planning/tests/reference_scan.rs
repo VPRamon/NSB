@@ -221,8 +221,11 @@ pub(crate) fn evaluate_integrated(
     if prepared.components.contains(ComponentMask::STARLIGHT) {
         match prepared.starlight {
             super::types::PreparedStarlight::Constant(value) => total += value,
-            super::types::PreparedStarlight::Dynamic => {
-                total += evaluator.evaluate_starlight(target)?.integrated;
+            super::types::PreparedStarlight::Propagated(_)
+            | super::types::PreparedStarlight::Dynamic => {
+                total += evaluator
+                    .evaluate_starlight(prepared.observer, time, target)?
+                    .integrated;
             }
             super::types::PreparedStarlight::Disabled => {}
         }

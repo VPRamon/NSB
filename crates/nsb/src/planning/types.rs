@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::components::airglow;
+use crate::components::starlight::StarlightOutputs;
 use crate::evaluator::{ComponentMask, Observer, TargetDirection};
 use crate::units::angular::Degrees;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
@@ -140,16 +141,20 @@ pub struct ThresholdQueryResult {
 
 /// Starlight contribution prepared for threshold sampling.
 ///
-/// Equatorial targets keep a constant Galactic HEALPix footprint, so the
-/// integrated radiance is cached once. Horizontal targets sweep the map as
-/// Earth rotates; radiance must be looked up after resolving the instantaneous
-/// equatorial direction. Certified search only admits the constant case.
+/// Equatorial targets keep a constant Galactic HEALPix footprint, so the map is
+/// read once. Without atmospheric propagation that value is the contribution;
+/// with it, the contribution follows the target's altitude. Horizontal targets
+/// sweep the map as Earth rotates; radiance must be looked up after resolving
+/// the instantaneous equatorial direction. Certified search only admits the
+/// constant case.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum PreparedStarlight {
     /// Component not selected.
     Disabled,
-    /// Fixed celestial target — one HEALPix scalar for the whole search.
+    /// Fixed celestial target without propagation — one scalar for the whole search.
     Constant(BandPhotonRadiance),
+    /// Fixed celestial target — one map value, propagated at each sample time.
+    Propagated(StarlightOutputs),
     /// Fixed horizontal pointing — resolve and look up at each sample time.
     Dynamic,
 }

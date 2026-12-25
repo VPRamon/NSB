@@ -10,7 +10,7 @@ use nsb::solar_activity::{bundled_f107_store, SolarActivitySource};
 use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use nsb::{
     CalibrationStatus, ComponentCalibrationStatus, ComponentMask, MoonlightModel, NsbEvaluator,
-    NsbModelConfig, PointQuery, StarlightProduct, Target, ThresholdQuery, DEG,
+    NsbModelConfig, PointQuery, StarlightExtinction, StarlightProduct, Target, ThresholdQuery, DEG,
 };
 use siderust::catalogs::observatories;
 use siderust::coordinates::centers::Geodetic;
@@ -253,9 +253,12 @@ fn custom_starlight_map_evaluates_when_explicitly_configured() {
 
 #[test]
 fn starlight_uncertainties_reach_nsb_component() {
-    let config = NsbModelConfig::generic_clear_sky().with_starlight_product(
-        StarlightProduct::with_experimental_map(fixture_starlight_map_with_uncertainty()),
-    );
+    // Without propagation the component reports the map's own uncertainties.
+    let config = NsbModelConfig::generic_clear_sky()
+        .with_starlight_product(StarlightProduct::with_experimental_map(
+            fixture_starlight_map_with_uncertainty(),
+        ))
+        .with_starlight_extinction(StarlightExtinction::None);
     let evaluator = NsbEvaluator::with_config(config).expect("evaluator");
     let result = evaluator
         .evaluate(

@@ -21,6 +21,7 @@ site calibration are separate axes.
 | KS91 moonlight | Published reference | Approximate Johnson-V analytic benchmark | Reference-model use |
 | CTAO-N and CTAO-S | Planning preset | Explicit pressure/aerosol/airglow assumptions selected by application-layer `SiteProfileTag` markers (for example `nsb-cli`), independently of observatory identity | No calibrated-site claim |
 | Bundled Starlight | Approved compact production product | Exact 300–650 nm map and sidecar admitted through the production registry under an explicit checksum-bound conditional redistribution approval | Only the sidecar/evidence-supported domain; registration is not new calibration |
+| Default Starlight propagation (`SolarShapeFirstOrder`) | Generic clear sky | Independent numerical quadrature and layered-solver comparison; no observational validation | Planning only; an evaluated component is labelled generic clear sky even when its map is a production product |
 | Validated external starlight | Production for the sidecar-declared domain | Runtime integrity, schema, HEALPix, flux evidence, contrast/seam, calibrated photometry, and independent-comparison contract | Yes, only as justified by the reviewed external evidence |
 | Caller experimental starlight map | Experimental | Map schema/value checks | No production claim |
 | B/V S10 and magnitudes | Proxy diagnostic | 445/551 nm central-wavelength convention | No passband-photometry claim |

@@ -14,7 +14,7 @@ use eframe::egui::{
     self, pos2, vec2, Align, Color32, ComboBox, Id, Layout, Rect, RichText, Sense, Shape, Slider,
     StrokeKind, Ui,
 };
-use nsb::{AirglowModel, MoonlightModel, ZodiacalExtinction};
+use nsb::{AirglowModel, MoonlightModel, StarlightExtinction, ZodiacalExtinction};
 
 /// Id of the switch that shows or hides a component.
 pub fn toggle_id(component: Component) -> Id {
@@ -185,7 +185,7 @@ fn row(
         Component::Moonlight => moonlight_model(ui, scenario),
         Component::Airglow => airglow_model(ui, scenario, results),
         Component::Zodiacal => zodiacal_model(ui, scenario),
-        Component::Starlight => {}
+        Component::Starlight => starlight_model(ui, scenario),
     }
 }
 
@@ -337,6 +337,23 @@ fn zodiacal_model(ui: &mut Ui, scenario: &mut Scenario) {
                     "Noll 2012 approximation",
                 ),
                 (ZodiacalExtinction::None, "None (above the atmosphere)"),
+            ],
+        );
+    });
+}
+
+fn starlight_model(ui: &mut Ui, scenario: &mut Scenario) {
+    labelled(ui, "Extinction", |ui| {
+        choice(
+            ui,
+            "starlight-extinction",
+            &mut scenario.model.starlight_extinction,
+            &[
+                (
+                    StarlightExtinction::SolarShapeFirstOrder,
+                    "Solar shape, first order",
+                ),
+                (StarlightExtinction::None, "None (above the atmosphere)"),
             ],
         );
     });

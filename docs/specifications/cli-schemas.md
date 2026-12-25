@@ -29,7 +29,8 @@ consumers keep the same angular fields; `frame` is an additive key.
 
 The `model` audit block records Airglow selection separately from Airglow
 geometry and records the configured zodiacal model separately from propagation
-metadata. Component provenance records the source and propagation actually
+metadata. `zodiacal_extinction` and `starlight_extinction` name the selected
+propagation of each component. Component provenance records the source and propagation actually
 evaluated. Validated external Starlight provenance includes the source/map
 checksums, licence/release, selection, photometry, generation command,
 validation report, independent comparison, and calibration status.

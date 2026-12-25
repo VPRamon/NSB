@@ -125,7 +125,9 @@ A checksum-pinned spectral StarlightMap is a top-of-atmosphere diagnostic.
 Its exact stored-bin integrals and statistical-only sigma can be inspected
 without pretending they are observer-level NSB; NsbEvaluator::evaluate rejects
 spectral-only maps until scientifically validated atmospheric transport exists.
-The original integrated-production map path is unchanged.
+Integrated maps reach the ground through the approximate
+`StarlightExtinction` model; `StarlightExtinction::None` returns the
+top-of-atmosphere map value.
 
 ## Interfaces and documentation
 

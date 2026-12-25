@@ -42,8 +42,15 @@ pub(crate) fn evaluate_integrated(
     match prepared.starlight {
         PreparedStarlight::Disabled => {}
         PreparedStarlight::Constant(value) => total += value,
+        PreparedStarlight::Propagated(source) => {
+            total += evaluator
+                .starlight_at_ground(source, prepared.observer, time, target)?
+                .integrated;
+        }
         PreparedStarlight::Dynamic => {
-            total += evaluator.evaluate_starlight(target)?.integrated;
+            total += evaluator
+                .evaluate_starlight(prepared.observer, time, target)?
+                .integrated;
         }
     }
     if prepared.components.contains(ComponentMask::AIRGLOW) {
@@ -220,10 +227,12 @@ impl NsbEvaluator {
     /// Return a complete, interval-certified schedule or an explicit error.
     ///
     /// This method never uses a scan fallback for discovery.
-    /// Currently certificates cover cached Starlight, the empty sum, and Moon
-    /// skipped outside the prepared visibility set (conditional on Siderust's
-    /// events). Active Zodiacal, Airglow and either active Moonlight model lack
-    /// validated temporal envelopes and return [`crate::NsbError::Unsupported`].
+    /// Currently certificates cover Starlight without atmospheric propagation
+    /// ([`crate::StarlightExtinction::None`]), the empty sum, and Moon skipped
+    /// outside the prepared visibility set (conditional on Siderust's events).
+    /// Propagated Starlight, active Zodiacal, Airglow and either active
+    /// Moonlight model lack validated temporal envelopes and return
+    /// [`crate::NsbError::Unsupported`].
     /// Resource or numerical uncertainty also prevents a successful result.
     /// Native UTC endpoints must round-trip inside their TT certificates;
     /// boundaries may move inward by at most 0.1 s. Output adapters own their

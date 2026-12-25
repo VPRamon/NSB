@@ -66,7 +66,7 @@ goal and is **not** part of the frozen public API.
 
 Component integration with generic transport is intentionally incremental: Zodiacal still uses
 `ZodiacalExtinction`, Airglow retains Noll in-atmosphere scattering, Moonlight
-retains Jones/KS91 embedded scattering, and Starlight remains a TOA map product.
+retains Jones/KS91 embedded scattering, and Starlight applies `StarlightExtinction` to a TOA map product.
 See [Atmospheric transport](../specifications/atmospheric-transport.md).
 
 ### Component modules

@@ -5,8 +5,27 @@ tag-triggered publication workflow succeeds.
 
 ## [Unreleased]
 
+### Changed
+
+- **Default predictions change; `MODEL_VERSION` is now `nsb-model-v2`.** Starlight
+  now goes through the atmosphere before it is added to the other components.
+  Earlier versions added the top-of-atmosphere map value at every altitude, even
+  below the horizon. For average Paranal conditions the sky-average contribution
+  is about 10 % lower at the zenith and 19 % lower at 60° from it. The new model
+  assumes a solar spectral shape and has no observational validation, so the
+  default Starlight component is now labelled `generic-clear-sky`.
+  `StarlightExtinction::None`, `--starlight-extinction none` or
+  `nsb.StarlightExtinction.NONE` restore the previous values exactly.
+- Certified window search no longer supports default Starlight, which now varies
+  with altitude. It still supports `StarlightExtinction::None`.
+
 ### Added
 
+- `StarlightExtinction`, with a builder and getter on `NsbModelConfig`, a CLI
+  option, a `starlight_extinction` field in the JSON model audit, a Python enum
+  and a choice in `nsb-gui`.
+- `NsbEvaluator::starlight_propagation`, the direct and scattered factors at one
+  altitude for whole-sky images.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223).
 

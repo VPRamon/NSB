@@ -130,6 +130,7 @@ Component names may be comma-separated. Useful model options include:
 - `--f107-store <path>` for a pinned local F10.7 dataset (see
   [F10.7 resolver](../nsb_components/airglow/f107-resolver.md));
 - `--zodiacal-extinction noll2012` or `none`;
+- `--starlight-extinction solar-shape-first-order` or `none`;
 - `--starlight-map` together with `--starlight-manifest` for a validated external
   production starlight map.
 

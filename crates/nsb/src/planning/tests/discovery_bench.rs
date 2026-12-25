@@ -451,7 +451,8 @@ fn measure(
             let p = prepare::prepare_target_threshold(&evaluator, &context, q).unwrap();
             q.threshold += match p.starlight {
                 super::types::PreparedStarlight::Constant(v) => v,
-                _ => panic!("expected constant starlight"),
+                super::types::PreparedStarlight::Propagated(source) => source.integrated,
+                _ => panic!("expected one starlight map value"),
             };
         }
     }

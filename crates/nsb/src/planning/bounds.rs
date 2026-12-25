@@ -51,7 +51,7 @@ impl BoundOutcome {
 
 /// Only two proofs are currently admitted:
 /// - cached constant Starlight is exactly the same scalar added by
-///   evaluate_integrated (equatorial targets only);
+///   evaluate_integrated (equatorial targets without propagation only);
 /// - the prepared evaluator skips Moonlight outside its closed visibility set.
 ///
 /// Dynamic (horizontal) Starlight has no whole-interval constant certificate:
@@ -71,8 +71,12 @@ pub(super) fn prepared_bounds(
     if !prepared.components.difference(supported).is_empty() {
         return Ok(BoundOutcome::Unsupported);
     }
-    if matches!(prepared.starlight, PreparedStarlight::Dynamic) {
-        // Horizontal Starlight varies with Earth rotation and HEALPix pixels.
+    if matches!(
+        prepared.starlight,
+        PreparedStarlight::Propagated(_) | PreparedStarlight::Dynamic
+    ) {
+        // Propagated Starlight follows the target altitude; horizontal
+        // Starlight also varies with Earth rotation and HEALPix pixels.
         // Do not manufacture a constant-target certificate.
         return Ok(BoundOutcome::Unsupported);
     }
@@ -94,10 +98,12 @@ pub(super) fn prepared_bounds(
             return Ok(BoundOutcome::NeedsSubdivision);
         }
     }
-    // Dynamic is rejected above; keep the match exhaustive without a dead arm.
+    // The varying cases are rejected above; keep the match exhaustive without a dead arm.
     let value = match prepared.starlight {
         PreparedStarlight::Constant(value) => value,
-        PreparedStarlight::Disabled | PreparedStarlight::Dynamic => Radiance::new(0.0),
+        PreparedStarlight::Disabled
+        | PreparedStarlight::Propagated(_)
+        | PreparedStarlight::Dynamic => Radiance::new(0.0),
     };
     Ok(BoundOutcome::enclosure(RadianceBounds::constant(value)?))
 }

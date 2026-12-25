@@ -5,10 +5,10 @@ use super::stars::{HorizontalAxes, StarImage};
 use super::*;
 use crate::ephemeris;
 use crate::model::{
-    library_time, total_radiance, Component, ComponentSet, ModelChoice, Pointing, Site,
+    library_time, total_radiance, Atmosphere, Component, ComponentSet, ModelChoice, Pointing, Site,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use nsb::{NsbEvaluator, PointQuery};
+use nsb::{NsbEvaluator, PointQuery, StarlightExtinction};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -162,7 +162,7 @@ fn rotated_axes_agree_with_the_library_everywhere() {
 }
 
 #[test]
-fn every_pixel_shows_the_exact_starlight_of_its_direction() {
+fn every_pixel_shows_the_starlight_of_its_direction() {
     let (site, time) = (site(), utc("2026-12-24T04:00:00Z"));
     let evaluator = NsbEvaluator::with_config(ModelChoice::default().config()).unwrap();
     for step in [1, 2] {
@@ -181,9 +181,44 @@ fn every_pixel_shows_the_exact_starlight_of_its_direction() {
                 Pointing::Horizontal { alt, az }.direction(),
             );
             let exact = exact.unwrap().unwrap().radiance as f32;
-            assert_eq!(image.row(row)[column], exact, "{alt} {az}");
+            // The library sees each star shifted by aberration, up to 20″.
+            let shown = image.row(row)[column];
+            assert!(
+                (shown / exact - 1.0).abs() < 1e-3,
+                "{alt} {az}: {shown} {exact}"
+            );
         }
     }
+}
+
+/// The picture of the stars is kept between requests, but not for another air.
+#[test]
+fn changing_the_atmosphere_redraws_the_stars() {
+    let worker = spawn_sky(silent());
+    let zenith = |request: SkyRequest| {
+        worker.submit(request.clone());
+        loop {
+            match worker.recv_timeout(PATIENCE).expect("the worker answers") {
+                SkyUpdate::View(view) if view.request == request => {
+                    let stars = ComponentSet::only(Component::Starlight);
+                    let dome = view.dome.as_ref().unwrap();
+                    return dome.total_at(90.0, 0.0, stars).unwrap();
+                }
+                SkyUpdate::View(_) => {}
+                SkyUpdate::Failed(message) => panic!("{message}"),
+            }
+        }
+    };
+    let high = moonlit_sky(Pointing::Horizontal { alt: 90.0, az: 0.0 });
+    let mut other = high.clone();
+    other.model.atmosphere = Atmosphere::CtaoNorth;
+    let mut above = high.clone();
+    above.model.starlight_extinction = StarlightExtinction::None;
+    let [first, elsewhere, source, again] =
+        [&high, &other, &above, &high].map(|request| zenith(request.clone()));
+    assert_ne!(first, elsewhere);
+    assert!(source > first && source > elsewhere);
+    assert_eq!(first, again);
 }
 
 /// The dome evaluates airglow at one azimuth per ring; this is why it may.

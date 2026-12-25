@@ -247,10 +247,18 @@ impl SiteProfileConfig {
         matches!(self.calibration_status, CalibrationStatus::Calibrated)
     }
 
+    pub(crate) fn atmosphere_provenance(&self) -> &str {
+        &self.atmosphere_provenance
+    }
+
+    /// Atmosphere above `observer`, without the descriptive fields of [`Self::resolve`].
+    pub(crate) fn atmosphere_at(&self, observer: Geodetic<ECEF>) -> AtmosphericConditions {
+        self.atmosphere
+            .unwrap_or_else(|| AtmosphericConditions::generic_clear_sky(observer))
+    }
+
     pub(crate) fn resolve(&self, observer: Geodetic<ECEF>) -> ResolvedSiteProfile {
-        let atmosphere = self
-            .atmosphere
-            .unwrap_or_else(|| AtmosphericConditions::generic_clear_sky(observer));
+        let atmosphere = self.atmosphere_at(observer);
         ResolvedSiteProfile {
             name: self.name.clone(),
             calibration_status: self.calibration_status,

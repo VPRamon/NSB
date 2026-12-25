@@ -50,7 +50,7 @@ pub(crate) fn evaluate(
         });
     }
     if query.components.contains(ComponentMask::STARLIGHT) {
-        let out = evaluator.evaluate_starlight(target)?;
+        let out = evaluator.evaluate_starlight(query.observer, time, target)?;
         total += out.integrated;
         bv_complete &= out.s10_diagnostics_provided;
         b_total += out.b_flux_s10;
@@ -68,6 +68,8 @@ pub(crate) fn evaluate(
             metadata: starlight_metadata(
                 evaluator.model_config().starlight_product(),
                 evaluator.starlight().map(|model| model.map().provenance()),
+                evaluator.model_config().starlight_extinction(),
+                evaluator.model_config().site_profile(),
             ),
         });
     }

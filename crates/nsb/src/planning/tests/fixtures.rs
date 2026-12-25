@@ -21,7 +21,9 @@ fn parse(s: &str) -> Time<UTC> {
 
 #[test]
 fn real_starlight_certificate_reuses_the_authoritative_cached_scalar() {
-    let evaluator = evaluator(false, true);
+    // Only starlight without propagation is constant along the window.
+    let propagated = evaluator(false, true);
+    let evaluator = without_starlight_extinction(&propagated);
     let start = parse("2026-12-30T00:00:00Z");
     let end = parse("2027-01-02T00:00:00Z");
     let query = ThresholdQuery::new(
@@ -82,6 +84,13 @@ fn real_starlight_certificate_reuses_the_authoritative_cached_scalar() {
             .is_empty(),
         "a proven rejection is a valid empty schedule, unlike incomplete coverage"
     );
+    // Propagated starlight follows the altitude and has no certificate.
+    let context = propagated.prepare_site_window_context(&query).unwrap();
+    let varying = prepare::prepare_target_threshold(&propagated, &context, &query).unwrap();
+    assert!(matches!(
+        prepared_bounds(&varying, varying.tt_window).unwrap(),
+        BoundOutcome::Unsupported
+    ));
     // A constant partial contribution cannot certify a selected dynamic sum.
     let mut dynamic = prepared;
     dynamic.components |= ComponentMask::ZODIACAL;
@@ -100,6 +109,13 @@ pub(super) fn continuum_default_evaluator() -> NsbEvaluator {
 
 fn evaluator(north: bool, starlight: bool) -> NsbEvaluator {
     evaluator_with_moon(north, starlight, crate::MoonlightModel::Jones2013Spectral)
+}
+
+/// The same models with starlight as a constant top-of-atmosphere value.
+pub(super) fn without_starlight_extinction(evaluator: &NsbEvaluator) -> NsbEvaluator {
+    let config = evaluator.config().clone();
+    NsbEvaluator::with_config(config.with_starlight_extinction(crate::StarlightExtinction::None))
+        .unwrap()
 }
 
 pub(super) fn evaluator_with_moon(
