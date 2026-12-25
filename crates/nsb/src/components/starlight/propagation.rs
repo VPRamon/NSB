@@ -28,6 +28,17 @@
 //! order are left out. These are known model limits, not calibrated
 //! uncertainties.
 //!
+//! # Sub-bands
+//!
+//! With [`StarlightSpectrum::SolarShape`] the same assumed spectrum also divides
+//! the light among sub-bands. The products `spectrum · T` and `spectrum · S` are
+//! smooth, so each is taken as the polynomial through the quadrature nodes of
+//! the full band. Its integral over the full band is the quadrature itself,
+//! which makes the sub-bands of any partition add up to the integrated value.
+//! The polynomial is within 2e-6 of the peak of the curve. Below about 10° of
+//! altitude that can exceed the vanishing direct ultraviolet light, so negative
+//! factors are set to zero.
+//!
 //! Spectral maps do not use this model. They go through
 //! [`crate::NsbEvaluator::evaluate_spectral_starlight`].
 
@@ -42,7 +53,7 @@ use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as B
 use siderust::atmosphere::{airmass, mie_optical_depth, rayleigh_phase, Young1994};
 use siderust::qtty::Nanometers;
 use std::f64::consts::{FRAC_PI_2, PI};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// Atmospheric propagation of band-integrated starlight.
 ///
@@ -82,15 +93,59 @@ impl StarlightExtinction {
     }
 }
 
+/// How the light of an integrated Starlight map is divided among wavelengths.
+///
+/// Only sub-bands need it: [`crate::NsbEvaluator::integrate_band`] and
+/// [`crate::NsbEvaluator::integrate_band_components`]. Integrated maps hold one
+/// 300–650 nm value per pixel and no colour. Additional assumptions may be
+/// added; match with a wildcard.
+#[cfg_attr(
+    feature = "python",
+    pyo3::pyclass(
+        eq,
+        frozen,
+        rename_all = "SCREAMING_SNAKE_CASE",
+        module = "nsb",
+        from_py_object
+    )
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum StarlightSpectrum {
+    /// The spectrum is not known, so sub-bands of starlight are an error.
+    #[default]
+    Unknown,
+
+    /// Every pixel has the photon spectrum of the Sun, a 5772 K Planck curve.
+    ///
+    /// The error of this assumption partly cancels over the full band but not in
+    /// a narrow one. Light with the colour of a 4500 K blackbody would have 52 %
+    /// less than assumed at 300–350 nm and 7 % more at 500–550 nm. At 10000 K it
+    /// would have 152 % more and 23 % less.
+    SolarShape,
+}
+
+impl StarlightSpectrum {
+    /// Stable machine-readable identifier.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::SolarShape => "solar-shape",
+        }
+    }
+}
+
 /// What the atmosphere does to starlight seen at one altitude.
 ///
 /// The radiance at the ground is `direct · L + scattered`, where `L` is the
 /// map value in that direction. Sky images can use it to avoid one full
-/// evaluation per pixel; see [`crate::NsbEvaluator::starlight_propagation`].
+/// evaluation per pixel; see [`crate::NsbEvaluator::starlight_propagation`] and,
+/// for part of the band, [`crate::NsbEvaluator::starlight_band_propagation`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct StarlightPropagation {
-    /// Band-mean direct transmission.
+    /// Band-mean direct transmission. For a sub-band, also multiplied by the
+    /// fraction of the 300–650 nm source light that belongs to it.
     pub direct: Transmittances,
     /// Radiance scattered into the line of sight from the rest of the sky.
     pub scattered: BandPhotonRadiance,
@@ -205,6 +260,8 @@ pub(crate) struct PropagationTable {
     band: Channel,
     b: Channel,
     v: Channel,
+    /// One channel per band node, for sub-bands. Built when first needed.
+    nodes: OnceLock<Vec<Channel>>,
 }
 
 impl PropagationTable {
@@ -243,6 +300,36 @@ impl PropagationTable {
             band: Channel::new(band_lines(atmosphere)?)?,
             b: single(B_NM)?,
             v: single(V_NM)?,
+            nodes: OnceLock::new(),
+        })
+    }
+
+    /// Factors at `altitude` for the light between two wavelengths, relative to
+    /// the source radiance of the whole band.
+    pub(crate) fn sub_band(
+        &self,
+        mean: BandPhotonRadiance,
+        altitude: Degrees,
+        lower: Nanometers,
+        upper: Nanometers,
+    ) -> Result<StarlightPropagation> {
+        let nodes = match self.nodes.get() {
+            Some(nodes) => nodes,
+            None => {
+                let single = |line: &Line| Channel::new(vec![*line]);
+                let computed = self.band.lines.iter().map(single).collect::<Result<_>>()?;
+                self.nodes.get_or_init(|| computed)
+            }
+        };
+        let (mut direct, mut scattered) = (0.0_f64, 0.0_f64);
+        for (node, share) in nodes.iter().zip(node_shares(lower, upper)?) {
+            let factors = node.factors_at(altitude);
+            direct += share * factors.direct;
+            scattered += share * factors.scattered;
+        }
+        Ok(StarlightPropagation {
+            direct: Transmittances::new(direct.max(0.0)),
+            scattered: mean * scattered.max(0.0),
         })
     }
 
@@ -297,8 +384,56 @@ impl PropagationTable {
     }
 }
 
-/// Band nodes weighted with the photon spectrum of the Sun.
+/// Fraction of the assumed source light between two wavelengths.
+pub(crate) fn source_fraction(lower: Nanometers, upper: Nanometers) -> Result<f64> {
+    let shares = node_shares(lower, upper)?;
+    let nodes = band_nodes()?;
+    Ok(nodes.iter().zip(shares).map(|((_, w), r)| w * r).sum())
+}
+
+/// Weight of each band node in a sub-band, relative to its full-band weight.
+///
+/// For Gauss–Legendre nodes `tⱼ` this is the integral over the sub-band of the
+/// Lagrange polynomial of the node divided by its quadrature weight:
+/// `½ Σₖ Pₖ(tⱼ) [Pₖ₊₁ − Pₖ₋₁]`, with `P₋₁ = 0`.
+fn node_shares(lower: Nanometers, upper: Nanometers) -> Result<Vec<f64>> {
+    let [low, high] = BAND_NM;
+    let position = |wavelength: Nanometers| 2.0 * (wavelength.value() - low) / (high - low) - 1.0;
+    let ends = [lower, upper].map(|wavelength| legendre(position(wavelength)));
+    let primitive = |p: &[f64], k: usize| p[k + 1] - if k == 0 { 0.0 } else { p[k - 1] };
+    Ok(gauss_unit_interval(BAND_NODES)?
+        .into_iter()
+        .map(|(x, _)| {
+            let node = legendre(2.0 * x - 1.0);
+            let sum: f64 = (0..BAND_NODES)
+                .map(|k| node[k] * (primitive(&ends[1], k) - primitive(&ends[0], k)))
+                .sum();
+            0.5 * sum
+        })
+        .collect())
+}
+
+/// Legendre polynomials of degree `0..=BAND_NODES`.
+fn legendre(t: f64) -> [f64; BAND_NODES + 1] {
+    let mut p = [1.0; BAND_NODES + 1];
+    p[1] = t;
+    for k in 1..BAND_NODES {
+        let n = k as f64;
+        p[k + 1] = ((2.0 * n + 1.0) * t * p[k] - n * p[k - 1]) / (n + 1.0);
+    }
+    p
+}
+
 fn band_lines(atmosphere: AtmosphericConditions) -> Result<Vec<Line>> {
+    Ok(band_nodes()?
+        .into_iter()
+        .map(|(wavelength, weight)| Line::new(wavelength, weight, atmosphere))
+        .collect())
+}
+
+/// Wavelengths in nm across the band, weighted with the photon spectrum of the
+/// Sun. The weights add up to one.
+fn band_nodes() -> Result<Vec<(f64, f64)>> {
     let [low, high] = BAND_NM;
     let sun = bundled_solar_spectrum();
     let photons = |wavelength: f64| {
@@ -309,16 +444,16 @@ fn band_lines(atmosphere: AtmosphericConditions) -> Result<Vec<Line>> {
         let t = (wavelength - xs[upper - 1]) / (xs[upper] - xs[upper - 1]);
         (ys[upper - 1] + t * (ys[upper] - ys[upper - 1])) * wavelength
     };
-    let mut lines: Vec<Line> = gauss_unit_interval(BAND_NODES)?
+    let mut nodes: Vec<(f64, f64)> = gauss_unit_interval(BAND_NODES)?
         .into_iter()
         .map(|(x, weight)| {
             let wavelength = low + (high - low) * x;
-            Line::new(wavelength, weight * photons(wavelength), atmosphere)
+            (wavelength, weight * photons(wavelength))
         })
         .collect();
-    let total: f64 = lines.iter().map(|line| line.weight).sum();
-    lines.iter_mut().for_each(|line| line.weight /= total);
-    Ok(lines)
+    let total: f64 = nodes.iter().map(|(_, weight)| weight).sum();
+    nodes.iter_mut().for_each(|(_, weight)| *weight /= total);
+    Ok(nodes)
 }
 
 fn airmass_at(zenith: f64) -> f64 {

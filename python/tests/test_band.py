@@ -58,15 +58,38 @@ def test_empty_and_physical_zero_moon_remain_zero():
         assert evaluator.integrate_band(query(mask), 360, 570) == 0
 
 
-def test_nonzero_moon_has_no_invented_spectrum():
-    q = nsb.PointQuery(
+def bright_moon(components):
+    return nsb.PointQuery(
         siderust.Observer(lon_deg=-70.4045, lat_deg=-24.6272, height_m=2635),
         datetime(2023, 9, 29, 3, tzinfo=timezone.utc),
         ICRS(ra_deg=10, dec_deg=-20),
-        components=nsb.ComponentMask.MOON,
+        components=components,
+    )
+
+
+def test_moonlight_sub_bands_need_the_spectral_model():
+    q = bright_moon(nsb.ComponentMask.MOON)
+    evaluator = nsb.NsbEvaluator()
+    parts = evaluator.integrate_band(q, 300, 450) + evaluator.integrate_band(q, 450, 650)
+    assert parts == pytest.approx(evaluator.evaluate(q).integrated_photons_cm2_ns_sr, rel=1e-12)
+    v_band = nsb.NsbModelConfig.generic_clear_sky().with_moonlight_model(
+        nsb.MoonlightModel.KRISCIUNAS_SCHAEFER1991
     )
     with pytest.raises(nsb.UnsupportedError, match="moonlight"):
-        nsb.NsbEvaluator().integrate_band(q, 360, 570)
+        nsb.NsbEvaluator(v_band).integrate_band(q, 360, 570)
+
+
+def test_starlight_sub_bands_need_an_accepted_spectrum():
+    config = nsb.NsbModelConfig.generic_clear_sky()
+    assert config.starlight_spectrum == nsb.StarlightSpectrum.UNKNOWN
+    config = config.with_starlight_spectrum(nsb.StarlightSpectrum.SOLAR_SHAPE)
+    assert config.starlight_spectrum.as_str() == "solar-shape"
+    evaluator = nsb.NsbEvaluator(config)
+    q = query(nsb.ComponentMask.STARLIGHT)
+    parts = evaluator.integrate_band(q, 300, 450) + evaluator.integrate_band(q, 450, 650)
+    assert parts == pytest.approx(evaluator.evaluate(q).integrated_photons_cm2_ns_sr, rel=1e-12)
+    component = evaluator.integrate_band_components(q, 360, 570).components[0]
+    assert "assumed sub-band spectrum solar-shape" in component.metadata.provenance
 
 
 @pytest.mark.parametrize("method", ["integrate_band", "integrate_band_components"])
@@ -169,20 +192,12 @@ def test_structured_band_rejects_invalid_wavelengths(lower, upper):
         nsb.NsbEvaluator().integrate_band_components(query(), lower, upper)
 
 
-def test_mixed_unsupported_and_nonzero_moon_fail_without_partial_results():
+def test_mixed_unsupported_starlight_fails_without_partial_results():
     evaluator = nsb.NsbEvaluator()
     with pytest.raises(nsb.UnsupportedError, match="starlight"):
         evaluator.integrate_band_components(
             query(nsb.ComponentMask.ZODIACAL | nsb.ComponentMask.STARLIGHT), 360, 570
         )
-    q = nsb.PointQuery(
-        siderust.Observer(-70.4045, -24.6272, 2635),
-        datetime(2023, 9, 29, 3, tzinfo=timezone.utc),
-        ICRS(ra_deg=10, dec_deg=-20),
-        components=nsb.ComponentMask.ZODIACAL | nsb.ComponentMask.MOON,
-    )
-    with pytest.raises(nsb.UnsupportedError, match="moonlight"):
-        evaluator.integrate_band_components(q, 360, 570)
 
 
 def test_unattenuated_zodiacal_provenance_and_resolved_solar_identity():

@@ -112,8 +112,8 @@ completion. No observational accuracy improvement is claimed.
 
 A spectral-only map can be selected explicitly in `StarlightProduct`,
 but its **TOA** native-band integrals are queried through
-`StarlightMap::integrate_band`. `NsbEvaluator::integrate_band` continues
-to reject Starlight, because adding a TOA pixel mean to a ground-level
+`StarlightMap::integrate_band`. `NsbEvaluator::integrate_band` rejects
+spectral maps, because adding a TOA pixel mean to a ground-level
 component total without atmospheric/instrumental transport would be
 physically misleading. The evaluator's full-band `evaluate`
 rejects every TOA spectral map, including one spanning 300–650 nm.

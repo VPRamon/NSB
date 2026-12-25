@@ -163,6 +163,11 @@ pub fn nsb::StarlightProduct::validated_external(map: nsb::components::starlight
 pub fn nsb::StarlightProduct::with_experimental_map(map: nsb::components::starlight::StarlightMap) -> Self
 pub fn nsb::StarlightProduct::with_shared_experimental_map(map: alloc::sync::Arc<nsb::components::starlight::StarlightMap>) -> Self
 pub fn nsb::StarlightProduct::with_shared_validated_external_map(map: alloc::sync::Arc<nsb::components::starlight::ValidatedStarlightMap>) -> Self
+#[non_exhaustive] pub enum nsb::components::starlight::StarlightSpectrum
+pub nsb::components::starlight::StarlightSpectrum::SolarShape
+pub nsb::components::starlight::StarlightSpectrum::Unknown
+impl nsb::StarlightSpectrum
+pub const fn nsb::StarlightSpectrum::as_str(self) -> &'static str
 #[non_exhaustive] pub struct nsb::components::starlight::DirectStarlightBounds
 pub nsb::components::starlight::DirectStarlightBounds::lower: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 pub nsb::components::starlight::DirectStarlightBounds::midpoint: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
@@ -849,6 +854,11 @@ pub fn nsb::StarlightProduct::validated_external(map: nsb::components::starlight
 pub fn nsb::StarlightProduct::with_experimental_map(map: nsb::components::starlight::StarlightMap) -> Self
 pub fn nsb::StarlightProduct::with_shared_experimental_map(map: alloc::sync::Arc<nsb::components::starlight::StarlightMap>) -> Self
 pub fn nsb::StarlightProduct::with_shared_validated_external_map(map: alloc::sync::Arc<nsb::components::starlight::ValidatedStarlightMap>) -> Self
+#[non_exhaustive] pub enum nsb::StarlightSpectrum
+pub nsb::StarlightSpectrum::SolarShape
+pub nsb::StarlightSpectrum::Unknown
+impl nsb::StarlightSpectrum
+pub const fn nsb::StarlightSpectrum::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::TargetDirection
 pub nsb::TargetDirection::Equatorial(nsb::Target)
 pub nsb::TargetDirection::Horizontal(nsb::HorizontalTarget)
@@ -999,6 +1009,7 @@ pub fn nsb::NsbEvaluator::config(&self) -> &nsb::NsbModelConfig
 pub fn nsb::NsbEvaluator::describe_components(&self, observer: nsb::Observer, components: nsb::ComponentMask) -> nsb::Result<alloc::vec::Vec<nsb::NsbComponentDescriptor>>
 pub fn nsb::NsbEvaluator::evaluate(&self, query: &nsb::PointQuery) -> nsb::Result<nsb::NsbResult>
 pub fn nsb::NsbEvaluator::new() -> nsb::Result<Self>
+pub fn nsb::NsbEvaluator::starlight_band_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::StarlightPropagation>
 pub fn nsb::NsbEvaluator::starlight_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees) -> nsb::Result<nsb::StarlightPropagation>
 pub fn nsb::NsbEvaluator::with_config(config: nsb::NsbModelConfig) -> nsb::Result<Self>
 impl nsb::NsbEvaluator
@@ -1030,6 +1041,7 @@ pub fn nsb::NsbModelConfig::site_profile_name(&self) -> &str
 pub fn nsb::NsbModelConfig::solar_activity(&self) -> &nsb::solar_activity::SolarActivitySource
 pub const fn nsb::NsbModelConfig::starlight_extinction(&self) -> nsb::StarlightExtinction
 pub fn nsb::NsbModelConfig::starlight_product(&self) -> core::option::Option<&nsb::StarlightProduct>
+pub const fn nsb::NsbModelConfig::starlight_spectrum(&self) -> nsb::StarlightSpectrum
 pub fn nsb::NsbModelConfig::with_airglow_calibration(self, profile: nsb::site::airglow_profile::AirglowCalibrationProfile) -> nsb::Result<Self>
 pub fn nsb::NsbModelConfig::with_airglow_geometry(self, geometry: nsb::components::airglow::AirglowGeometryModel) -> Self
 pub fn nsb::NsbModelConfig::with_airglow_model(self, model: nsb::AirglowModel) -> Self
@@ -1040,6 +1052,7 @@ pub fn nsb::NsbModelConfig::with_site_profile<P: nsb::site::SiteProfileTag>(self
 pub fn nsb::NsbModelConfig::with_solar_radio_flux(self, flux: nsb::SolarFluxUnits) -> Self
 pub fn nsb::NsbModelConfig::with_starlight_extinction(self, extinction: nsb::StarlightExtinction) -> Self
 pub fn nsb::NsbModelConfig::with_starlight_product(self, starlight_product: nsb::StarlightProduct) -> Self
+pub fn nsb::NsbModelConfig::with_starlight_spectrum(self, spectrum: nsb::StarlightSpectrum) -> Self
 pub fn nsb::NsbModelConfig::with_zodiacal_extinction(self, extinction: nsb::ZodiacalExtinction) -> Self
 pub fn nsb::NsbModelConfig::with_zodiacal_model(self, model: nsb::ZodiacalModel) -> Self
 pub const fn nsb::NsbModelConfig::zodiacal_extinction(&self) -> nsb::ZodiacalExtinction

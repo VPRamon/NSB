@@ -15,6 +15,10 @@ aerosol power law, airmass from Young (1994). The only shared inputs are the
 bundled solar spectrum and Mie phase table. Aerosols are non-absorbing, the
 ground is black, and orders above the first are not included.
 
+`sub_bands` repeats both factors for parts of the band, relative to the source
+light of the whole band: each point lists `[direct, scattered]` for every entry
+of the top-level `sub_bands_nm`.
+
 Usage: python scripts/generate-starlight-propagation-reference.py > \
            crates/nsb/tests/data/starlight-propagation-reference.json
 """
@@ -26,6 +30,8 @@ import numpy as np
 
 DATA = Path(__file__).resolve().parents[1] / "crates/nsb/data"
 SEA_LEVEL_HPA = 1013.25
+# Edges are multiples of 10 nm, the panels of the wavelength quadrature.
+SUB_BANDS_NM = [[300, 350], [350, 450], [360, 570], [600, 650]]
 
 
 def rows(name):
@@ -139,12 +145,22 @@ def main():
                     "zenith_deg": zenith_deg,
                     "direct": float(np.sum(weight * direct)),
                     "scattered": float(np.sum(weight * single)),
+                    "sub_bands": [
+                        [float(np.sum((weight * factor)[(band > low) & (band < high)]))
+                         for factor in (direct, single)]
+                        for low, high in SUB_BANDS_NM
+                    ],
                 }
             )
         cases.append(
             {"name": name, "pressure_hpa": pressure, "aerosol_tau_550": tau0, "points": points}
         )
-    print(json.dumps({"schema": "nsb-starlight-propagation-reference-v1", "cases": cases}, indent=1))
+    document = {
+        "schema": "nsb-starlight-propagation-reference-v2",
+        "sub_bands_nm": SUB_BANDS_NM,
+        "cases": cases,
+    }
+    print(json.dumps(document, indent=1))
 
 
 if __name__ == "__main__":

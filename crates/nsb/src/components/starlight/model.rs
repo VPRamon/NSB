@@ -14,6 +14,7 @@ use crate::error::{NsbError, Result};
 use crate::evaluator::Target;
 use crate::site::AtmosphericConditions;
 use crate::units::angular::Degrees;
+use crate::units::length::Nanometers;
 use crate::units::ScaleFactors;
 use siderust::coordinates::spherical::direction;
 use siderust::coordinates::transform::TransformFrame;
@@ -111,6 +112,18 @@ impl Starlight {
     ) -> Result<StarlightPropagation> {
         let mean = scale_outputs(self.mean, self.scale).integrated;
         Ok(PropagationTable::shared(atmosphere)?.integrated(mean, altitude))
+    }
+
+    /// Like [`Self::propagation`], for the light between two wavelengths.
+    pub(crate) fn band_propagation(
+        &self,
+        atmosphere: AtmosphericConditions,
+        altitude: Degrees,
+        lower: Nanometers,
+        upper: Nanometers,
+    ) -> Result<StarlightPropagation> {
+        let mean = scale_outputs(self.mean, self.scale).integrated;
+        PropagationTable::shared(atmosphere)?.sub_band(mean, altitude, lower, upper)
     }
 
     pub(crate) fn shared_map(&self) -> Arc<StarlightMap> {

@@ -17,10 +17,10 @@
 //!
 //! # Scope of this version
 //!
-//! Only zodiacal light and airglow are supported. `nsb` has no ground spectrum
-//! for starlight or for a Moon above the horizon, so selecting them is an error
-//! and never a silent zero. A signal without them is **not** the total
-//! background of the camera.
+//! The four components of `nsb` are supported. The star map has no colour, so
+//! starlight is an error until the sky model accepts an assumed one with
+//! [`nsb::NsbModelConfig::with_starlight_spectrum`]. The map also spreads each
+//! star over about half a degree, so pixels near a bright star are not realistic.
 //!
 //! The crate has numerical tests only. No real telescope is included and the
 //! results have not been compared with camera data.
@@ -29,19 +29,21 @@
 //!
 //! ```
 //! use nsb::units::{area::SquareMeters, length::{Meters, Nanometers}};
-//! use nsb::{ComponentMask, HorizontalTarget, NsbEvaluator, PointQuery, DEG};
+//! use nsb::{HorizontalTarget, NsbEvaluator, NsbModelConfig, PointQuery, StarlightSpectrum, DEG};
 //! use nsb_instrument::{Bandpass, Camera, IdealOptics, InstrumentEvaluator};
 //!
 //! let camera = Camera::hexagonal(Meters::new(28.0), 1, Meters::new(0.05))?;
 //! let optics = IdealOptics::new(SquareMeters::new(370.0))?;
 //! let bandpass = Bandpass::new([(300.0, 0.05), (400.0, 0.3), (550.0, 0.1), (650.0, 0.0)]
 //!     .map(|(wavelength, efficiency)| (Nanometers::new(wavelength), efficiency)))?;
-//! let instrument = InstrumentEvaluator::new(NsbEvaluator::new()?, camera, optics, bandpass)?;
+//! let config =
+//!     NsbModelConfig::generic_clear_sky().with_starlight_spectrum(StarlightSpectrum::SolarShape);
+//! let sky = NsbEvaluator::with_config(config)?;
+//! let instrument = InstrumentEvaluator::new(sky, camera, optics, bandpass)?;
 //!
 //! let time = tempoch::Time::<tempoch::UTC>::from_chrono("2023-09-15T05:00:00Z".parse()?);
 //! let site = siderust::catalogs::observatories::EL_PARANAL.geodetic();
-//! let query = PointQuery::new(site, time, HorizontalTarget::new(70.0 * DEG, 180.0 * DEG))
-//!     .with_components(ComponentMask::ZODIACAL | ComponentMask::AIRGLOW);
+//! let query = PointQuery::new(site, time, HorizontalTarget::new(70.0 * DEG, 180.0 * DEG));
 //! let signal = instrument.evaluate(&query)?;
 //! assert_eq!(signal.pixels.len(), 7);
 //! assert!(signal.pixels[0].detected < signal.pixels[0].incident);

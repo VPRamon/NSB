@@ -154,6 +154,10 @@ selection and `starlight_product()` inspects it.
 ground (`with_starlight_extinction`, `starlight_extinction()`).
 `NsbEvaluator::starlight_propagation` returns the two factors of that
 propagation for one altitude, for callers that draw whole-sky images.
+`StarlightSpectrum` states how the light of an integrated map is divided among
+wavelengths (`with_starlight_spectrum`, `starlight_spectrum()`). Sub-bands of
+Starlight are an error until the caller accepts one, and
+`NsbEvaluator::starlight_band_propagation` returns their factors.
 
 The concrete directional `Starlight` evaluator and `StarlightOutputs` are
 runtime implementation details. Applications evaluate Starlight through
