@@ -1,23 +1,32 @@
 #!/usr/bin/env bash
-# Validate a commit message, a revision range or a pull request title against
-# the repository Commitizen policy (.cz.toml).
-# Adapted from Siderust/DevOps (BSD-3-Clause, see LICENSE-Siderust-DevOps).
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Vallés Puig, Ramon
+# Check Conventional Commit messages against the repository policy (.cz.toml).
+#   check-commits.sh --message-file FILE   one commit message (commit-msg hook)
+#   check-commits.sh --range BASE..HEAD    every commit in a revision range
+#   check-commits.sh --title TITLE         a single-line pull request title
 set -euo pipefail
 
-policy=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.cz.toml
-if (( $# != 2 )); then
-    echo "Usage: $0 --message-file FILE | --range BASE..HEAD | --title TITLE" >&2
+config="$(cd "$(dirname "$0")/../.." && pwd)/.cz.toml"
+mode=${1:-}
+value=${2:-}
+if [[ $# -ne 2 || -z "$value" ]]; then
+    echo "usage: $0 --message-file FILE | --range BASE..HEAD | --title TITLE" >&2
     exit 2
 fi
-case "$1" in
-    --message-file) cz --config "$policy" check --commit-msg-file "$2" ;;
-    --range) cz --config "$policy" check --rev-range "$2" ;;
+
+case "$mode" in
+    --message-file) exec cz --config "$config" check --commit-msg-file "$value" ;;
+    --range) exec cz --config "$config" check --rev-range "$value" ;;
     --title)
-        if [[ "$2" == *$'\n'* || "$2" == *$'\r'* ]]; then
-            echo "The PR title must be a single line." >&2
+        if [[ "$value" =~ [[:cntrl:]] ]]; then
+            echo "error: the pull request title must be one line" >&2
             exit 1
         fi
-        cz --config "$policy" check --message "$2"
+        exec cz --config "$config" check --message "$value"
         ;;
-    *) exit 2 ;;
+    *)
+        echo "error: unknown option $mode" >&2
+        exit 2
+        ;;
 esac

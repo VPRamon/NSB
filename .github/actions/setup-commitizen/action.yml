@@ -1,6 +1,5 @@
-# Adapted from Siderust/DevOps (BSD-3-Clause, see scripts/commitizen/LICENSE-Siderust-DevOps).
 name: Set up Commitizen
-description: Install the pinned Commitizen in a dedicated Python environment
+description: Install the hash-pinned Commitizen from scripts/commitizen and put it on PATH
 runs:
   using: composite
   steps:
@@ -9,5 +8,5 @@ runs:
         python-version: '3.12.12'
     - shell: bash
       run: |
-        bin=$(bash scripts/commitizen/install-commitizen.sh "$RUNNER_TEMP/commitizen-venv")
+        bin=$(PYTHON=python bash scripts/commitizen/install-commitizen.sh "$RUNNER_TEMP/commitizen-venv")
         printf '%s\n' "$bin" >> "$GITHUB_PATH"

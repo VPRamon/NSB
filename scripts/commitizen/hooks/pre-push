@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# Adapted from Siderust/DevOps (BSD-3-Clause, see ../LICENSE-Siderust-DevOps).
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Vallés Puig, Ramon
+# Check every commit that a push would add to the remote.
 set -euo pipefail
+
 remote=$1
-while read -r local_ref local_sha _remote_ref remote_sha; do
-    [[ "$local_ref" == refs/heads/* ]] || continue
-    base=$remote_sha
-    if [[ "$base" =~ ^0+$ ]]; then
-        base=$(git symbolic-ref -q "refs/remotes/$remote/HEAD" || printf 'refs/remotes/%s/main' "$remote")
+zero='^0+$'
+while read -r ref new_sha _ old_sha; do
+    [[ $ref == refs/heads/* && ! $new_sha =~ $zero ]] || continue
+    if [[ $old_sha =~ $zero ]]; then
+        # New branch: compare with the remote default branch.
+        old_sha=$(git rev-parse --verify --quiet "refs/remotes/$remote/HEAD" ||
+            git rev-parse --verify --quiet "refs/remotes/$remote/main") || {
+            echo "error: fetch $remote before pushing a new branch" >&2
+            exit 1
+        }
     fi
-    if ! git cat-file -e "$base^{commit}"; then
-        echo "Fetch $remote and its default branch before pushing." >&2
-        exit 1
-    fi
-    if [[ -n "$(git rev-list -n 1 "$base..$local_sha")" ]]; then
-        bash "$(dirname "$0")/../check-commits.sh" --range "$base..$local_sha"
+    if [[ -n $(git rev-list --max-count=1 "$old_sha..$new_sha") ]]; then
+        bash "$(dirname "$0")/../check-commits.sh" --range "$old_sha..$new_sha"
     fi
 done
