@@ -18,6 +18,35 @@ and the accuracy of scientific claims.
 5. Update user-facing examples, scientific limitations and API documentation
    whenever behaviour or applicability changes.
 
+## Commits and pull requests
+
+NSB follows the Siderust Commitizen policy. Every commit in a pull request and
+the pull request title must be an English
+[Conventional Commit](https://www.conventionalcommits.org/) using one of
+`build`, `bump`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`,
+`revert`, `style` or `test`, with an optional scope and `!` or a
+`BREAKING CHANGE:` footer for breaking changes. Scientific work uses these
+types with a scope, for example `feat(airglow): …`, `fix(starlight): …` or
+`test(validation): …`. There is no prefix bypass: rebase onto `main` instead of
+merging it into your branch, and squash `fixup!` commits before review. The
+CI **Commitizen** workflow checks the whole range, so one invalid older commit
+blocks the pull request.
+
+The policy is [`.cz.toml`](.cz.toml) and the hash-pinned tooling lives in
+[`scripts/commitizen`](scripts/commitizen). Once per clone, with Python 3.12 on
+`PATH`:
+
+```bash
+bin=$(bash scripts/commitizen/install-commitizen.sh "${XDG_CACHE_HOME:-$HOME/.cache}/nsb/commitizen-venv")
+export PATH="$bin:$PATH"            # add to your shell profile
+bash scripts/commitizen/install-hooks.sh
+```
+
+The `commit-msg` hook validates each message and the `pre-push` hook validates
+the newly pushed range. Write commits with `cz commit`, or by hand and check
+them with `cz check --rev-range origin/main..HEAD`. Fill in the
+[pull request template](.github/pull_request_template.md).
+
 ## Checks
 
 ```bash

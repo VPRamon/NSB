@@ -45,12 +45,12 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           lfs: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
@@ -114,10 +114,10 @@ jobs:
                   "'Release' workflow_dispatch recovery on main instead."
               )
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install nightly rustdoc toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: nightly-2026-09-02
 
@@ -281,12 +281,12 @@ jobs:
             target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
 
       - name: Build PyPI-compatible abi3 wheel
-        uses: PyO3/maturin-action@v1.51.0
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: build
           maturin-version: ${{ env.MATURIN_VERSION }}
@@ -298,7 +298,7 @@ jobs:
             --compatibility pypi
             --out dist
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -313,7 +313,7 @@ jobs:
           cd /tmp/nsb-wheel-tests
           python -m pytest -q
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wheels-linux-${{ matrix.arch }}
           path: dist/*.whl
@@ -332,12 +332,12 @@ jobs:
             arch: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
 
       - name: Build PyPI-compatible abi3 wheel
-        uses: PyO3/maturin-action@v1.51.0
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: build
           maturin-version: ${{ env.MATURIN_VERSION }}
@@ -347,7 +347,7 @@ jobs:
             --compatibility pypi
             --out dist
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -362,7 +362,7 @@ jobs:
           cd /tmp/nsb-wheel-tests
           python -m pytest -q
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wheels-macos-${{ matrix.arch }}
           path: dist/*.whl
@@ -373,12 +373,12 @@ jobs:
     needs: validate
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
 
       - name: Build PyPI-compatible abi3 wheel
-        uses: PyO3/maturin-action@v1.51.0
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: build
           maturin-version: ${{ env.MATURIN_VERSION }}
@@ -388,7 +388,7 @@ jobs:
             --compatibility pypi
             --out dist
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -403,7 +403,7 @@ jobs:
           cd /tmp/nsb-wheel-tests
           python -m pytest -q
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wheels-windows-x86_64
           path: dist/*.whl
@@ -414,12 +414,12 @@ jobs:
     needs: validate
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
 
       - name: Build sdist
-        uses: PyO3/maturin-action@v1.51.0
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: sdist
           maturin-version: ${{ env.MATURIN_VERSION }}
@@ -485,11 +485,11 @@ jobs:
           set -euo pipefail
           python -m pip install /tmp/nsb-sdist-wheels/nsb*.whl pytest
           python -c 'import nsb; assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15'
-          cp -r python/tests /tmp/nsb-sdist-tests
+          cp -R python/tests /tmp/nsb-sdist-tests
           cd /tmp/nsb-sdist-tests
           python -m pytest -q
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sdist
           path: dist/*.tar.gz
@@ -511,11 +511,11 @@ jobs:
       contents: read
       deployments: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           lfs: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Publish nsb
         run: bash scripts/publish-changed.sh
@@ -539,7 +539,7 @@ jobs:
       deployments: write
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
@@ -580,7 +580,7 @@ jobs:
               raise SystemExit(f"unexpected sdist filename: {sdists[0].name}")
 
       - name: Publish nsb-py
-        uses: pypa/gh-action-pypi-publish@v1.14.2
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
 
   recovery-validate:
     name: Validate partial PyPI recovery inputs
@@ -590,14 +590,14 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.recovery_tag }}
           fetch-depth: 0
           lfs: false
 
       # Historic release tags predate the current verification helper.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           path: .release-tools
@@ -658,7 +658,7 @@ jobs:
           done < <(git diff --name-only "$sdist_sha" "$current_tag_sha")
 
       - name: Download original published wheels
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           run-id: ${{ inputs.wheels_run_id }}
           pattern: wheels-*
@@ -667,7 +667,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Download repaired source distribution
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           run-id: ${{ inputs.sdist_run_id }}
           name: sdist
@@ -732,7 +732,7 @@ jobs:
             python .release-tools/scripts/release_assets.py verify --tag "$RELEASE_TAG" --dist dist --published
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: recovery-sdist
           path: dist/*.tar.gz
@@ -751,13 +751,13 @@ jobs:
       deployments: write
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: recovery-sdist
           path: dist
 
       - name: Publish the repaired sdist (no wheels)
-        uses: pypa/gh-action-pypi-publish@v1.14.2
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
 
   record-publication:
     name: Record successful scientific-data publication
@@ -765,11 +765,11 @@ jobs:
     if: ${{ !cancelled() && ((github.event_name == 'push' && needs.publish-pypi.result == 'success') || (github.event_name == 'workflow_dispatch' && ((inputs.recovery_mode == 'pypi-sdist' && needs.recover-pypi-sdist.result == 'success') || (inputs.recovery_mode == 'github-release' && needs.recovery-validate.result == 'success' && needs.recover-pypi-sdist.result == 'skipped')))) }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref }}
           lfs: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Derive actual publication inventory without changing approval
         shell: bash
         run: |
@@ -785,7 +785,7 @@ jobs:
             docs/nsb_components/starlight/release-candidate/review-bundle-v2.toml \
             docs/nsb_components/starlight/release-candidate/approval-history \
             docs/nsb_components/starlight/release-candidate/redistribution-review-decision-v1.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: publication-inventory
           path: docs/nsb_components/starlight/licensing/artifact-inventory-v1.toml
@@ -816,13 +816,13 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref }}
           fetch-depth: 0
           lfs: false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'workflow_dispatch'
         with:
           ref: main
@@ -831,7 +831,7 @@ jobs:
 
       - name: Download built wheels for normal publication
         if: github.event_name == 'push'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: wheels-*
           path: dist
@@ -839,14 +839,14 @@ jobs:
 
       - name: Download built sdist for normal publication
         if: github.event_name == 'push'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: sdist
           path: dist
 
       - name: Download original published wheels for recovery
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           run-id: ${{ inputs.wheels_run_id }}
           pattern: wheels-*
@@ -856,7 +856,7 @@ jobs:
 
       - name: Download validated source distribution for recovery
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: recovery-sdist
           path: dist

@@ -1,0 +1,12 @@
+# Commitizen policy enforced by CI (.github/workflows/commitizen.yml), the Git
+# hooks in scripts/commitizen/hooks and `cz commit` / `cz check`. It matches the
+# Siderust governance policy: Conventional Commits with the standard types and
+# no prefix bypass, so merge, fixup! and squash! commits must be rebased away
+# before a pull request can pass.
+#
+# Release versions are still prepared with scripts/check-release-metadata.py
+# and docs/maintainer-guide/releases.md, not with `cz bump`.
+[tool.commitizen]
+name = "cz_conventional_commits"
+allowed_prefixes = []
+allow_abort = false
