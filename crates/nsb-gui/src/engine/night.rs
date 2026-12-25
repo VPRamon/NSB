@@ -178,7 +178,10 @@ impl NightSeries {
         })?;
         let after = run.partition_point(|sample| sample.time < time);
         let high = run[after];
-        let low = run[after.saturating_sub(1)];
+        if high.time == time {
+            return Some(high.values);
+        }
+        let low = run[after - 1];
         let width = (high.time - low.time).num_milliseconds();
         let fraction = if width == 0 {
             1.0
