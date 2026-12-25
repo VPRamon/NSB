@@ -30,7 +30,9 @@ types with a scope, for example `feat(airglow): …`, `fix(starlight): …` or
 `test(validation): …`. There is no prefix bypass: rebase onto `main` instead of
 merging it into your branch, and squash `fixup!` commits before review. The
 CI **Commitizen** workflow checks the whole range, so one invalid older commit
-blocks the pull request.
+blocks the pull request. On pushes to `main`, the audit checks the PR title
+in the body of GitHub’s default merge commit and checks each incoming commit
+in full. Keep the title intact when merging.
 
 The policy is [`.cz.toml`](.cz.toml) and the hash-pinned tooling lives in
 [`scripts/commitizen`](scripts/commitizen). Once per clone, with Python 3.12 on

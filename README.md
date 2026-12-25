@@ -12,7 +12,8 @@
 NSB estimates the optical night-sky background at an observatory, UTC time,
 and target direction. It also finds observing windows that satisfy sky-brightness,
 Sun-altitude, and target-altitude constraints. Use the same Rust-powered scientific
-engine from **Rust**, **Python**, or the **command line**.
+engine from **Rust**, **Python**, the **command line**, or the
+[**desktop explorer**](#desktop-explorer).
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/485394ae-8629-4851-ba57-50daadb436a1" width="860" alt="All-sky integrated starlight radiance in Galactic Mollweide projection">
@@ -56,6 +57,7 @@ Choose the interface that fits your workflow:
 | **Python** | `python -m pip install nsb-py` | Python 3.10+ |
 | **Rust** | `cargo add nsb` | Rust 1.89+ |
 | **CLI** | Build from the repository (below) | Rust 1.89+ |
+| [**Desktop GUI**](#desktop-explorer) | Run `nsb-gui` from the repository | Rust 1.89+ and a graphical desktop |
 
 For reproducible applications after v0.3.0 publication, install
 `cargo add nsb@0.3.0` or `python -m pip install nsb-py==0.3.0`.
@@ -175,14 +177,31 @@ options, follow the [CLI getting-started guide](docs/user-guide/getting-started.
 
 ### Desktop explorer
 
-From a checkout, `nsb-gui` shows every component over the whole sky and through
-the night, and applies each change of site, time, target or model at once:
+Use the native GUI to find dark intervals for a target and see which
+components contribute most to the sky brightness. Run it from the repository
+root with Rust 1.89 or later. The explorer runs offline once built and is
+available only from source.
 
 ```bash
 cargo run --locked --release -p nsb-gui
 ```
 
-It is not published on crates.io. See the [explorer guide](crates/nsb-gui/README.md).
+1. Choose an observatory and a night. Select **RA/Dec** and enter
+   `05h34m31s +22°00′52″` to track the Crab Nebula (ICRS). For a pointing
+   fixed relative to the horizon, choose **Alt/Az** instead.
+2. Drag the time marker in **Night** to see the sky map at that UTC time.
+   Isolate a component to inspect its contribution. Turn all components
+   back on before searching for windows with the full model.
+3. In **Observing windows**, set the maximum total radiance and minimum
+   target altitude. Click a UTC interval to jump to its midpoint. The
+   explorer uses the same search as `nsb window`, independent of the chart
+   sampling.
+
+**Hatching marks undefined values.** The explorer evaluates astronomical
+night only (Sun below −18°). With the default Oxygen airglow enabled, the
+total is undefined below 30° altitude and the search respects that floor.
+See the [explorer guide](crates/nsb-gui/README.md) for input formats, model
+controls and display limits.
 
 ## What can NSB do?
 
