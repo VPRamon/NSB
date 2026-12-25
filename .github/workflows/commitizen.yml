@@ -52,5 +52,5 @@ jobs:
           if [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
             bash scripts/commitizen/check-commits.sh --message-file <(git log -1 --format=%B "$PUSH_AFTER")
           else
-            bash scripts/commitizen/check-commits.sh --range "$PUSH_BEFORE..$PUSH_AFTER"
+            bash scripts/commitizen/check-commits.sh --main-range "$PUSH_BEFORE..$PUSH_AFTER"
           fi
