@@ -42,7 +42,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
       - name: Install Rust toolchain
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
       - name: Install Rustfmt and Clippy
@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout without Git LFS payloads
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
       - name: Install MSRV
