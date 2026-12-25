@@ -227,6 +227,35 @@ fn daytime_has_no_sky_and_no_values() {
 }
 
 #[test]
+fn exact_night_sample_survives_an_undefined_previous_sample() {
+    let start = utc("2026-12-10T03:00:00Z");
+    let end = start + chrono::Duration::minutes(5);
+    let values = [Some(crate::model::Contribution {
+        radiance: 0.125,
+        s10: Some((1.0, 2.0)),
+    }); Component::COUNT];
+    let series = NightSeries {
+        key: windows_request(Pointing::Horizontal { alt: 45.0, az: 0.0 }, 0.4).series,
+        runs: vec![vec![
+            night::Sample {
+                time: start,
+                values: [None; Component::COUNT],
+            },
+            night::Sample { time: end, values },
+        ]],
+        track: vec![],
+        info: std::array::from_fn(|_| None),
+        solar_flux: Err("unavailable".into()),
+    };
+    assert_eq!(series.at(end), Some(values));
+    let between = series.at(end - chrono::Duration::seconds(1)).unwrap();
+    assert_eq!(
+        total_radiance(&between, ComponentSet::all_available()),
+        None
+    );
+}
+
+#[test]
 fn the_darkest_moment_is_always_inside_astronomical_night() {
     let (frame, series) =
         night(windows_request(Pointing::Horizontal { alt: 90.0, az: 0.0 }, 0.2).series);
