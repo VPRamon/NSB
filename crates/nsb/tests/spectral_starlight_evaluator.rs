@@ -308,6 +308,85 @@ fn scattering_modes_report_physical_zeros_only_when_computed() {
 }
 
 #[test]
+fn a_list_of_directions_gives_what_each_direction_gives_alone() {
+    let e = evaluator(source());
+    let a = medium(0.08, 0., 0., 0.08);
+    let p = phase(0.);
+    let settings = ProjectedSettings {
+        solver: MultipleScatteringSettings {
+            mu_nodes: 4,
+            azimuth_nodes: 8,
+            ..projected().solver
+        },
+        boundary: HealpixSettings {
+            subdivision: 32,
+            refinements: 2,
+            ..HealpixSettings::default()
+        },
+        kernel_azimuth: 16,
+        ..projected()
+    };
+    // Atmospheric modes reject the last direction, which has a zenith distance of 85°.
+    let views = [90., 53., 20., 5.]
+        .map(|altitude| Horizontal::new(Degrees::new(altitude), Degrees::new(2. * altitude)));
+    for (mode, rejected) in [
+        (Mode::Identity, 0),
+        (
+            Mode::Direct {
+                atmosphere: &a,
+                assumption: FLAT,
+                wavelength: wavelength(),
+            },
+            1,
+        ),
+        (
+            Mode::Single {
+                atmosphere: &a,
+                phase: &p,
+                assumption: FLAT,
+                angular: angular(),
+                wavelength: wavelength(),
+            },
+            1,
+        ),
+        (
+            Mode::Multiple {
+                atmosphere: &a,
+                phase: &p,
+                assumption: FLAT,
+                settings,
+            },
+            1,
+        ),
+    ] {
+        let list = e
+            .evaluate_spectral_starlight_views(geometry(), &views, band(), mode)
+            .unwrap();
+        assert_eq!(list.len(), views.len());
+        assert_eq!(list.iter().filter(|r| r.is_err()).count(), rejected);
+        for (&view, result) in views.iter().zip(list) {
+            let mut alone = e.evaluate_spectral_starlight(geometry(), view, band(), mode);
+            if let (Ok(Output::Multiple(alone)), Ok(Output::Multiple(result))) =
+                (&mut alone, &result)
+            {
+                // The only field that depends on the rest of the list.
+                assert!(result.workspace_bytes > alone.workspace_bytes);
+                alone.workspace_bytes = result.workspace_bytes;
+            }
+            assert_eq!(format!("{result:?}"), format!("{alone:?}"));
+        }
+    }
+    assert!(e
+        .evaluate_spectral_starlight_views(geometry(), &[], band(), Mode::Identity)
+        .unwrap()
+        .is_empty());
+    let incomplete = [360., 375.].map(Nanometers::new);
+    assert!(e
+        .evaluate_spectral_starlight_views(geometry(), &views, incomplete, Mode::Identity)
+        .is_err());
+}
+
+#[test]
 fn unsupported_bins_geometry_settings_and_products_fail() {
     let e = evaluator(source());
     for b in [

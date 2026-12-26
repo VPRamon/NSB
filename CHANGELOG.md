@@ -41,6 +41,10 @@ tag-triggered publication workflow succeeds.
   integrated Starlight maps under an assumed solar colour, which can be wrong by a
   factor of two in a narrow band. The default keeps them an error.
   `NsbEvaluator::starlight_band_propagation` gives their factors at one altitude.
+- `multiple_scattering_views`, `projected_starlight_multiple_scattering_views` and
+  `NsbEvaluator::evaluate_spectral_starlight_views` compute multiple scattering in
+  many directions with one solve. 256 directions take about twice as long as one,
+  and each result is the same as in its own call (#192).
 - `nsb-instrument`, an unpublished library that turns ground radiance into photon
   rates per camera pixel, with an ideal synthetic telescope. It has not been
   compared with camera data.

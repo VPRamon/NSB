@@ -3,8 +3,9 @@
 //! Explicit native-bin capability, separate from broadband evaluation/planning.
 use super::NsbEvaluator;
 use crate::components::starlight::StarlightMap;
+use crate::transport::multiple::only;
 use crate::transport::multiple::starlight::{
-    projected_starlight_multiple_scattering, ProjectedSettings,
+    projected_starlight_multiple_scattering_views, ProjectedSettings,
     ProjectedStarlightMultipleScattering,
 };
 use crate::transport::single::starlight::{
@@ -207,6 +208,27 @@ impl NsbEvaluator {
         band: [Nanometers; 2],
         mode: SpectralStarlightMode<'_>,
     ) -> Result<SpectralStarlightResult> {
+        only(self.evaluate_spectral_starlight_views(geometry, &[view], band, mode)?)
+    }
+
+    /// Evaluate one complete native spectral Starlight bin in many directions.
+    ///
+    /// Entry `i` is what [`Self::evaluate_spectral_starlight`] returns for `views[i]`, or
+    /// its error. [`SpectralStarlightMode::Multiple`] solves the light inside the
+    /// atmosphere once and reads it in every direction, so its `workspace_bytes` covers
+    /// the directions solved together. The other modes evaluate each direction by itself.
+    ///
+    /// # Errors
+    /// The call fails if the product, the band or the geometry is rejected, or if the
+    /// field that the directions share has no solution within its plan. Every other
+    /// error stays in its entry.
+    pub fn evaluate_spectral_starlight_views(
+        &self,
+        geometry: StarlightGeometry,
+        views: &[Horizontal],
+        band: [Nanometers; 2],
+        mode: SpectralStarlightMode<'_>,
+    ) -> Result<Vec<Result<SpectralStarlightResult>>> {
         let model = self.starlight().ok_or_else(|| {
             NsbError::Unsupported(
                 "spectral Starlight requires an explicitly configured product".into(),
@@ -221,7 +243,7 @@ impl NsbEvaluator {
         // Reuse the current verified local→ICRS→Galactic adapter. Identity uses
         // only its exact bin lookup, never a reconstructed spectral density.
         let sky = StarlightSky::new(model.map(), geometry, band, assumption)?;
-        let incident = || -> Result<StarlightIncident> {
+        let incident = |view| -> Result<StarlightIncident> {
             Ok(StarlightIncident {
                 source: model.shared_map(),
                 band,
@@ -230,16 +252,21 @@ impl NsbEvaluator {
                 view,
             })
         };
-        Ok(match mode {
-            SpectralStarlightMode::Identity => SpectralStarlightResult::Identity(incident()?),
+        let each = |evaluate: &dyn Fn(Horizontal) -> Result<SpectralStarlightResult>| {
+            Ok(views.iter().map(|&view| evaluate(view)).collect())
+        };
+        match mode {
+            SpectralStarlightMode::Identity => {
+                each(&|view| Ok(SpectralStarlightResult::Identity(incident(view)?)))
+            }
             SpectralStarlightMode::Direct {
                 atmosphere,
                 wavelength,
                 ..
-            } => {
+            } => each(&|view| {
                 let r = direct_bin(atmosphere, &sky, view, wavelength)?;
-                SpectralStarlightResult::Direct(Box::new(StarlightDirect {
-                    incident: incident()?,
+                Ok(SpectralStarlightResult::Direct(Box::new(StarlightDirect {
+                    incident: incident(view)?,
                     direct: r.direct,
                     atmosphere: atmosphere.clone(),
                     assumption,
@@ -247,26 +274,32 @@ impl NsbEvaluator {
                     wavelength_order: r.order,
                     wavelength_change: r.change,
                     planned_work: r.planned_work,
-                }))
-            }
+                })))
+            }),
             SpectralStarlightMode::Single {
                 atmosphere,
                 phase,
                 angular,
                 wavelength,
                 ..
-            } => SpectralStarlightResult::Single(Box::new(starlight_healpix_single_scattering(
-                atmosphere, phase, &sky, view, angular, wavelength,
-            )?)),
+            } => each(&|view| {
+                let r = starlight_healpix_single_scattering(
+                    atmosphere, phase, &sky, view, angular, wavelength,
+                )?;
+                Ok(SpectralStarlightResult::Single(Box::new(r)))
+            }),
             SpectralStarlightMode::Multiple {
                 atmosphere,
                 phase,
                 settings,
                 ..
-            } => SpectralStarlightResult::Multiple(Box::new(
-                projected_starlight_multiple_scattering(atmosphere, phase, &sky, view, settings)?,
-            )),
-        })
+            } => Ok(projected_starlight_multiple_scattering_views(
+                atmosphere, phase, &sky, views, settings,
+            )?
+            .into_iter()
+            .map(|result| result.map(|r| SpectralStarlightResult::Multiple(Box::new(r))))
+            .collect()),
+        }
     }
 }
 

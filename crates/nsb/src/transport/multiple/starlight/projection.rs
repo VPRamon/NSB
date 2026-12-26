@@ -11,8 +11,13 @@ pub(super) struct ProjectedBoundary {
     pub mu: usize,
     pub phi: usize,
     pub mass: Vec<f64>,
-    pub kernels: Option<std::sync::Arc<PhaseKernels>>,
+    kernels: Option<std::sync::Arc<PhaseKernels>>,
+    /// One for each requested direction, when the phase does not depend on wavelength.
+    responses: Vec<Response>,
 }
+/// Rayleigh and aerosol phase towards one direction, integrated over the mass of each
+/// incoming cosine.
+type Response = Vec<[f64; 2]>;
 impl ProjectedBoundary {
     pub fn new(boundary: &impl IncidentBoundary, mu: usize, phi: usize) -> Result<Self> {
         if mu == 0 || mu > 512 || !phi.is_power_of_two() || !(16..=1024).contains(&phi) {
@@ -58,6 +63,7 @@ impl ProjectedBoundary {
             phi,
             mass,
             kernels: None,
+            responses: Vec::new(),
         })
     }
     fn cosine(&self, i: usize) -> f64 {
@@ -90,7 +96,6 @@ impl IncidentBoundary for ProjectedBoundary {
             dirs,
             w,
             phase,
-            view,
             sources,
             views,
         } = ctx;
@@ -144,10 +149,8 @@ impl IncidentBoundary for ProjectedBoundary {
         let mut ray = vec![Complex::default(); p];
         let mut aer = ray.clone();
         let mut output = vec![Complex::default(); m * p];
-        let mut targets: Vec<_> = dirs.iter().step_by(internal_p).map(|d| d.vector).collect();
-        let view_az = view[1].atan2(view[0]);
-        targets.push([(1.0 - view[2] * view[2]).sqrt(), 0.0, view[2]]);
-        for (q, target) in targets.iter().enumerate() {
+        for (q, target) in dirs.iter().step_by(internal_p).enumerate() {
+            let target = target.vector;
             output.fill(Complex::default());
             for i in 0..=self.mu {
                 if let Some(kernels) = &self.kernels {
@@ -157,7 +160,7 @@ impl IncidentBoundary for ProjectedBoundary {
                     let r = (1.0 - mu * mu).sqrt();
                     for k in 0..p {
                         let az = TAU * k as f64 / p as f64;
-                        let pair = phase_pair(w, phase, *target, [r * az.cos(), r * az.sin(), mu])?;
+                        let pair = phase_pair(w, phase, target, [r * az.cos(), r * az.sin(), mu])?;
                         ray[k] = Complex {
                             re: pair[0],
                             im: 0.0,
@@ -182,28 +185,93 @@ impl IncidentBoundary for ProjectedBoundary {
             }
             for j in 0..m {
                 let row = &mut output[j * p..(j + 1) * p];
-                if q == targets.len() - 1 {
-                    // Evaluate the real trigonometric interpolant at the actual
-                    // requested azimuth, retaining every sampled Fourier mode.
-                    let mut value = row[0].re;
-                    for (k, coefficient) in row.iter().enumerate().take(p / 2).skip(1) {
-                        let angle = k as f64 * view_az;
-                        value +=
-                            2.0 * (coefficient.re * angle.cos() - coefficient.im * angle.sin());
-                    }
-                    value += row[p / 2].re * (p as f64 * 0.5 * view_az).cos();
-                    views[j] = nonnegative(value / p as f64, "projected view source")?;
-                } else {
-                    transform(row, true);
-                    for k in 0..internal_p {
-                        sources[j * n + q * internal_p + k] =
-                            nonnegative(row[k * (p / internal_p)].re, "projected diffuse source")?;
-                    }
+                transform(row, true);
+                for k in 0..internal_p {
+                    sources[j * n + q * internal_p + k] =
+                        nonnegative(row[k * (p / internal_p)].re, "projected diffuse source")?;
                 }
             }
         }
+        let work = if self.responses.is_empty() {
+            self.mass.len() * PHASE_WORK
+        } else {
+            (self.mu + 1) * m
+        };
+        View::advance(views, work, |view| {
+            let computed;
+            let response = if let Some(response) = self.responses.get(view.index) {
+                response
+            } else {
+                computed = responses(&[self], view.vector, w, phase)?;
+                &computed[0]
+            };
+            for (j, (source, cell)) in view.sources.iter_mut().zip(cells).enumerate() {
+                *source = response
+                    .iter()
+                    .enumerate()
+                    .map(|(i, [ray, aer])| {
+                        (cell.rayleigh * ray + cell.aerosol * aer) * attenuation[i * m + j]
+                    })
+                    .sum();
+            }
+            Ok(None)
+        });
         Ok(Some(flux))
     }
+}
+
+/// Evaluates the phase once for every node of a grid that several boundaries share.
+fn responses(
+    boundaries: &[&ProjectedBoundary],
+    view: [f64; 3],
+    w: Nanometers,
+    phase: &AerosolPhase,
+) -> Result<Vec<Response>> {
+    let grid = boundaries[0];
+    let azimuths: Vec<_> = (0..grid.phi)
+        .map(|k| (TAU * k as f64 / grid.phi as f64).sin_cos())
+        .collect();
+    let mut result = vec![vec![[0.0; 2]; grid.mu + 1]; boundaries.len()];
+    for i in 0..=grid.mu {
+        let mu = grid.cosine(i);
+        let r = (1.0 - mu * mu).sqrt();
+        for (k, (sin, cos)) in azimuths.iter().enumerate() {
+            let pair = phase_pair(w, phase, view, [r * cos, r * sin, mu])?;
+            for (response, boundary) in result.iter_mut().zip(boundaries) {
+                let mass = boundary.mass[i * grid.phi + k];
+                response[i][0] += mass * pair[0];
+                response[i][1] += mass * pair[1];
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Prepares boundaries on the same grid for a phase that does not depend on wavelength.
+pub(super) fn cache_phase(
+    boundaries: &mut [&mut ProjectedBoundary],
+    sky: &StarlightSky<'_>,
+    phase: &AerosolPhase,
+    views: &[Horizontal],
+    settings: MultipleScatteringSettings,
+    all_angles: bool,
+) -> Result<()> {
+    let grid = [boundaries[0].mu, boundaries[0].phi];
+    let kernels = std::sync::Arc::new(PhaseKernels::new(sky, phase, settings, grid, all_angles)?);
+    for boundary in boundaries.iter_mut() {
+        boundary.kernels = Some(kernels.clone());
+    }
+    let shared: Vec<_> = boundaries.iter().map(|boundary| &**boundary).collect();
+    let found = views
+        .par_iter()
+        .map(|&view| responses(&shared, toward(view), sky.band[0], phase))
+        .collect::<Result<Vec<_>>>()?;
+    for view in found {
+        for (boundary, response) in boundaries.iter_mut().zip(view) {
+            boundary.responses.push(response);
+        }
+    }
+    Ok(())
 }
 
 // Evaluation-local phase kernels. Only analytic Optica HG/double-HG use this
@@ -220,7 +288,6 @@ impl PhaseKernels {
     pub fn new(
         sky: &StarlightSky<'_>,
         phase: &AerosolPhase,
-        view: Horizontal,
         settings: MultipleScatteringSettings,
         grid: [usize; 2],
         all_angles: bool,
@@ -240,10 +307,6 @@ impl PhaseKernels {
                     targets.push(d.mu);
                 }
             }
-        }
-        let view_mu = view.alt().to::<Radian>().sin();
-        if !targets.contains(&view_mu) {
-            targets.push(view_mu);
         }
         let mut ray = vec![[0.; 3]; targets.len() * (mu + 1)];
         let mut aer = vec![0.; targets.len() * (mu + 1) * (phi / 2 + 1)];

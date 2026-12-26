@@ -164,19 +164,13 @@ pub fn starlight_multiple_scattering(
     angular: HealpixSettings,
     wavelength: WavelengthSettings,
 ) -> Result<StarlightMultipleScattering> {
-    integrate_native(
-        atmosphere,
-        phase,
-        sky,
-        view,
-        NativePlan {
-            solver,
-            angular,
-            wavelength,
-            projection: None,
-        },
-    )
-    .map(|r| r.0)
+    let plan = NativePlan {
+        solver,
+        angular,
+        wavelength,
+        projection: None,
+    };
+    only(integrate_native(atmosphere, phase, sky, &[view], plan)?).map(|r| r.0)
 }
 
 /// Independently refined positive boundary-kernel projection and Fourier solver.
@@ -202,13 +196,16 @@ pub struct ProjectedStarlightMultipleScattering {
     pub kernel_grid: [usize; 2],
     /// Per-wavelength mu-only and azimuth-only changes of single/higher radiance.
     pub kernel_changes: Vec<[[Radiance; 2]; 2]>,
-    /// Conservative concurrently live requested numerical-buffer bound in bytes.
+    /// Conservative concurrently live requested numerical-buffer bound in bytes,
+    /// including the directions that were solved together.
     pub workspace_bytes: usize,
 }
 
 /// Factorized boundary transport, retaining native source means and all sampled
 /// azimuthal phase modes. Kernel interpolation, HEALPix boundary, diffuse angle,
 /// height, order and wavelength convergence are separately required.
+///
+/// Use [`projected_starlight_multiple_scattering_views`] for several directions.
 ///
 /// # Errors
 /// Fails closed on invalid grids, memory/work excess, phase under-resolution,
@@ -220,25 +217,57 @@ pub fn projected_starlight_multiple_scattering(
     view: Horizontal,
     settings: ProjectedSettings,
 ) -> Result<ProjectedStarlightMultipleScattering> {
-    let (transport, kernel_changes, workspace_bytes) = integrate_native(
+    only(projected_starlight_multiple_scattering_views(
         atmosphere,
         phase,
         sky,
-        view,
-        NativePlan {
-            solver: settings.solver,
-            angular: settings.boundary,
-            wavelength: settings.wavelength,
-            projection: Some([settings.kernel_mu, settings.kernel_azimuth]),
-        },
-    )?;
-    Ok(ProjectedStarlightMultipleScattering {
-        transport,
-        kernel_grid: [2 * settings.kernel_mu, 2 * settings.kernel_azimuth],
-        kernel_changes,
-        workspace_bytes,
-    })
+        &[view],
+        settings,
+    )?)
 }
+
+/// Factorized boundary transport in many directions of the same sky and bin.
+///
+/// The field of each wavelength and boundary resolution is solved once and read in every
+/// direction. Entry `i` is what [`projected_starlight_multiple_scattering`] returns for
+/// `views[i]`, bit for bit except `workspace_bytes`, or its error. Each direction keeps its
+/// own convergence criteria, boundary NSIDE and wavelength order.
+///
+/// The directions that share a field use at most 64 MiB. A longer list is solved in
+/// groups, without any effect on the radiances.
+///
+/// # Errors
+/// The call fails for what the directions share: settings outside the supported plan, an
+/// atmosphere or phase that does not cover the bin, or a field without solution. An error
+/// that concerns one direction stays in its entry.
+pub fn projected_starlight_multiple_scattering_views(
+    atmosphere: &LayeredAtmosphere,
+    phase: &AerosolPhase,
+    sky: &StarlightSky<'_>,
+    views: &[Horizontal],
+    settings: ProjectedSettings,
+) -> Result<Vec<Result<ProjectedStarlightMultipleScattering>>> {
+    let plan = NativePlan {
+        solver: settings.solver,
+        angular: settings.boundary,
+        wavelength: settings.wavelength,
+        projection: Some([settings.kernel_mu, settings.kernel_azimuth]),
+    };
+    let results = integrate_native(atmosphere, phase, sky, views, plan)?;
+    Ok(results
+        .into_iter()
+        .map(|result| {
+            let (transport, kernel_changes, workspace_bytes) = result?;
+            Ok(ProjectedStarlightMultipleScattering {
+                transport,
+                kernel_grid: [2 * settings.kernel_mu, 2 * settings.kernel_azimuth],
+                kernel_changes,
+                workspace_bytes,
+            })
+        })
+        .collect())
+}
+
 struct NativePlan {
     solver: MultipleScatteringSettings,
     angular: HealpixSettings,
@@ -246,32 +275,34 @@ struct NativePlan {
     projection: Option<[usize; 2]>,
 }
 type NativeResult = (StarlightMultipleScattering, Vec<[[Radiance; 2]; 2]>, usize);
-fn integrate_native(
+
+/// Checked size of a complete-bin plan.
+struct NativeBudget {
+    first_nside: u32,
+    /// Work of the four diffuse grids at one wavelength and boundary level.
+    diffuse_work: usize,
+    planned_work: usize,
+    /// Workspace of a solve for one direction, and what each direction adds.
+    workspace: usize,
+    view_bytes: usize,
+    /// Analytic phases do not depend on wavelength, so their kernels are kept.
+    cache_phase: bool,
+}
+fn budget(
     atmosphere: &LayeredAtmosphere,
     phase: &AerosolPhase,
     sky: &StarlightSky<'_>,
-    view: Horizontal,
-    plan: NativePlan,
-) -> Result<NativeResult> {
+    plan: &NativePlan,
+) -> Result<NativeBudget> {
     let NativePlan {
         solver,
         angular,
         wavelength,
         projection,
-    } = plan;
+    } = *plan;
+    wavelength.validate()?;
     let n = wavelength.nodes;
     let refinements = wavelength.refinements;
-    if !(2..=16).contains(&n)
-        || !(1..=4).contains(&refinements)
-        || n * (1 << refinements) > 64
-        || !wavelength.relative_tolerance.is_finite()
-        || !(0.0..=1e-4).contains(&wavelength.relative_tolerance)
-        || wavelength.relative_tolerance == 0.0
-        || !wavelength.absolute_tolerance.is_finite()
-        || !(0.0..=1e-12).contains(&wavelength.absolute_tolerance.value())
-    {
-        return Err(invalid("invalid multiple-scattering wavelength settings"));
-    }
     let first_nside = initial(sky, angular)?;
     let layers = atmosphere.edges().len().saturating_sub(1);
     let diffuse_work = if projection.is_some() {
@@ -279,6 +310,7 @@ fn integrate_native(
     } else {
         preflight(layers, solver)?
     };
+    let mut view_bytes = view_bytes(layers, solver)?;
     let mut workspace_bound = 0;
     let mut projection_temporary = 0usize;
     let mut retained_projection_bytes = 0usize;
@@ -305,6 +337,11 @@ fn integrate_native(
                 phase_cache_bytes = phase_cache_bytes
                     .checked_add(projection::phase_bytes(grid[0], grid[1], q)?)
                     .ok_or_else(|| invalid("phase cache byte overflow"))?;
+                view_bytes += product(&[
+                    angular.refinements + 1,
+                    grid[0] + 1,
+                    std::mem::size_of::<[f64; 2]>(),
+                ])?;
             }
         }
     }
@@ -329,7 +366,7 @@ fn integrate_native(
                 .checked_add(mass)
                 .ok_or_else(|| invalid("projection memory overflow"))?;
         }
-        for (a, z) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
+        for (a, z) in GRIDS {
             let dirs = product(&[2, solver.mu_nodes, solver.azimuth_nodes, a, a])?;
             let cells = product(&[layers, solver.cells_per_layer, z])?;
             let bytes = angular::workspace(dirs, cells, solver.azimuth_nodes * a)?;
@@ -418,6 +455,395 @@ fn integrate_native(
     if workspace_bound > MEMORY_LIMIT {
         return Err(invalid("projected transport workspace exceeds 16 MiB"));
     }
+    Ok(NativeBudget {
+        first_nside,
+        diffuse_work,
+        planned_work,
+        workspace: workspace_bound,
+        view_bytes,
+        cache_phase,
+    })
+}
+
+/// Refinement of one direction: its latest values, or its final outcome.
+enum Progress<T, R> {
+    Refining(T),
+    Done(Result<R>),
+}
+impl<T, R> Progress<T, R> {
+    fn next<U>(self, values: Result<U>, step: impl FnOnce(T, U) -> Self) -> Self {
+        match (self, values) {
+            (Self::Refining(old), Ok(new)) => step(old, new),
+            (Self::Refining(_), Err(error)) => Self::Done(Err(error)),
+            (done, _) => done,
+        }
+    }
+    fn finish(self, unresolved: impl FnOnce(T) -> NsbError) -> Result<R> {
+        match self {
+            Self::Refining(last) => Err(unresolved(last)),
+            Self::Done(result) => result,
+        }
+    }
+    fn is_done(&self) -> bool {
+        matches!(self, Self::Done(_))
+    }
+}
+
+/// Latest boundary resolution of one direction at one wavelength.
+struct BoundaryLevel {
+    result: MultipleScattering,
+    change: [f64; 2],
+    passed: bool,
+}
+
+/// Accepted result of one direction at one wavelength.
+struct Sample {
+    result: MultipleScattering,
+    nside: u32,
+    boundary_change: [Radiance; 2],
+    kernel_change: [[Radiance; 2]; 2],
+}
+
+/// Direct, single and higher-order bin integrals of one direction.
+#[derive(Default)]
+struct BandIntegral {
+    components: [f64; 3],
+    samples: Vec<Sample>,
+}
+
+/// One bin for the directions that fit in one workspace. They share every field.
+struct NativeSolver<'a> {
+    atmosphere: &'a LayeredAtmosphere,
+    phase: &'a AerosolPhase,
+    sky: &'a StarlightSky<'a>,
+    views: &'a [Horizontal],
+    plan: &'a NativePlan,
+    budget: &'a NativeBudget,
+    /// The two coarser kernel grids and the accepted one, for each boundary level.
+    /// Empty when the boundary is streamed.
+    projected: Vec<[projection::ProjectedBoundary; 3]>,
+}
+impl<'a> NativeSolver<'a> {
+    fn new(
+        atmosphere: &'a LayeredAtmosphere,
+        phase: &'a AerosolPhase,
+        sky: &'a StarlightSky<'a>,
+        views: &'a [Horizontal],
+        plan: &'a NativePlan,
+        budget: &'a NativeBudget,
+    ) -> Result<Self> {
+        let mut projected = Vec::new();
+        if let Some([u, p]) = plan.projection {
+            let grids = [[u, 2 * p], [2 * u, p], [2 * u, 2 * p]];
+            for level in 0..=plan.angular.refinements {
+                let input = HealpixBoundary {
+                    sky,
+                    nside: budget.first_nside << level,
+                };
+                let [mu, azimuth, fine] =
+                    grids.map(|[mu, phi]| projection::ProjectedBoundary::new(&input, mu, phi));
+                projected.push([mu?, azimuth?, fine?]);
+            }
+            if budget.cache_phase {
+                for k in 0..grids.len() {
+                    let mut bank: Vec<_> =
+                        projected.iter_mut().map(|level| &mut level[k]).collect();
+                    projection::cache_phase(&mut bank, sky, phase, views, plan.solver, k == 2)?;
+                }
+            }
+        }
+        Ok(Self {
+            atmosphere,
+            phase,
+            sky,
+            views,
+            plan,
+            budget,
+            projected,
+        })
+    }
+
+    fn agrees(&self, a: [f64; 2], b: [f64; 2]) -> bool {
+        let tolerance = self.plan.angular;
+        a.into_iter().zip(b).all(|(a, b)| {
+            agrees(
+                a,
+                b,
+                tolerance.relative_tolerance,
+                tolerance.absolute_tolerance.value(),
+            )
+        })
+    }
+
+    fn evaluate(&self, w: Nanometers, level: usize) -> Result<Vec<Result<MultipleScattering>>> {
+        let streamed = HealpixBoundary {
+            sky: self.sky,
+            nside: self.budget.first_nside << level,
+        };
+        let boundary: &dyn IncidentBoundary = match self.projected.get(level) {
+            Some(bank) => &bank[2],
+            None => &streamed,
+        };
+        evaluate(
+            self.atmosphere,
+            self.phase,
+            self.sky,
+            w,
+            self.views,
+            (self.plan.solver, Some(boundary)),
+            self.budget.diffuse_work,
+        )
+    }
+
+    /// Refines the boundary at one wavelength. Two consecutive changes must pass.
+    fn sample(&self, w: Nanometers) -> Result<Vec<Result<Sample>>> {
+        let mut levels: Vec<_> = self
+            .evaluate(w, 0)?
+            .into_iter()
+            .map(|result| match result {
+                Ok(result) => Progress::Refining(BoundaryLevel {
+                    result,
+                    change: [f64::INFINITY; 2],
+                    passed: false,
+                }),
+                Err(error) => Progress::Done(Err(error)),
+            })
+            .collect();
+        let components = |r: &MultipleScattering| [r.single.value(), r.higher_orders.value()];
+        for level in 1..=self.plan.angular.refinements {
+            if levels.iter().all(Progress::is_done) {
+                break;
+            }
+            let nside = self.budget.first_nside << level;
+            let results = self.evaluate(w, level)?;
+            levels = levels
+                .into_iter()
+                .zip(results)
+                .map(|(level, result)| {
+                    level.next(result, |old, result| {
+                        let (a, b) = (components(&result), components(&old.result));
+                        let change = [(a[0] - b[0]).abs(), (a[1] - b[1]).abs()];
+                        let passed = self.agrees(a, b);
+                        if passed && old.passed {
+                            Progress::Done(Ok(Sample {
+                                result,
+                                nside,
+                                boundary_change: change.map(Radiance::new),
+                                kernel_change: [[Radiance::new(0.0); 2]; 2],
+                            }))
+                        } else {
+                            Progress::Refining(BoundaryLevel {
+                                result,
+                                change,
+                                passed,
+                            })
+                        }
+                    })
+                })
+                .collect();
+        }
+        let nside = self.budget.first_nside << self.plan.angular.refinements;
+        let mut samples: Vec<_> = levels
+            .into_iter()
+            .map(|level| {
+                level.finish(|last| {
+                    invalid(&format!("HEALPix boundary kernel/horizon refinement did not converge at NSIDE {nside}: changes {:?}", last.change))
+                })
+            })
+            .collect();
+        self.check_kernels(w, &mut samples)?;
+        Ok(samples)
+    }
+
+    /// Repeats the accepted boundary level with half the kernel nodes in each axis.
+    fn check_kernels(&self, w: Nanometers, samples: &mut [Result<Sample>]) -> Result<()> {
+        for (level, bank) in self.projected.iter().enumerate() {
+            let nside = self.budget.first_nside << level;
+            if !samples.iter().flatten().any(|s| s.nside == nside) {
+                continue;
+            }
+            for (axis, boundary) in bank.iter().take(2).enumerate() {
+                let coarse = solve(
+                    self.atmosphere,
+                    self.phase,
+                    self.sky,
+                    w,
+                    self.views,
+                    self.plan.solver,
+                    (2, 2, Some(boundary)),
+                )?;
+                for (sample, coarse) in samples.iter_mut().zip(coarse) {
+                    let Ok(accepted) = sample else { continue };
+                    if accepted.nside != nside {
+                        continue;
+                    }
+                    let fine = [
+                        accepted.result.single.value(),
+                        accepted.result.higher_orders.value(),
+                    ];
+                    let checked = coarse.and_then(|coarse| {
+                        let coarse = [coarse.first, coarse.higher];
+                        let change = [
+                            Radiance::new((coarse[0] - fine[0]).abs()),
+                            Radiance::new((coarse[1] - fine[1]).abs()),
+                        ];
+                        if self.agrees(coarse, fine) {
+                            Ok(change)
+                        } else {
+                            Err(invalid(&format!(
+                                "boundary kernel projection axis {axis} did not converge: {change:?}; fine first={} higher={} tolerance={}", fine[0], fine[1], self.plan.angular.relative_tolerance
+                            )))
+                        }
+                    });
+                    match checked {
+                        Ok(change) => accepted.kernel_change[axis] = change,
+                        Err(error) => *sample = Err(error),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Integrates the bin with one wavelength rule.
+    fn integrate(&self, order: usize) -> Result<Vec<Result<BandIntegral>>> {
+        let [start, end] = self.sky.band;
+        let mut bands: Vec<_> = self
+            .views
+            .iter()
+            .map(|_| Ok(BandIntegral::default()))
+            .collect();
+        for (node, weight) in single::quadrature::gauss(order)? {
+            let samples = self.sample(start + (end - start) * node)?;
+            for (band, sample) in bands.iter_mut().zip(samples) {
+                merge(band, sample, |band, sample| {
+                    for (sum, value) in band.components.iter_mut().zip([
+                        sample.result.direct.value(),
+                        sample.result.single.value(),
+                        sample.result.higher_orders.value(),
+                    ]) {
+                        *sum += value * weight * (end - start).value();
+                    }
+                    band.samples.push(sample);
+                });
+            }
+            if bands.iter().all(Result::is_err) {
+                break;
+            }
+        }
+        Ok(bands)
+    }
+
+    /// Doubles the wavelength rule until the direct, single and higher orders settle.
+    fn refine(&self) -> Result<Vec<Result<NativeResult>>> {
+        let wavelength = self.plan.wavelength;
+        let mut bands: Vec<_> = self
+            .integrate(wavelength.nodes)?
+            .into_iter()
+            .map(|band| match band {
+                Ok(band) => Progress::Refining(band),
+                Err(error) => Progress::Done(Err(error)),
+            })
+            .collect();
+        for i in 1..=wavelength.refinements {
+            if bands.iter().all(Progress::is_done) {
+                break;
+            }
+            let order = wavelength.nodes << i;
+            let refined = self.integrate(order)?;
+            bands = bands
+                .into_iter()
+                .zip(refined)
+                .zip(self.views)
+                .map(|((band, refined), &view)| {
+                    band.next(refined, |old, band| {
+                        let change =
+                            std::array::from_fn(|j| (band.components[j] - old.components[j]).abs());
+                        if (0..3).all(|j| {
+                            agrees(
+                                band.components[j],
+                                old.components[j],
+                                wavelength.relative_tolerance,
+                                wavelength.absolute_tolerance.value(),
+                            )
+                        }) {
+                            Progress::Done(self.accept(view, order, change, band))
+                        } else {
+                            Progress::Refining(band)
+                        }
+                    })
+                })
+                .collect();
+        }
+        Ok(bands
+            .into_iter()
+            .map(|band| {
+                band.finish(|_| {
+                    invalid("multiple-scattering native-bin wavelength refinement did not converge")
+                })
+            })
+            .collect())
+    }
+
+    fn accept(
+        &self,
+        view: Horizontal,
+        wavelength_order: usize,
+        change: [f64; 3],
+        band: BandIntegral,
+    ) -> Result<NativeResult> {
+        let sky = self.sky;
+        let [direct, single, higher] = band.components;
+        let scattered = nonnegative(single + higher, "integrated scattered radiance")?;
+        let count = band.samples.len();
+        let mut samples = Vec::with_capacity(count);
+        let mut boundary_nside = Vec::with_capacity(count);
+        let mut boundary_change = Vec::with_capacity(count);
+        let mut kernel_changes = Vec::with_capacity(count);
+        for sample in band.samples {
+            samples.push(sample.result);
+            boundary_nside.push(sample.nside);
+            boundary_change.push(sample.boundary_change);
+            kernel_changes.push(sample.kernel_change);
+        }
+        Ok((
+            StarlightMultipleScattering {
+                band: sky.band,
+                toa: sky.toa(view)?,
+                direct: BandRadiance::new(direct),
+                single: BandRadiance::new(single),
+                higher_orders: BandRadiance::new(higher),
+                total_scattered: BandRadiance::new(scattered),
+                total: BandRadiance::new(nonnegative(direct + scattered, "integrated total")?),
+                uncertainty: None,
+                source: sky.coverage(),
+                provenance: sky.map.provenance().clone(),
+                grid: sky.map.grid(),
+                geometry: sky.geometry,
+                assumption: sky.assumption,
+                wavelength_settings: self.plan.wavelength,
+                boundary_settings: self.plan.angular,
+                wavelength_order,
+                wavelength_change: change.map(BandRadiance::new),
+                samples,
+                boundary_nside,
+                boundary_change,
+                planned_work: self.budget.planned_work,
+            },
+            kernel_changes,
+            self.budget.workspace + (self.views.len() - 1) * self.budget.view_bytes,
+        ))
+    }
+}
+
+fn integrate_native(
+    atmosphere: &LayeredAtmosphere,
+    phase: &AerosolPhase,
+    sky: &StarlightSky<'_>,
+    views: &[Horizontal],
+    plan: NativePlan,
+) -> Result<Vec<Result<NativeResult>>> {
+    let budget = budget(atmosphere, phase, sky, &plan)?;
     let domain = atmosphere.wavelength_domain();
     if sky.band[0] < domain[0] || sky.band[1] > domain[1] {
         return Err(invalid("atmosphere must cover the complete native bin"));
@@ -425,205 +851,32 @@ fn integrate_native(
     for w in sky.band {
         phase.density(w, Radians::new(0.0))?;
     }
-    let mut projected = Vec::new();
-    if let Some([u, p]) = projection {
-        let mut caches = Vec::new();
-        if cache_phase {
-            for (grid, all) in [
-                ([u, 2 * p], false),
-                ([2 * u, p], false),
-                ([2 * u, 2 * p], true),
-            ] {
-                caches.push(std::sync::Arc::new(projection::PhaseKernels::new(
-                    sky, phase, view, solver, grid, all,
-                )?));
-            }
-        }
-        let mut nside = first_nside;
-        for level in 0..=angular.refinements {
-            let input = HealpixBoundary { sky, nside };
-            let mut bank = [
-                projection::ProjectedBoundary::new(&input, u, 2 * p)?,
-                projection::ProjectedBoundary::new(&input, 2 * u, p)?,
-                projection::ProjectedBoundary::new(&input, 2 * u, 2 * p)?,
-            ];
-            for (entry, kernel) in bank.iter_mut().zip(&caches) {
-                entry.kernels = Some(kernel.clone());
-            }
-            projected.push(bank);
-            if level < angular.refinements {
-                nside *= 2;
-            }
-        }
+    // Only the directions that can be observed take part in a field.
+    let direct: Vec<_> = views
+        .iter()
+        .map(|&view| {
+            single::direct_illumination(atmosphere, phase, sky, sky.band[0], view).map(|_| view)
+        })
+        .collect();
+    let observed: Vec<_> = direct.iter().flatten().copied().collect();
+    let mut solved = Vec::with_capacity(observed.len());
+    for group in observed.chunks((VIEW_MEMORY_LIMIT / budget.view_bytes).max(1)) {
+        let solver = NativeSolver::new(atmosphere, phase, sky, group, &plan, &budget)?;
+        solved.extend(solver.refine()?);
     }
-    let integrate = |order| -> Result<_> {
-        let mut sum = [0.0; 3];
-        let mut results = Vec::with_capacity(order);
-        let mut nsides = Vec::with_capacity(order);
-        let mut changes = Vec::with_capacity(order);
-        let mut kernel_changes = Vec::with_capacity(order);
-        for (node, weight) in single::quadrature::gauss(order)? {
-            let w = sky.band[0] + (sky.band[1] - sky.band[0]) * node;
-            let mut previous: Option<MultipleScattering> = None;
-            let mut previous_passed = false;
-            let mut accepted = None;
-            let mut last_change = [f64::INFINITY; 2];
-            let mut nside = first_nside;
-            for level in 0..=angular.refinements {
-                let incident = HealpixBoundary { sky, nside };
-                let boundary: &dyn IncidentBoundary = if projection.is_some() {
-                    &projected
-                        .get(level)
-                        .ok_or_else(|| invalid("missing projected boundary level"))?[2]
-                } else {
-                    &incident
-                };
-                let current = evaluate_with_budget(
-                    atmosphere,
-                    phase,
-                    sky,
-                    w,
-                    view,
-                    (solver, Some(boundary)),
-                    projection.is_some(),
-                )?;
-                if let Some(old) = previous {
-                    let change = [
-                        (current.single.value() - old.single.value()).abs(),
-                        (current.higher_orders.value() - old.higher_orders.value()).abs(),
-                    ];
-                    last_change = change;
-                    let pass = agrees(
-                        current.single.value(),
-                        old.single.value(),
-                        angular.relative_tolerance,
-                        angular.absolute_tolerance.value(),
-                    ) && agrees(
-                        current.higher_orders.value(),
-                        old.higher_orders.value(),
-                        angular.relative_tolerance,
-                        angular.absolute_tolerance.value(),
-                    );
-                    if pass && previous_passed {
-                        accepted = Some((current, nside, change));
-                        break;
-                    }
-                    previous_passed = pass;
-                }
-                previous = Some(current);
-                if level < angular.refinements {
-                    nside *= 2;
-                }
-            }
-            let (result, nside, change) = accepted.ok_or_else(|| {
-                invalid(&format!("HEALPix boundary kernel/horizon refinement did not converge at NSIDE {nside}: changes {last_change:?}"))
-            })?;
-            let mut kernel_change = [[Radiance::new(0.0); 2]; 2];
-            if projection.is_some() {
-                let level = boundary_level(first_nside, nside);
-                for (axis, change) in kernel_change.iter_mut().enumerate() {
-                    let coarse = solve(
-                        atmosphere,
-                        phase,
-                        sky,
-                        w,
-                        view,
-                        solver,
-                        (2, 2, Some(&projected[level][axis])),
-                    )?;
-                    *change = [
-                        Radiance::new((coarse.first - result.single.value()).abs()),
-                        Radiance::new((coarse.higher - result.higher_orders.value()).abs()),
-                    ];
-                    if !agrees(
-                        coarse.first,
-                        result.single.value(),
-                        angular.relative_tolerance,
-                        angular.absolute_tolerance.value(),
-                    ) || !agrees(
-                        coarse.higher,
-                        result.higher_orders.value(),
-                        angular.relative_tolerance,
-                        angular.absolute_tolerance.value(),
-                    ) {
-                        return Err(invalid(&format!(
-                            "boundary kernel projection axis {axis} did not converge: {change:?}; fine first={} higher={} tolerance={}", result.single.value(), result.higher_orders.value(), angular.relative_tolerance
-                        )));
-                    }
-                }
-            }
-            kernel_changes.push(kernel_change);
-            for (s, v) in sum.iter_mut().zip([
-                result.direct.value(),
-                result.single.value(),
-                result.higher_orders.value(),
-            ]) {
-                *s += v * weight * (sky.band[1] - sky.band[0]).value();
-            }
-            results.push(result);
-            nsides.push(nside);
-            changes.push(change.map(Radiance::new));
-        }
-        Ok((sum, results, nsides, changes, kernel_changes))
-    };
-    let (mut previous, _, _, _, _) = integrate(n)?;
-    for i in 1..=refinements {
-        let order = n * (1 << i);
-        let (current, samples, boundary_nside, boundary_change, kernel_changes) = integrate(order)?;
-        let change = std::array::from_fn::<_, 3, _>(|j| (current[j] - previous[j]).abs());
-        if (0..3).all(|j| {
-            agrees(
-                current[j],
-                previous[j],
-                wavelength.relative_tolerance,
-                wavelength.absolute_tolerance.value(),
-            )
-        }) {
-            let scattered = nonnegative(current[1] + current[2], "integrated scattered radiance")?;
-            return Ok((
-                StarlightMultipleScattering {
-                    band: sky.band,
-                    toa: sky.toa(view)?,
-                    direct: BandRadiance::new(current[0]),
-                    single: BandRadiance::new(current[1]),
-                    higher_orders: BandRadiance::new(current[2]),
-                    total_scattered: BandRadiance::new(scattered),
-                    total: BandRadiance::new(nonnegative(
-                        current[0] + scattered,
-                        "integrated total",
-                    )?),
-                    uncertainty: None,
-                    source: sky.coverage(),
-                    provenance: sky.map.provenance().clone(),
-                    grid: sky.map.grid(),
-                    geometry: sky.geometry,
-                    assumption: sky.assumption,
-                    wavelength_settings: wavelength,
-                    boundary_settings: angular,
-                    wavelength_order: order,
-                    wavelength_change: change.map(BandRadiance::new),
-                    samples,
-                    boundary_nside,
-                    boundary_change,
-                    planned_work,
-                },
-                kernel_changes,
-                workspace_bound,
-            ));
-        }
-        previous = current;
-    }
-    Err(invalid(
-        "multiple-scattering native-bin wavelength refinement did not converge",
-    ))
+    let mut solved = solved.into_iter();
+    Ok(direct
+        .into_iter()
+        .filter_map(|view| match view {
+            Ok(_) => solved.next(),
+            Err(error) => Some(Err(error)),
+        })
+        .collect())
 }
 
 #[cfg(test)]
 mod tests;
 
-fn boundary_level(first: u32, final_nside: u32) -> usize {
-    (final_nside / first).ilog2() as usize
-}
 fn validate_projection(u: usize, p: usize, solver: MultipleScatteringSettings) -> Result<()> {
     if !(8..=256).contains(&u)
         || !u.is_power_of_two()
