@@ -175,7 +175,9 @@ fn diagnose_flux_attribution_arm_and_override_mismatch() -> anyhow::Result<()> {
             .join("tests/fixtures/gaiaxpy_oracle/record-01.json"),
     )?)?;
     let source_id = oracle["source_id"].as_str().unwrap();
-    let gaia_bytes = gzip_bytes(format!("source_id,ra,dec\n{source_id},45.0,20.0\n").as_bytes())?;
+    // `x` is the predictor of the synthetic UV fixture; this source has no value.
+    let gaia_bytes =
+        gzip_bytes(format!("source_id,ra,dec,x\n{source_id},45.0,20.0,\n").as_bytes())?;
     let correlations = vec![0.0; 55 * 54 / 2];
     let arrays = |name: &str| serde_json::to_string(&oracle[name]).unwrap();
     let mut xp_csv = csv::Writer::from_writer(Vec::new());
@@ -234,6 +236,16 @@ fn diagnose_flux_attribution_arm_and_override_mismatch() -> anyhow::Result<()> {
         &xp_bytes,
         "XpContinuousMeanSpectrum_000000-003111.csv.gz",
     )?;
+    // A pinned UV correction must exclude a source without its predictor. The
+    // status is raised only in this copy: the committed fixture stays test-only.
+    let mut uv_artifact: Value = serde_json::from_slice(&fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/uv_synthetic_non_production/artifact.json"),
+    )?)?;
+    uv_artifact["calibration_status"] = "validated".into();
+    let uv_bytes = serde_json::to_vec(&uv_artifact)?;
+    let uv_path = workspace.join("uv.json");
+    fs::write(&uv_path, &uv_bytes)?;
     let config_path = workspace.join("config.toml");
     let mut products_toml = String::new();
     for product in &products {
@@ -268,9 +280,14 @@ root = "{workspace}"
 product_band = "combined-300-650"
 [starlight.map]
 canonical_nside = 128
+[starlight.ultraviolet_correction]
+artifact_path = "{uv_path}"
+sha256 = "{uv_sha256}"
 {products_toml}
 "#,
             workspace = workspace.display(),
+            uv_path = uv_path.display(),
+            uv_sha256 = checksum_io::sha256_bytes(&uv_bytes),
         ),
     )?;
     let partitions_path = workspace.join("partitions.txt");
@@ -288,7 +305,14 @@ canonical_nside = 128
             photometric_artifact_sha256: None,
         }),
     })?;
-    assert!(output.is_file());
+    let report: Value = serde_json::from_slice(&fs::read(&output)?)?;
+    assert_eq!(report["observed_sources"], 1);
+    assert_eq!(report["admitted_sources"], 0);
+    assert_eq!(
+        report["by_exclusion_reason"]["invalid_uv_predictors"]["source_count"],
+        1
+    );
+    assert!(report["totals"]["invalid_uv_lost_flux_over_estimated_reference_total"].is_f64());
 
     // Cover the Some(path)+Some(sha256) photometric-override arm (load may fail later).
     let override_err = execute_starlight_diagnose(StarlightDiagnoseArgs {
