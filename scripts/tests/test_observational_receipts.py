@@ -40,7 +40,7 @@ namespace = {
     "Path": Path,
     "json": json,
     "hashlib": hashlib,
-    "MODELS": ("NSB continuum", "NSB Automatic", "nsb2"),
+    "MODELS": ("NSB continuum", "NSB Automatic"),
     "SEED": 182,
     "REPETITIONS": 2000,
     "PRACTICAL_MARGIN": 0.1,
@@ -143,7 +143,7 @@ def test_schema_determinism_and_roundtrip(tmp_path, campaign):
         namespace["receipt_json"](campaign["conditional_metrics"])
     )
     assert manifest["status"] == "complete"
-    assert manifest["prediction_records"] == len(records) == 48
+    assert manifest["prediction_records"] == len(records) == 36
     assert manifest["partitions"] == {
         "calibration": {"spectra": 2, "nights": 1},
         "evaluation": {"spectra": 4, "nights": 3},
@@ -270,7 +270,7 @@ def test_invalid_campaign_never_publishes_manifest(tmp_path, campaign, problem):
     export_receipts(
         tmp_path, **campaign
     )  # Also ensure a failed rerun invalidates the old manifest.
-    records = campaign["predictions"]["native"]["nsb2"]
+    records = campaign["predictions"]["native"]["NSB Automatic"]
     if problem == "failure":
         campaign["failures"].append(
             {"reason": "/private/local/path must not be serialized"}
@@ -280,7 +280,7 @@ def test_invalid_campaign_never_publishes_manifest(tmp_path, campaign, problem):
     elif problem == "missing_scenario":
         del campaign["metrics"]["matched"]
     elif problem == "missing_model":
-        del campaign["predictions"]["native"]["nsb2"]
+        del campaign["predictions"]["native"]["NSB Automatic"]
     elif problem == "missing_id":
         records.pop()
     elif problem == "duplicate_id":
@@ -304,11 +304,11 @@ def test_invalid_campaign_never_publishes_manifest(tmp_path, campaign, problem):
     elif problem == "missing_f27":
         del campaign["rows"][0]["f27"]
     elif problem == "nonfinite_metric":
-        campaign["metrics"]["native"]["models"]["nsb2"]["mae"] = np.nan
+        campaign["metrics"]["native"]["models"]["NSB Automatic"]["mae"] = np.nan
     elif problem == "nonfinite_provenance":
         campaign["provenance"]["value"] = np.inf
     elif problem == "stale_metric_count":
-        campaign["metrics"]["native"]["models"]["nsb2"]["n"] = 3
+        campaign["metrics"]["native"]["models"]["NSB Automatic"]["n"] = 3
     elif problem == "wrong_seed":
         campaign["metrics"]["native"]["seed"] = 42
     with pytest.raises(ValueError):
@@ -319,10 +319,10 @@ def test_invalid_campaign_never_publishes_manifest(tmp_path, campaign, problem):
 
 def test_float_roundtrip_and_explicit_missing_json_values(tmp_path, campaign):
     value = np.nextafter(10.0, 11.0)
-    campaign["predictions"]["native"]["nsb2"][0]["total"] = value
+    campaign["predictions"]["native"]["NSB Automatic"][0]["total"] = value
     export_receipts(tmp_path, **campaign)
     _, _, records = read_receipts(tmp_path)
-    row = next(r for r in records if r["scenario"] == "native" and r["model"] == "nsb2")
+    row = next(r for r in records if r["scenario"] == "native" and r["model"] == "NSB Automatic")
     assert float(row["predicted"]) == value
     assert float(row["residual"]) == value - 8
     assert (
@@ -334,14 +334,16 @@ def test_float_roundtrip_and_explicit_missing_json_values(tmp_path, campaign):
 def test_provenance_explicit_missing_fields_and_no_local_install_details(monkeypatch):
     ns = namespace
     values = {
-        "versions": {"nsb-py": "0.2.0", "nsb2": "0.2.0"},
+        "versions": {"nsb-py": "0.2.0"},
         "LABEL": "development",
         "sys": SimpleNamespace(version="3.12.13 (private machine details)"),
         "PATAT_URLS": ("https://example.org/patat",),
         "PATAT_SHA": "a" * 64,
         "SOLAR_URL": "https://example.org/solar",
         "SOLAR_SHA": "b" * 64,
-        "models": SimpleNamespace(reference_assets=[], fraction=0.8),
+        "RIEKE_URL": "https://example.org/rieke",
+        "RIEKE_SHA": "e" * 64,
+        "models": SimpleNamespace(fraction=0.8),
         "selection": {"identity_sha256": "c" * 64},
         "CALIBRATION_NIGHTS": {0},
         "SITE": {},
@@ -363,7 +365,12 @@ def test_provenance_explicit_missing_fields_and_no_local_install_details(monkeyp
     for key, value in values.items():
         monkeypatch.setitem(ns, key, value)
     result = ns["receipt_provenance"]()
-    assert result["revisions"] == {"nsb-py": None, "nsb2": "d" * 40}
+    assert result["revisions"] == {"nsb-py": None}
+    assert [asset["sha256"] for asset in result["assets"]] == [
+        "a" * 64,
+        "b" * 64,
+        "e" * 64,
+    ]
     assert result["notebook_revision"] is None
     assert set(result) >= {
         "software",
@@ -381,6 +388,7 @@ def test_provenance_explicit_missing_fields_and_no_local_install_details(monkeyp
     assert result["bootstrap"]["seed"] == 182
     assert result["bootstrap"]["repetitions"] == 2000
     assert "/private/" not in json.dumps(result)
+    assert "d" * 40 not in json.dumps(result)
     assert "private machine" not in json.dumps(result)
     monkeypatch.setitem(ns, "selection", {})
     assert ns["receipt_provenance"]()["cohort"]["identity_sha256"] is None
@@ -418,7 +426,7 @@ def test_stale_scientific_results_invalidate_manifest(
     first_pair = next(iter(aggregate["paired"].values()))
     populated = campaign["conditional_metrics"][scenario]["Airmass [1, 1.25]"]
     if problem == "evaluation_prediction":
-        campaign["predictions"][scenario]["nsb2"][2]["total"] += 1
+        campaign["predictions"][scenario]["NSB Automatic"][2]["total"] += 1
     elif problem == "observed":
         campaign["rows"][2]["observed"] += 1
     elif problem == "calibration_baseline":
@@ -426,21 +434,21 @@ def test_stale_scientific_results_invalidate_manifest(
     elif problem == "boolean_metric":
         aggregate["models"]["baseline"]["mae"] = False
     elif problem == "boolean_count":
-        aggregate["per_night"][2]["nsb2"]["n"] = True
+        aggregate["per_night"][2]["NSB Automatic"]["n"] = True
     elif problem == "aggregate_mae":
-        aggregate["models"]["nsb2"]["mae"] += 0.01
+        aggregate["models"]["NSB Automatic"]["mae"] += 0.01
     elif problem == "per_night":
-        aggregate["per_night"][1]["nsb2"]["mean_signed_error"] += 0.01
+        aggregate["per_night"][1]["NSB Automatic"]["mean_signed_error"] += 0.01
     elif problem == "night_weighted":
-        aggregate["models"]["nsb2"]["night_weighted_mae"] += 0.01
+        aggregate["models"]["NSB Automatic"]["night_weighted_mae"] += 0.01
     elif problem == "paired_difference":
         first_pair["bias_difference"] += 0.01
     elif problem == "paired_interval":
         first_pair["relative_mae_ci95"][0] += 0.01
     elif problem == "individual_interval":
-        aggregate["models"]["nsb2"]["bias_ci95"][1] += 0.01
+        aggregate["models"]["NSB Automatic"]["bias_ci95"][1] += 0.01
     elif problem == "conditional":
-        populated["models"]["nsb2"]["mae"] += 0.01
+        populated["models"]["NSB Automatic"]["mae"] += 0.01
     elif problem == "conditional_interval":
         next(iter(populated["paired"].values()))["bias_ci95"][0] += 0.01
     elif problem == "condition_metadata":
@@ -449,9 +457,9 @@ def test_stale_scientific_results_invalidate_manifest(
     elif problem == "solar_metadata":
         campaign["rows"][2]["f27"] = 100.0
     elif problem == "missing_metric_field":
-        del aggregate["models"]["nsb2"]["mae"]
+        del aggregate["models"]["NSB Automatic"]["mae"]
     elif problem == "extra_metric_field":
-        aggregate["models"]["nsb2"]["invented_metric"] = 1.0
+        aggregate["models"]["NSB Automatic"]["invented_metric"] = 1.0
     elif problem == "interpretation":
         first_pair["interpretation"] = "unjustified scientific claim"
     before = namespace["receipt_json"](campaign)
@@ -538,7 +546,7 @@ def test_registered_identity_encoding_and_nonmutating_validation(tmp_path, campa
 
 
 def test_roundoff_tolerance_is_relative_and_tight(tmp_path, campaign):
-    metric = campaign["metrics"]["native"]["models"]["nsb2"]
+    metric = campaign["metrics"]["native"]["models"]["NSB Automatic"]
     metric["mae"] = np.nextafter(metric["mae"], np.inf)
     export_receipts(
         tmp_path, **campaign

@@ -18,6 +18,9 @@ tag-triggered publication workflow succeeds.
   `nsb.StarlightExtinction.NONE` restore the previous values exactly.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
+- The observational notebook compares NSB with measured spectra and with a
+  baseline fitted to a few local nights. Its receipts hold 618 rows instead of
+  824. The NSB and baseline results are unchanged.
 
 ### Added
 

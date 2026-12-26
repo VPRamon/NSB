@@ -19,7 +19,7 @@ FUNCTIONS = {'errors', 'nightly_errors', 'condition_scores', 'scores',
 namespace = {'np': np, 'combinations': combinations,
              'DISPLAY_NAMES': {'NSB continuum': 'NSB continuum',
                                'NSB Automatic': 'NSB Automatic (Oxygen)',
-                               'nsb2': 'nsb2', 'baseline': 'Calibration baseline'},
+                               'baseline': 'Calibration baseline'},
              'SCENARIOS': {'native': 'Native solar inputs',
                            'matched': 'Matched measured F10.7'},
              'UNIT': 'photons cm^-2 ns^-1 sr^-1'}
@@ -136,7 +136,6 @@ def test_scientific_interpretation_uses_current_metrics_not_fixed_snapshot():
     predictions = {
         'NSB continuum': np.array([12., 12., 14., 10., 9., 8.]),
         'NSB Automatic': np.array([11., 12., 12., 10., 9., 8.]),
-        'nsb2': np.array([10., 10., 9., 11., 11., 10.]),
         'baseline': np.full(6, 10.),
     }
     masks = {
