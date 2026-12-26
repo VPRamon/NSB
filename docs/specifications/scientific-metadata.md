@@ -159,7 +159,9 @@ establish actual centred-27-day training-domain membership. Automatic climatolog
 ≈129 sfu is numerically inside `[67, 166]` but supplies no evidence of actual
 solar conditions (merged #295 / #308). Even observed monthly means do not match
 the centred-27-day training statistic. Explicit scalar provenance is caller-owned;
-NSB cannot infer its temporal convention. Forecasts remain planning inputs.
+NSB cannot infer its temporal convention. Forecasts remain planning inputs. The
+limitation also states that values outside the interval extrapolate the linear
+PALACE fit, which stops at zero where it would be negative.
 
 Use the existing `solar_activity` record (Python: `solar_activity_provenance`)
 for source kind, product, cadence, completeness and resolution step. There is no

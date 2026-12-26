@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Opt-in PALACE oxygen subset. Integrated delta-line fluxes in vacuum wavelength.
+use super::calibration::solar_scale;
 use super::extinction::{
     noll_airglow_scattering_geometry, spectral_airglow_scattering_transmission_with_geometry,
 };
@@ -15,6 +16,8 @@ use std::sync::OnceLock;
 use tempoch::{Time, UTC};
 
 const RAW: &str = include_str!("../../../data/airglow_palace_oxygen_v1.json");
+/// F10.7 at which PALACE v1.0 gives the line intensities.
+const REFERENCE_SFU: f64 = 100.0;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Line {
@@ -85,18 +88,13 @@ pub(crate) fn integrate(
     let mut mean = 0.;
     let mut sigma = 0.;
     for l in &d.lines {
-        let [relative, slope, residual] = cell[l.family];
-        let factor = relative * (1. + 0.01 * slope * (solar_sfu - 100.));
-        if !factor.is_finite() || factor < 0. {
-            return Err(NsbError::OutOfRange(
-                "negative/nonfinite PALACE oxygen solar extrapolation".into(),
-            ));
-        }
         // Half-open bins conserve flux on adjacent intervals. All lines lie
         // strictly inside the supported 300..650 nm outer interval.
         if l.wavelength_nm < lower || l.wavelength_nm >= upper {
             continue;
         }
+        let [relative, slope, residual] = cell[l.family];
+        let factor = solar_scale("oxygen line", relative, slope, solar_sfu - REFERENCE_SFU)?;
         let geometry = VanRhijnConfig::from_continuum_height(Kilometers::new(l.height_km))
             .geometry_factor(zenith)?
             .value();
@@ -125,5 +123,56 @@ mod tests {
         assert!((total - 326.40829679742455).abs() < 1.0e-8);
         // 1 R = 10^6/(4 pi) photons cm^-2 s^-1 sr^-1.
         assert!((total * 1.0e-3 / (4. * std::f64::consts::PI) - 0.025974).abs() < 1.0e-6);
+    }
+
+    /// Every month and hour answers at any solar flux, as the published line of
+    /// each family or zero where that line is negative.
+    #[test]
+    fn every_cell_follows_the_linear_fit_until_it_reaches_zero() {
+        let site = Geodetic::<ECEF>::new_raw(
+            Degrees::new(-70.4),
+            Degrees::new(-24.6),
+            siderust::qtty::Meters::new(2_635.0),
+        );
+        let mut floored = 0;
+        for (index, cell) in data().climatology.iter().enumerate() {
+            let (month, bin) = (index / 12 + 1, index % 12 + 1);
+            // The middle of each bin, from local mean solar time to UTC.
+            let hours = 17.5 + bin as f64 + 70.4 / 15.0;
+            let time = format!("2023-{month:02}-10T00:00:00Z")
+                .parse::<chrono::DateTime<chrono::Utc>>()
+                .unwrap();
+            let time =
+                Time::<UTC>::from_chrono(time) + siderust::qtty::Seconds::new(hours * 3600.0);
+            assert_eq!(
+                palace_climatology_coordinates(time, site),
+                Some((month as u32, bin))
+            );
+            // Only the green line lies below 600 nm and only the red ones above.
+            for (family, lower, upper) in [(0, 500.0, 600.0), (1, 600.0, 650.0)] {
+                let at = |sfu: f64| {
+                    integrate(
+                        time,
+                        site,
+                        Degrees::new(60.0),
+                        AtmosphericConditions::paranal_average(),
+                        sfu,
+                        lower,
+                        upper,
+                    )
+                    .unwrap()
+                };
+                let (reference, sigma) = at(100.0);
+                for sfu in 60..=300 {
+                    let sfu = f64::from(sfu);
+                    let line = 1.0 + 0.01 * cell[family][1] * (sfu - 100.0);
+                    let (mean, spread) = at(sfu);
+                    assert!((mean - reference * line.max(0.0)).abs() <= 1.0e-14);
+                    assert_eq!(spread, sigma, "the spread has no solar term");
+                    floored += usize::from(line < 0.0);
+                }
+            }
+        }
+        assert!(floored > 0);
     }
 }

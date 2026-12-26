@@ -343,6 +343,21 @@ the evaluation UTC date. This cadence mismatch is a stated approximation.
 Callers can set a value with `NsbModelConfig::with_solar_radio_flux` or
 `--solar-radio-flux-sfu`. See the [F10.7 resolver](f107-resolver.md).
 
+Outside 67–166 sfu NSB extrapolates the linear PALACE fit of each month and hour.
+Where the fit would give a negative intensity, NSB uses zero:
+
+| Lines or template | First negative value |
+|---|---|
+| Red oxygen lines (630–639 nm), high activity | 188 sfu, November, 19–20 h local mean solar time |
+| Red oxygen lines, low activity | 65.6 sfu, February, 0–1 h |
+| Green oxygen line (558 nm) | below 26 sfu only |
+| Continuum templates | 373 sfu |
+
+With the bundled F10.7 this happens only in the evenings of November and December
+2024. The fit is then negative by at most 27 R at the zenith, or 0.0021 photons cm⁻²
+ns⁻¹ sr⁻¹ before extinction. The true red lines do not vanish, so the result is too
+faint by an unknown amount.
+
 For experimental Oxygen evaluations, `NsbComponentMetadata::oxygen_f107_domain`
 classifies the **applied** F10.7 against that asset interval and records that
 the operational quantity is not the centred-27-day training covariate.
