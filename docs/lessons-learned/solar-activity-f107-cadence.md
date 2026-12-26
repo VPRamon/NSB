@@ -189,7 +189,7 @@ Outcome A for this evidence set.
   historical replay; they do not by themselves justify substituting trailing
   averages into SCE coefficients.
 - No independent absolute Oxygen admission cohort (#280).
-- nsb2 was not re-run; the question is internal to NSB solar inputs.
+- Only NSB was run; the question is internal to its solar inputs.
 
 ## 9. Lessons for future development
 

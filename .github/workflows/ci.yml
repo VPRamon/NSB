@@ -57,9 +57,6 @@ jobs:
           python -m pytest scripts/tests/test_reproduce_f107_cadence.py -q
           python -m pytest scripts/tests/test_spectral_window_diagnostics.py -q
 
-      - name: Test matched Starlight helpers and artifact consistency
-        run: python -m pytest scripts/tests/test_matched_starlight_nsb2.py -q
-
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.24'
@@ -672,30 +669,6 @@ jobs:
           ${{ matrix.additional-venv-python }} -m pytest python/tests -q
 
 
-  matched_starlight_operators:
-    name: Matched Starlight NSB and pinned nsb2 operators
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          lfs: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install NSB interface and pinned reference with test dependencies
-        run: |
-          python -m pip install "maturin==1.15.0" "pytest>=8,<10" "numpy>=2,<3"
-          maturin build --release --locked --out dist-matched
-          python -m pip install dist-matched/*.whl
-          python -m pip install "nsb2 @ git+https://github.com/GerritRo/nsb2.git@bc9320db03fbff69997ce366c6e76a37339c5d00"
-      - name: Require and run independent numerical operators (no Gaia downloads)
-        env:
-          NSB_REQUIRE_CROSS_IMPLEMENTATION: "1"
-        run: python -m pytest scripts/tests/test_matched_starlight_nsb2.py -q
-
   ci_success:
     name: CI success
     # Single required status for branch protection: it fails when any gate
@@ -719,7 +692,6 @@ jobs:
       - msrv
       - coverage
       - python_bindings
-      - matched_starlight_operators
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

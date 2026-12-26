@@ -40,4 +40,4 @@ are still tested with the historical propagation held fixed in a test-only
 counterfactual; they cannot be applied to a simultaneous physics correction.
 Independent published-equation tests cover both fit branches, molecular and
 aerosol wavelength behavior, net in-scattering, airmass sensitivity and zero
-source. Agreement with a direct-only nsb2 atmosphere is not the acceptance test.
+source. Agreement with a direct-only atmosphere is not the acceptance test.

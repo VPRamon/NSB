@@ -157,7 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
     if pilot_centers {
-        println!("relative to historical nsb2 first-order={:.12}; relative to independent first-order={:.12}; exact astrometric conventions not claimed matched",total/0.0025991471011773495-1.,total/0.0025990756849478282-1.);
+        println!("relative to the historical HEALPix first-order sum={:.12}; relative to independent first-order={:.12}; exact astrometric conventions not claimed matched",total/0.0025991471011773495-1.,total/0.0025990756849478282-1.);
     }
     Ok(())
 }

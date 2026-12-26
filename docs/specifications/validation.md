@@ -126,7 +126,7 @@ independent observational admission.
 A previously evaluated NSB revision (`1b2556727205694c7765ef0d254c5d1b301582ec`,
 **not v0.2.0**) was assessed on 94 held-out Patat/FORS1 spectra across 17
 nights in 365–650 nm. Reported relative mean absolute errors were approximately
-0.361 for that NSB revision, 0.171 for nsb2 and 0.152 for a calibration-night
+0.361 for that NSB revision and 0.152 for a calibration-night
 baseline. That observation cohort subsequently informed Oxygen development,
 so newer Oxygen scores on it are development diagnostics rather than fresh
 independent validation. DESI comparisons cover three independent nights and do

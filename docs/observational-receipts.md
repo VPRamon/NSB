@@ -13,7 +13,7 @@ The generated directory is ignored by Git. Keep the three files together:
 | --- | --- |
 | `manifest.json` | `schema_version: 1`, `status: complete`, provenance, ordered sample/model/scenario identities, partition counts, units, CSV columns and SHA-256 of the other two files |
 | `metrics.json` | `schema_version: 1`; `aggregate[scenario]` is the notebook's existing `metrics[scenario]`; `conditional[scenario][condition]` is its existing conditional result |
-| `predictions.csv` | One row for every selected spectrum × four configurations × two solar scenarios, including calibration observations (824 rows for the registered cohort) |
+| `predictions.csv` | One row for every selected spectrum × three configurations × two solar scenarios, including calibration observations (618 rows for the registered cohort) |
 
 Both scenarios and all models must be available and aligned to the entire cohort.
 Failed, duplicate, extra, missing, negative or nonfinite predictions prevent
@@ -50,11 +50,11 @@ new schema version; additional provenance annotations may be added compatibly.
 | `observation_id`, `night_id` | Public FITS member identity and integer MJD UTC night |
 | `subset` | `calibration` or `evaluation`; nights are disjoint |
 | `scenario` | `native` or `matched`, separately evaluated |
-| `model` | `NSB continuum`, `NSB Automatic` (experimental Oxygen), `nsb2`, or `baseline` |
+| `model` | `NSB continuum`, `NSB Automatic` (experimental Oxygen) or `baseline` |
 | `predicted`, `observed` | Integrated photon radiances; baseline is the fixed median of calibration spectra |
 | `residual`, `absolute_residual` | Prediction minus observation, and its magnitude, in radiance units |
 | `relative_residual` | Signed residual divided by observed radiance, a dimensionless fraction |
-| `airmass`, `f27_sfu`, `header_sfu` | Condition metadata: header airmass, observed centered F27, original header SUNFLUX; native nsb2 rounds the latter to 0.1 sfu |
+| `airmass`, `f27_sfu`, `header_sfu` | Condition metadata: header airmass, observed centered F27, original header SUNFLUX |
 | `wavelength_lower_nm`, `wavelength_upper_nm`, `unit` | 365.0, 650.0, `photons cm^-2 ns^-1 sr^-1` |
 
 Order is native then matched, model order from the manifest, then registered
@@ -144,7 +144,7 @@ intervals must not be interchanged. `per_night` contains the existing descriptiv
 metrics and counts; `night_weighted_mae` weights nights equally and has no interval.
 Paired intervals subtract metrics **within shared draws**, never CI endpoints.
 
-Conditional tables retain the notebook's three physical models; the calibration
+Conditional tables retain the notebook's two physical models; the calibration
 baseline is included in aggregate and per-night results.
 To reproduce `conditional` results, apply each condition to the evaluation rows
 before the same calculation: airmass ≤1.25 / >1.25, and F27 <67 / 67–166 inclusive /
@@ -156,12 +156,10 @@ sparse. Nights appearing in multiple bins do not make the bins independent.
 
 ## Provenance and downstream use
 
-The manifest records input source URLs, registered Patat/solar SHA-256 identities,
+The manifest records input source URLs, the registered SHA-256 identities of the
+Patat archive, the measured solar series and the reference solar spectrum,
 cohort identity, selection, calibration nights, configuration, units, solar
 conventions, software versions, available source revision and bootstrap settings.
-Additional nsb2 reference downloads are fingerprinted **from the cached files
-already used**, and its packaged Airglow/zodiacal tables are fingerprinted locally.
-These observed digests are not an upstream admission or pre-registered checksum.
 Verify downloaded scientific bytes with SHA-256 against the manifest. For cohort
 identity, reconstruct LF-joined `id:night:split` strings in `observation_order`
 (no final LF) and compare with `provenance.cohort.identity_sha256`.

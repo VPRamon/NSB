@@ -673,7 +673,7 @@ COMPARABILITY_MATRIX = [
         "rationale": "Inequivalent physical quantities; rejected under issue #296.",
     },
     {
-        "comparison": "nsb2 isolated Oxygen emission groups",
+        "comparison": "ESO SkyCalc isolated Oxygen emission groups",
         "quantity": "Oxygen-only spectral windows",
         "units": UNIT,
         "spectral_frame": "SkyCalc combined Airglow",
@@ -683,7 +683,7 @@ COMPARABILITY_MATRIX = [
         "missing_components": "Separable Oxygen channel",
         "status": "unsupported",
         "rationale": (
-            "nsb2 exposes combined SkyCalc Airglow; Oxygen cannot be isolated without "
+            "SkyCalc combines all Airglow emission; Oxygen cannot be isolated without "
             "an admitted continuum channel."
         ),
     },
@@ -854,7 +854,7 @@ def build_artifact(args) -> dict:
             "Patat spectra informed Oxygen architecture; development-cohort diagnostics only.",
             "Local excess is not a pure species measurement; blends and continuum-fit residuals remain.",
             "Starlight lacks an admitted arbitrary-band spectral decomposition.",
-            "nsb2 cannot isolate Oxygen from combined SkyCalc Airglow.",
+            "Oxygen cannot be isolated from combined SkyCalc Airglow.",
             "F10.7 matched scenario is retrospective (#295); most Patat nights are outside PALACE 67–166 sfu.",
             "No model coefficients, defaults or broadband predictions were altered.",
         ],

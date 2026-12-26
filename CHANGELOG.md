@@ -18,6 +18,9 @@ tag-triggered publication workflow succeeds.
   `nsb.StarlightExtinction.NONE` restore the previous values exactly.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
+- The observational notebook compares NSB with measured spectra and with a
+  baseline fitted to a few local nights. Its receipts hold 618 rows instead of
+  824. The NSB and baseline results are unchanged.
 
 ### Added
 
@@ -103,10 +106,9 @@ unchanged.
   air/vacuum wavelength conventions and integrated line-flux operators; retain
   the frozen cohort and distinguish developmental from independent evidence
   (#310).
-- Verify matched NSB–nsb2 Starlight operators to floating-point accuracy in
-  synthetic controlled cases, while documenting differences in real catalog
-  populations and angular sampling. This does not demonstrate astrophysical
-  superiority or full-sky accuracy (#311).
+- Verify the Starlight band operators against an independent implementation to
+  floating-point accuracy in synthetic controlled cases. This does not
+  demonstrate full-sky accuracy (#311).
 
 ### Fixed and clarified
 

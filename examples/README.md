@@ -35,7 +35,7 @@ selection, errors and units.
 
 | Notebook | Purpose |
 |---|---|
-| [observational-validation.ipynb](observational-validation.ipynb) | Scientific assessment of nsb-py against Patat/FORS1 observations, nsb2 and a calibration-only baseline |
+| [observational-validation.ipynb](observational-validation.ipynb) | Scientific assessment of nsb-py against Patat/FORS1 observations and a calibration-only baseline |
 | [ctao-sky-background.ipynb](ctao-sky-background.ipynb) | Practical nsb-py 0.3.0 guide: point radiance, components, Airglow and observation windows at both CTAO sites |
 | [lst1-night-sky-background.ipynb](lst1-night-sky-background.ipynb) | ORM/CTAO-North capabilities demo: equatorial vs native horizontal targets, components and ThresholdQuery planning in both frames |
 | [airglow-solar-activity.ipynb](airglow-solar-activity.ipynb) | Controlled F10.7 sweep of PALACE continuum Airglow at fixed Paranal geometry |
@@ -63,12 +63,10 @@ requires a compatible NSB wheel. Matching installed packages are reused. If setu
 changes an already imported package, restart the kernel and Run All as instructed.
 The editable `REQUIREMENTS` list shows the packages being installed.
 
-The separate **nsb2 reference** is installed from GitHub commit
-`bc9320db03fbff69997ce366c6e76a37339c5d00`, since it is not published on PyPI;
-Git and network access to GitHub are required for this reference only.
 The existing `CACHE` configuration selects local scientific inputs. Registered
-scientific settings should remain unchanged for reproduction. Public observations
-and nsb2 reference assets are downloaded initially and reused from verified caches.
+scientific settings should remain unchanged for reproduction. Public observations,
+measured solar activity and the reference solar spectrum are downloaded initially
+and reused from verified caches.
 Installed versions and scientific input hashes are displayed in the appendix.
 
 The assessment retains 103 spectra from 22 Paranal nights over 365–650 nm, with
@@ -85,7 +83,7 @@ Execution displays tables and figures inline. The appendix also writes versioned
 reconstruction procedure](../docs/observational-receipts.md). A complete, aligned
 two-scenario campaign is required for export; no raw spectra are copied.
 Observations, predictions, metrics and failure details also remain in kernel
-memory. Patat and solar input hashes and the registered sample identity
+memory. The hashes of all three public inputs and the registered sample identity
 are still verified. Missing inputs are downloaded using Astropy's cache; existing
 files under `CACHE` are reused after verification. FITS spectra are read directly
 from the TAR without extracting a directory.

@@ -117,8 +117,8 @@ The historical Rayleigh column for wavelength `u` in micrometers is
 This differs from Siderust's Bodhaine prescription; production coefficients
 were not fitted or changed to match it.
 
-The original nsb2 pin is `bc9320db03fbff69997ce366c6e76a37339c5d00`.
-It sums above-horizon HEALPix illumination with bin-center kernels. The
+The first historical computation sums above-horizon HEALPix illumination with
+bin-center kernels. The
 independent scalar PythonicDISORT 1.8 reference instead conservatively projects
 pixel contributions into GL cells and cosine angular moments centered on the
 view, then extracts a first-order limit. Its full scattered reference includes
@@ -126,7 +126,7 @@ higher orders. The case-specific integrated values, photons/(cm² ns sr), are:
 
 | Historical computation | Value |
 | --- | ---: |
-| nsb2 first order | 0.0025991471011773495 |
+| HEALPix-sum first order | 0.0025991471011773495 |
 | Independent first order | 0.0025990756849478282 |
 | Independent multiple scattering | 0.0033296021852152395 |
 
@@ -173,8 +173,8 @@ are 1.53e-6 (128→256), 2.27e-7 (256→512), 7.60e-8 (512→1024).
 Full-bin integration changes the current center approximation by +0.0967683%.
 At fixed centers/geometry/integrator, the current versus historical optical
 prescriptions differ by −6.99445%. The historical-law compatibility fixture is
-−34.4747 ppm versus nsb2 first order, −6.99811 ppm versus the independent first
-order. Those residuals mix remaining astrometry and angular-projection effects;
+−34.4747 ppm versus the HEALPix-sum first order, −6.99811 ppm versus the
+independent first order. Those residuals mix remaining astrometry and angular-projection effects;
 they are not a proof of exact historical identity or empirical accuracy. The
 historical multiple-scattering value is never used as a correction factor.
 Production coefficients and evaluator defaults were not fitted or changed.

@@ -5,11 +5,11 @@ policy for an optional NSB-native very-bright-star population supplement.
 It does **not** grant redistribution approval (#103). Scientific production
 readiness is established separately by checksum-pinned validation evidence.
 
-Cross-implementation evidence (#182 Experiments A/B) shows that nsb2’s
-88-star XHIP component is ≈ **7.4%** of full nsb2 stellar flux and removes
-≈ **6 pp** of the integrated NSB deficit, with most of the bright-tail
-correlation collapse. That motivates a supplement. It does **not** justify
-copying nsb2’s XHIP+Pickles implementation.
+Cross-implementation evidence (#182 Experiments A/B) shows that 88 very bright
+stars carry ≈ **7.4%** of the total stellar flux. Adding them removes ≈ **6 pp**
+of the integrated NSB deficit, with most of the bright-tail correlation
+collapse. That motivates a supplement. It does **not** decide which catalogue or
+spectral library NSB should use.
 
 ## 1. Scientific purpose
 
@@ -30,7 +30,7 @@ The supplement is:
 |---|---|---|---|---|---|---|
 | **Hipparcos-2 (van Leeuwen 2007; ESA HIP2)** | **Preferred primary** | Milliarcsec; epoch J1991.25; PMs | Hp; spectral types not native | Designed for bright stars; complete for V≲7.3 | Cross-IDs via Hipparcos–Gaia crossmatch / CDS | ESA **CC BY-NC 3.0 IGO** (“Credit: ESA”). **Do not embed** catalogue bytes in the NSB repository until #103 redistribution review. |
 | **Tycho-2** | Supporting photometry | Good; denser than HIP | \(B_T,V_T\) | Completeness to \(V_T\sim11\) | Overlaps Gaia; useful colours | Same ESA CC BY-NC 3.0 IGO. External only. |
-| **XHIP (Anderson & Francis 2012; CDS V/137D)** | Convenient compilation (HIP2 + SpT + RV + …) | From HIP2 | SpT, photometry amalgam | Same bright core as HIP | Used by nsb2 (88-star cut) | CDS/VizieR scientific use with citation; commercial depends on origin components. **Do not choose solely because nsb2 uses it.** Prefer citing primary HIP2 + SpT sources when building NSB assets. External / user-generated until legal gate. |
+| **XHIP (Anderson & Francis 2012; CDS V/137D)** | Convenient compilation (HIP2 + SpT + RV + …) | From HIP2 | SpT, photometry amalgam | Same bright core as HIP | Same stars as HIP | CDS/VizieR scientific use with citation; commercial depends on origin components. Prefer citing primary HIP2 + SpT sources when building NSB assets. External / user-generated until legal gate. |
 | **Gaia DR3 bright end** | Primary population for \(G\gtrsim3\)–6 where reliable | DR3 | XP / photometry | Incomplete / saturated for \(G\lesssim3\) (~20% missing brighter than \(G=3\)); gating/saturation residuals to \(G\sim8\) | Identity | Already the NSB base; not a supplement source for missing stars. |
 | **CALSpec / spectrophotometric standards** | Independent flux validation sample | — | Absolute SEDs | Sparse | Occasional Gaia match | Prefer for **validation**, not population completeness. |
 
@@ -38,7 +38,7 @@ The supplement is:
 
 - **Primary catalogue for supplement membership:** Hipparcos-2 (ESA), selected
   by a completeness-motivated magnitude threshold (below), not by residual
-  matching to nsb2.
+  matching to another model.
 - **Photometry / colour:** Tycho-2 \(B_T,V_T\) and/or Hipparcos Hp where
   available; Gaia photometry only when quality criteria say Gaia is reliable.
 - **Spectral typing:** prefer a documented SpT source with explicit citation
@@ -170,9 +170,8 @@ Route priority:
    larger systematic.
 
 **Template library:** evaluate candidates (Pickles 1998, and alternatives
-with clearer redistribution terms and coverage) in a separate note. Do
-**not** adopt Pickles merely because nsb2 uses it. Until a library clears
-licensing + science review, the build pipeline may depend on an
+with clearer redistribution terms and coverage) in a separate note. Until a
+library clears licensing + science review, the build pipeline may depend on an
 **external** template artifact pin.
 
 Zero points: every band used in conversion must declare system, response
@@ -234,7 +233,8 @@ No silent load of a local unmarked file.
 
 ## 10. Validation plan
 
-- Before/after vs nsb2 full and no-XHIP (comparison, **not** truth).
+- Before/after comparison with an independent bright-star sum (comparison,
+  **not** truth).
 - Top residual pixels → dominating sources table.
 - Independent checks on a small CALSpec / published-SED sample.
 - Selection-function and XP vs photometric audits remain separate (#182
@@ -250,9 +250,9 @@ No silent load of a local unmarked file.
 | `production-approved` | Checksum-pinned technical and external scientific validation passes |
 | Redistribution | Separate human gate (#103); external asset until cleared |
 
-The `nsb2` comparison is cross-implementation evidence rather than independent
-observational ground truth; its limitations must remain explicit in the
-production validation record.
+Any comparison with another model is cross-implementation evidence rather than
+independent observational ground truth; its limitations must remain explicit in
+the production validation record.
 
 ## 12. Relationship to #182
 

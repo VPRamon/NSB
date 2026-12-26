@@ -256,7 +256,7 @@ TT JD2459679.9675055384, UT1 JD2459679.966703672, geometric view
 Angstrom exponent 1.38, SSA=1, HG g=0.65, no absorption, black ground.
 
 Historical reference values are single 0.0025990756849478282 and total scattered
-0.0033296021852152395; historical nsb2 single is 0.0025991471011773495.
+0.0033296021852152395; the historical HEALPix-sum single is 0.0025991471011773495.
 Higher is 0.0007305265002674113 relative to the independent first-order value.
 The historical Rayleigh polynomial, bin-center kernels and apparent-place
 Astropy transform differ from current Siderust optics, full-bin integration

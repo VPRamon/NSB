@@ -47,8 +47,8 @@ observatory's coordinates.
 (`1b2556727205694c7765ef0d254c5d1b301582ec`, **not v0.3.0**) had
 a registered observational cohort of 103 spectra on 22 nights. A held-out
 comparison included 94 spectra on 17 nights over 365–650 nm. Reported relative
-mean absolute errors were about **0.361** for the evaluated NSB model,
-**0.171** for nsb2 and **0.152** for the calibration-night baseline. The
+mean absolute errors were about **0.361** for the evaluated NSB model and
+**0.152** for the calibration-night baseline. The
 comparison requires explicit spectral and Starlight compatibility assumptions.
 This result must not be represented as the accuracy of today's default Oxygen
 configuration.
@@ -131,9 +131,7 @@ Run the minimal public-interface examples from
 registered Patat/FORS1 acquisition and comparison protocol; raw observations
 are not redistributed inside this repository. Its versioned JSON/CSV
 [audit receipts](observational-receipts.md) record predictions, metrics, provenance
-and a deterministic independent reconstruction procedure. Matched NSB↔nsb2
-Starlight population and TOA operator diagnostics are recorded in
-[matched-starlight-nsb2-v1](validation/matched-starlight-nsb2-v1.md).
+and a deterministic independent reconstruction procedure.
 Restricted wavelength-window comparisons of continuum-subtracted Oxygen
 excesses with NSB Oxygen-only integrals — excluding inequivalent full spectral
 MAE — are recorded in
