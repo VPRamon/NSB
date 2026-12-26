@@ -98,6 +98,7 @@ pub use components::airglow::AirglowSelection;
 pub use components::moonlight::MoonlightModel;
 pub use components::starlight::{
     DirectStarlightBounds, StarlightExtinction, StarlightProduct, StarlightPropagation,
+    StarlightSpectrum,
 };
 pub use components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 pub use error::{NsbError, Result};

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! Restricted integrals of the existing component spectra; no spectral completion.
-use crate::evaluator::{airglow_selection_metadata, moonlight_metadata, zodiacal_metadata};
+//! Restricted integrals of the component spectra.
+use crate::evaluator::{
+    airglow_selection_metadata, moonlight_metadata, starlight_band_metadata, zodiacal_metadata,
+};
 use crate::solar_activity::ResolvedSolarActivity;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
@@ -49,8 +51,23 @@ pub struct RestrictedBandResult {
 // resolved solar record avoids a large enum or cloning it on the scalar path.
 enum BandContribution<'a> {
     Zodiacal(Radiance),
+    Starlight(Radiance),
     Airglow(Radiance, &'a ResolvedSolarActivity),
-    Moon,
+    Moon(Radiance),
+}
+
+pub(crate) fn validate_band(lower: Nanometers, upper: Nanometers) -> Result<()> {
+    if !lower.is_finite()
+        || !upper.is_finite()
+        || lower.value() < 300.0
+        || upper.value() > 650.0
+        || lower >= upper
+    {
+        return Err(NsbError::OutOfRange(
+            "band requires 300 <= lower < upper <= 650 nm".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl NsbEvaluator {
@@ -61,7 +78,8 @@ impl NsbEvaluator {
     /// requested component is unsupported. No continuous spectrum, line completion,
     /// instrument response or calibrated total-sky observable is implied.
     /// Propagation follows the evaluator configuration (including the explicit
-    /// ZodiacalExtinction::None option); callers must not apply extinction again.
+    /// ZodiacalExtinction::None and StarlightExtinction::None options); callers
+    /// must not apply extinction again.
     /// Metadata follows describe_components semantics. Missing band uncertainties
     /// remain None; full-band uncertainties cannot be transferred to a sub-band.
     pub fn integrate_band_components(
@@ -79,6 +97,9 @@ impl NsbEvaluator {
                     value,
                     zodiacal_metadata(config.zodiacal_model(), config.zodiacal_extinction()),
                 ),
+                BandContribution::Starlight(value) => {
+                    ("starlight", value, starlight_band_metadata(self))
+                }
                 BandContribution::Airglow(value, solar) => (
                     "airglow",
                     value,
@@ -90,9 +111,9 @@ impl NsbEvaluator {
                         Some(solar),
                     ),
                 ),
-                BandContribution::Moon => (
+                BandContribution::Moon(value) => (
                     "moon",
-                    Radiance::new(0.0),
+                    value,
                     moonlight_metadata(
                         config.moonlight_model(),
                         config.site_profile(),
@@ -121,11 +142,14 @@ impl NsbEvaluator {
     /// Units: photons cm^-2 ns^-1 sr^-1. Bounds must lie within 300–650 nm.
     /// This preserves the selected models, atmospheric propagation, solar activity
     /// and maturity. It does not add missing emission lines or invent spectra.
-    /// Starlight maps can expose native TOA pixel-band integrals, but those
-    /// cannot be added to ground-level component totals without a validated
-    /// atmospheric/instrumental transport model. Query them on StarlightMap.
-    /// Moonlight is supported only when its existing evaluator returns physical zero;
-    /// nonzero lunar spectra and KS91 band reconstruction remain unsupported.
+    ///
+    /// Integrated Starlight maps have no spectrum. They are an error unless
+    /// [`crate::NsbModelConfig::with_starlight_spectrum`] accepts an assumed one.
+    /// Spectral maps are always an error here; use
+    /// [`Self::evaluate_spectral_starlight`]. Moonlight needs the Jones et al.
+    /// (2013) model: the V-band Krisciunas and Schaefer model is an error unless
+    /// the Moon gives no light.
+    ///
     /// This is not FORS, Johnson, AB, Vega or other calibrated passband photometry.
     pub fn integrate_band(
         &self,
@@ -137,8 +161,7 @@ impl NsbEvaluator {
     }
 
     // Gate geometry/band/support before emitting contributions. Evaluation errors
-    // return no public result. Keep the historical Zodiacal-then-Airglow sum order;
-    // physical-zero Moon is checked once up front and contributes no arithmetic.
+    // return no public result. The sum follows the component order of `evaluate`.
     fn integrate_band_with(
         &self,
         query: &PointQuery,
@@ -147,41 +170,25 @@ impl NsbEvaluator {
         mut emit: impl FnMut(BandContribution<'_>),
     ) -> Result<Radiance> {
         crate::evaluator::validate_geometry(query.observer, query.target)?;
-        if !lower.is_finite()
-            || !upper.is_finite()
-            || lower.value() < 300.0
-            || upper.value() > 650.0
-            || lower >= upper
-        {
-            return Err(NsbError::OutOfRange(
-                "band requires 300 <= lower < upper <= 650 nm".into(),
-            ));
-        }
+        validate_band(lower, upper)?;
         if query.components.contains(ComponentMask::STARLIGHT) {
-            return Err(NsbError::Unsupported(
-                "starlight TOA maps cannot be added to ground-level restricted-band NSB without validated atmospheric transport".into(),
-            ));
+            self.starlight_with_sub_bands()?;
         }
         let target =
             crate::evaluator::resolve_target_direction(query.target, query.observer, query.time)?;
         let mut total = Radiance::new(0.0);
-        if query.components.contains(ComponentMask::MOON)
-            && self
-                .evaluate_moonlight(query.observer, query.time, target)?
-                .integrated
-                .value()
-                != 0.0
-        {
-            return Err(NsbError::Unsupported(
-                "nonzero moonlight sub-band is not implemented".into(),
-            ));
-        }
         if query.components.contains(ComponentMask::ZODIACAL) {
             let value =
                 self.zodiacal()
                     .compute_band(query.time, query.observer, target, lower, upper)?;
             total += value;
             emit(BandContribution::Zodiacal(value));
+        }
+        if query.components.contains(ComponentMask::STARLIGHT) {
+            let value =
+                self.evaluate_starlight_band(query.observer, query.time, target, lower, upper)?;
+            total += value;
+            emit(BandContribution::Starlight(value));
         }
         if query.components.contains(ComponentMask::AIRGLOW) {
             let config = self.model_config();
@@ -201,7 +208,10 @@ impl NsbEvaluator {
             emit(BandContribution::Airglow(value, &solar));
         }
         if query.components.contains(ComponentMask::MOON) {
-            emit(BandContribution::Moon);
+            let value =
+                self.evaluate_moonlight_band(query.observer, query.time, target, lower, upper)?;
+            total += value;
+            emit(BandContribution::Moon(value));
         }
         Ok(total)
     }
@@ -304,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn physical_zero_moon_is_supported_and_nonzero_moon_is_not_reconstructed() {
+    fn moonlight_sub_bands_need_a_spectral_model() {
         let evaluator = NsbEvaluator::new().unwrap();
         let dark = query(ComponentMask::MOON, "2023-09-15T05:00:00Z");
         assert_eq!(evaluator.evaluate(&dark).unwrap().integrated.value(), 0.0);
@@ -316,11 +326,22 @@ mod tests {
             0.0
         );
         let bright = query(ComponentMask::MOON, "2023-09-29T03:00:00Z");
-        assert!(evaluator.evaluate(&bright).unwrap().integrated.value() > 0.0);
+        let band = [360.0, 570.0].map(Nanometers::new);
+        let part = evaluator.integrate_band(&bright, band[0], band[1]).unwrap();
+        let full = evaluator.evaluate(&bright).unwrap().integrated;
+        assert!(part.value() > 0.0 && part < full);
+        let v_band = NsbEvaluator::with_config(
+            crate::NsbModelConfig::generic_clear_sky()
+                .with_moonlight_model(crate::MoonlightModel::KrisciunasSchaefer1991),
+        )
+        .unwrap();
+        assert!(v_band.evaluate(&bright).unwrap().integrated.value() > 0.0);
         assert!(matches!(
-            evaluator.integrate_band(&bright, Nanometers::new(360.0), Nanometers::new(570.0)),
+            v_band.integrate_band(&bright, band[0], band[1]),
             Err(NsbError::Unsupported(_))
         ));
+        let nothing = v_band.integrate_band(&dark, band[0], band[1]).unwrap();
+        assert_eq!(nothing.value(), 0.0);
     }
 
     #[test]
@@ -452,11 +473,6 @@ mod tests {
             Err(NsbError::Unsupported(_))
         ));
         assert!(evaluator.integrate_band_components(&empty, hi, lo).is_err());
-        let moon = query(ComponentMask::MOON, "2023-09-29T03:00:00Z");
-        assert!(matches!(
-            evaluator.integrate_band_components(&moon, lo, hi),
-            Err(NsbError::Unsupported(_))
-        ));
     }
     #[test]
     fn scalar_structured_and_full_band_paths_preserve_composition_and_partitioning() {

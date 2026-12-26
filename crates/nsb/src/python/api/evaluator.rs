@@ -39,7 +39,8 @@ impl NsbEvaluator {
     }
 
     /// Existing component integral in photons/(cm2 ns sr), restricted to 300–650 nm.
-    /// Raises UnsupportedError for starlight or nonzero moonlight; never fills gaps.
+    /// Raises UnsupportedError for starlight without an accepted spectrum and for
+    /// moonlight of the V-band model.
     #[pyo3(name = "integrate_band")]
     fn py_integrate_band(
         &self,

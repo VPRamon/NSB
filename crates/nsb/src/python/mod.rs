@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 
 use crate::{
     AirglowModel, ComponentMask, MoonlightModel, NsbEvaluator, NsbModelConfig, PointQuery,
-    StarlightExtinction, ThresholdQuery, ZodiacalExtinction,
+    StarlightExtinction, StarlightSpectrum, ThresholdQuery, ZodiacalExtinction,
 };
 use api::{
     add_exceptions, install_component_mask_constants, PyNsbComponent, PyNsbComponentMetadata,
@@ -31,6 +31,7 @@ fn python_module(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<AirglowModel>()?;
     module.add_class::<ZodiacalExtinction>()?;
     module.add_class::<StarlightExtinction>()?;
+    module.add_class::<StarlightSpectrum>()?;
     module.add_class::<ComponentMask>()?;
     install_component_mask_constants(module.py(), module)?;
 

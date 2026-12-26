@@ -29,10 +29,16 @@ tag-triggered publication workflow succeeds.
   and a choice in `nsb-gui`.
 - `NsbEvaluator::starlight_propagation`, the direct and scattered factors at one
   altitude for whole-sky images.
+- Sub-bands of moonlight in `NsbEvaluator::integrate_band` and
+  `integrate_band_components`, with the Jones et al. (2013) model. A Moon above
+  the horizon was an error before.
+- `StarlightSpectrum`, in Rust and Python. `SolarShape` allows sub-bands of
+  integrated Starlight maps under an assumed solar colour, which can be wrong by a
+  factor of two in a narrow band. The default keeps them an error.
+  `NsbEvaluator::starlight_band_propagation` gives their factors at one altitude.
 - `nsb-instrument`, an unpublished library that turns ground radiance into photon
-  rates per camera pixel, with an ideal synthetic telescope. It covers zodiacal
-  light and airglow; starlight and a Moon above the horizon are errors. It has
-  not been compared with camera data.
+  rates per camera pixel, with an ideal synthetic telescope. It has not been
+  compared with camera data.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223).
 

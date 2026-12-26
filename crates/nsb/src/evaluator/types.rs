@@ -194,6 +194,7 @@ pub struct NsbModelConfig {
     airglow_geometry: airglow::AirglowGeometryModel,
     zodiacal_extinction: zodiacal::ZodiacalExtinction,
     starlight_extinction: starlight::StarlightExtinction,
+    starlight_spectrum: starlight::StarlightSpectrum,
 }
 
 impl NsbModelConfig {
@@ -218,6 +219,7 @@ impl NsbModelConfig {
             airglow_geometry: airglow::AirglowGeometryModel::default(),
             zodiacal_extinction: zodiacal::ZodiacalExtinction::Noll2012Approx,
             starlight_extinction: starlight::StarlightExtinction::SolarShapeFirstOrder,
+            starlight_spectrum: starlight::StarlightSpectrum::Unknown,
         }
     }
 
@@ -353,6 +355,20 @@ impl NsbModelConfig {
     /// Return the selected Starlight atmospheric propagation.
     pub const fn starlight_extinction(&self) -> starlight::StarlightExtinction {
         self.starlight_extinction
+    }
+
+    /// Accept an assumed spectrum for sub-bands of integrated Starlight maps.
+    ///
+    /// It does not change [`crate::NsbEvaluator::evaluate`]. The default,
+    /// [`starlight::StarlightSpectrum::Unknown`], makes those sub-bands an error.
+    pub fn with_starlight_spectrum(mut self, spectrum: starlight::StarlightSpectrum) -> Self {
+        self.starlight_spectrum = spectrum;
+        self
+    }
+
+    /// Return the spectrum assumed for sub-bands of Starlight.
+    pub const fn starlight_spectrum(&self) -> starlight::StarlightSpectrum {
+        self.starlight_spectrum
     }
 
     /// Set an explicit caller-owned F10.7 override (highest resolver precedence).

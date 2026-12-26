@@ -83,6 +83,34 @@ scattering, the layered solver of `nsb::transport::single`. It has not been
 compared with observations, so the component is labelled `generic-clear-sky` by
 default. With `None`, an admitted map keeps its `production` label.
 
+### Sub-bands
+
+`NsbEvaluator::integrate_band` and `integrate_band_components` need to know how
+the light of a pixel is divided among wavelengths, and the map does not say.
+`StarlightSpectrum` selects the answer:
+
+| Choice | Identity | Result |
+| --- | --- | --- |
+| `Unknown` (default) | `unknown` | Sub-bands of starlight are an error |
+| `SolarShape` | `solar-shape` | Every pixel has the photon spectrum of the solar reference |
+
+`SolarShape` is the assumption that the default propagation already makes, but
+here its error is much larger. It partly cancels over the full band and not in a
+narrow one. If the light had the colour of another blackbody, the source light in
+each band would differ from the assumed one by:
+
+| Band | 4500 K | 5000 K | 7000 K | 10000 K |
+| --- | ---: | ---: | ---: | ---: |
+| 300–350 nm | −52 % | −33 % | +51 % | +152 % |
+| 400–450 nm | −21 % | −12 % | +11 % | +21 % |
+| 500–550 nm | +7 % | +5 % | −8 % | −23 % |
+| 600–650 nm | +32 % | +17 % | −19 % | −42 % |
+
+These are sensitivities, not uncertainties. Each result names the assumed spectrum
+in its provenance. `evaluate` does not use this choice.
+`NsbEvaluator::starlight_band_propagation` gives the two factors of a sub-band for
+one altitude.
+
 Spectral maps do not use this approximation. They have their own bins and go
 through the experimental evaluator listed at the end of this page.
 

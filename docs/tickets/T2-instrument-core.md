@@ -18,8 +18,8 @@ the photon rate of each pixel, which NSB did not provide.
 
 ## Left out
 
-- **Starlight and moonlight.** They need sub-bands at the ground. That is ticket
-  T3, on the starlight branch. The crate rejects them until then.
+- **Starlight and moonlight.** Added later in
+  [T3](T3-ground-bands-all-components.md).
 - **Real telescopes, point-spread functions and single stars.** See
   [T4](T4-real-telescope-and-bright-stars.md).
 - **CLI, Python and GUI access.** Only the Rust library exists.
