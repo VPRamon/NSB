@@ -88,6 +88,7 @@ pub mod site;
 /// Offline F10.7 resolution used by airglow configuration.
 pub mod solar_activity;
 mod spectra;
+mod time_range;
 /// Atmospheric transport of spectral sky radiance (identity and direct paths).
 pub mod transport;
 /// Physical quantities, NSB-specific conventions, and the `qtty` facade.

@@ -50,6 +50,10 @@ tag-triggered publication workflow succeeds.
 
 ### Fixed
 
+- Times after the end of the built-in Earth-rotation predictions (2033-10-01) are
+  now an out-of-range error. Rust and the CLI panicked, and Python raised
+  `PanicException`. `nsb-gui` offers only the nights that it can compute. Airglow
+  in Rust gives the same error before 1961.
 - Window search no longer stops with "unresolved fit" when the zodiacal light of
   a fixed target crosses a brightness limit of the Noll extinction fit. Searches
   now cut at those times. In one-year searches of 100 test targets, 9 failed at

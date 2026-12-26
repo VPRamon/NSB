@@ -68,6 +68,10 @@ ellipsoidal height in metres. The arbitrary-coordinate example isolates
 zodiacal light; it is not an observing recommendation and does not invoke
 the experimental Airglow geometry outside its domain.
 
+NSB accepts times from 1961, when UTC starts, until three days before the end of
+the predictions of the Earth's rotation (UT1). The predictions built into this
+version end on 2033-10-01. Any other time is an error.
+
 ## Window search
 
 Find periods below a maximum NSB radiance for CTAO South:

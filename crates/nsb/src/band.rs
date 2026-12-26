@@ -170,6 +170,7 @@ impl NsbEvaluator {
         mut emit: impl FnMut(BandContribution<'_>),
     ) -> Result<Radiance> {
         crate::evaluator::validate_geometry(query.observer, query.target)?;
+        crate::time_range::validate_time(query.time)?;
         validate_band(lower, upper)?;
         if query.components.contains(ComponentMask::STARLIGHT) {
             self.starlight_with_sub_bands()?;

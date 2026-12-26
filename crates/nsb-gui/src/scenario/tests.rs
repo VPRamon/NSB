@@ -83,3 +83,42 @@ fn tonight_is_the_coming_night_once_the_sun_is_up() {
     assert_eq!(scenario.date().to_string(), "2026-12-22");
     assert_eq!(scenario.time().to_rfc3339(), "2026-12-23T05:00:00+00:00");
 }
+
+#[test]
+fn the_night_stays_where_the_sky_can_be_computed() {
+    let nights = supported_nights();
+    let (first, last) = (*nights.start(), *nights.end());
+    let mut scenario = scenario();
+    scenario.set_date(last);
+    scenario.step_night(1);
+    assert_eq!(scenario.date(), last);
+    scenario.set_time("2099-06-01T04:00:00Z".parse().unwrap());
+    assert_eq!(scenario.date(), last);
+    assert_eq!(scenario.site.night_containing(scenario.time()), last);
+    scenario.set_date(NaiveDate::from_ymd_opt(1950, 1, 1).unwrap());
+    assert_eq!(scenario.date(), first);
+    // A computer whose clock is wrong must still open the application.
+    scenario.go_to_tonight("2099-06-01T04:00:00Z".parse().unwrap());
+    assert_eq!(scenario.date(), last);
+}
+
+#[test]
+fn the_first_and_last_nights_can_be_computed_everywhere() {
+    let nights = supported_nights();
+    let evaluator = nsb::NsbEvaluator::new().unwrap();
+    for (night, longitude) in [(nights.start(), 180.0), (nights.end(), -180.0)] {
+        let site = Site {
+            name: "Date line".into(),
+            longitude,
+            latitude: 0.0,
+            height_m: 0.0,
+        };
+        for hours in [0, 12, 24] {
+            let time = site.noon_before_night(*night) + Duration::hours(hours);
+            let zenith = nsb::HorizontalTarget::new(90.0 * nsb::DEG, 0.0 * nsb::DEG);
+            let query =
+                nsb::PointQuery::new(site.observer(), crate::model::library_time(time), zenith);
+            evaluator.evaluate(&query).unwrap();
+        }
+    }
+}
