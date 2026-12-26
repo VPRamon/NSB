@@ -220,7 +220,7 @@ pub(super) fn reference(
     step: f64,
 ) -> Vec<Interval<Mjd>> {
     let mut out = Vec::new();
-    for w in super::filters::threshold_windows(prepared, true) {
+    for w in super::filters::threshold_windows(prepared) {
         let above = super::reference_scan::above_threshold_periods_precise(
             w,
             Days::new(step / 86400.0),
@@ -414,11 +414,10 @@ fn adaptive_f107_issuance_and_local_month_regimes_are_partitioned() {
         p.tt_window,
         p.observer,
     );
-    for boundary in local.into_iter().filter(|b| {
-        p.astronomical_night_periods
-            .iter()
-            .any(|n| n.period.start < *b && *b < n.period.end)
-    }) {
+    for boundary in local
+        .into_iter()
+        .filter(|b| p.night_periods.iter().any(|n| n.start < *b && *b < n.end))
+    {
         assert!(
             cuts.iter().any(|w| w.start == boundary),
             "PALACE local hour/month boundary missing"
@@ -1215,7 +1214,7 @@ fn adaptive_rejects_eighty_seven_second_twilight_scan120_false_positive() {
     // Deliberately retain the legacy endpoint/root convention here: the test
     // reproduces the old scan120 false positive, not the new precise scanner.
     let mut fine = Vec::new();
-    for w in filters::threshold_windows(&p, true) {
+    for w in filters::threshold_windows(&p) {
         let above = super::reference_scan::above_threshold_periods(
             w,
             Days::new(120.0 / 86400.0),
@@ -1483,7 +1482,7 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
         let expected = Interval::new(Mjd::new(left), Mjd::new(right));
         // Keep the original physical partition and grid phase: this reproduces
         // each annual scan120 miss without scanning the rest of the year.
-        let legacy: Vec<_> = super::filters::threshold_windows(&p, true)
+        let legacy: Vec<_> = super::filters::threshold_windows(&p)
             .into_iter()
             .filter(|w| w.start < expected.end && w.end > expected.start)
             .collect();

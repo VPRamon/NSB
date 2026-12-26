@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::calibration::{AirglowContinuum, SAMPLE_COUNT};
-use super::domain::AirglowNightPhase;
 use super::extinction::{
     noll_airglow_scattering_geometry, spectral_airglow_scattering_transmission_with_geometry,
 };
 use super::geometry::AirglowGeometryModel;
 use super::output::AirglowOutputs;
 use super::selection::{AirglowPhysicalOutcome, AirglowPhysicalZeroReason};
-use super::temporal::{night_phase, palace_climatology_coordinates};
+use super::temporal::{is_astronomical_night, palace_climatology_coordinates};
 use super::units::{is_valid_solar_flux, SolarFluxUnits};
 use crate::error::{NsbError, Result};
 use crate::site::AtmosphericConditions;
@@ -53,12 +52,23 @@ pub(crate) fn evaluate_continuum(
     ctx: AirglowEvaluationContext,
 ) -> Result<AirglowOutputs> {
     validate_airglow_inputs(altitude, &ctx, continuum.oxygen_enabled)?;
-    let Some(phase) = night_phase(time, ctx.location) else {
+    if !is_astronomical_night(time, ctx.location) {
         return Ok(AirglowOutputs::zero(
             AirglowPhysicalZeroReason::OutsideAstronomicalNight,
         ));
-    };
-    evaluate_continuum_with_night_phase_validated(continuum, time, altitude, ctx, phase)
+    }
+    let spectral = integrate_attenuated_continuum(continuum, time, altitude, &ctx)?;
+    let integrated_value = spectral.integrated.value();
+    let relative_uncertainty = (integrated_value > 0.0)
+        .then(|| spectral.integrated_uncertainty.value().abs() / integrated_value.abs());
+    Ok(AirglowOutputs {
+        integrated: spectral.integrated,
+        b_flux_s10: s10_for_spectral_photon_radiance(spectral.b_density, B_FILTER),
+        v_flux_s10: s10_for_spectral_photon_radiance(spectral.v_density, V_FILTER),
+        relative_uncertainty: relative_uncertainty.filter(|value| value.is_finite()),
+        physical_outcome: AirglowPhysicalOutcome::Evaluated,
+        physical_zero_reason: None,
+    })
 }
 
 pub(crate) fn validate_airglow_inputs(
@@ -87,27 +97,6 @@ pub(crate) fn validate_airglow_inputs(
         super::oxygen::validated_zenith_distance(altitude)?;
     }
     Ok(())
-}
-
-fn evaluate_continuum_with_night_phase_validated(
-    continuum: &AirglowContinuum,
-    time: Time<UTC>,
-    altitude: Degrees,
-    ctx: AirglowEvaluationContext,
-    _phase: AirglowNightPhase,
-) -> Result<AirglowOutputs> {
-    let spectral = integrate_attenuated_continuum(continuum, time, altitude, &ctx)?;
-    let integrated_value = spectral.integrated.value();
-    let relative_uncertainty = (integrated_value > 0.0)
-        .then(|| spectral.integrated_uncertainty.value().abs() / integrated_value.abs());
-    Ok(AirglowOutputs {
-        integrated: spectral.integrated,
-        b_flux_s10: s10_for_spectral_photon_radiance(spectral.b_density, B_FILTER),
-        v_flux_s10: s10_for_spectral_photon_radiance(spectral.v_density, V_FILTER),
-        relative_uncertainty: relative_uncertainty.filter(|value| value.is_finite()),
-        physical_outcome: AirglowPhysicalOutcome::Evaluated,
-        physical_zero_reason: None,
-    })
 }
 
 pub(crate) fn integrate_attenuated_continuum(
@@ -180,42 +169,4 @@ pub(crate) fn integrate_attenuated_continuum_band(
         b_density: density(445),
         v_density: density(551),
     })
-}
-
-pub(crate) fn evaluate_integrated_continuum_with_night_phase(
-    continuum: &AirglowContinuum,
-    time: Time<UTC>,
-    altitude: Degrees,
-    ctx: AirglowEvaluationContext,
-    phase: AirglowNightPhase,
-) -> Result<BandPhotonRadiance> {
-    validate_airglow_inputs(altitude, &ctx, continuum.oxygen_enabled)?;
-    Ok(
-        evaluate_continuum_with_night_phase_validated(continuum, time, altitude, ctx, phase)?
-            .integrated,
-    )
-}
-
-pub(crate) fn validate_integrated_continuum_inputs(
-    altitude: Degrees,
-    ctx: &AirglowEvaluationContext,
-    oxygen_enabled: bool,
-) -> Result<()> {
-    validate_airglow_inputs(altitude, ctx, oxygen_enabled)
-}
-
-#[cfg(test)]
-pub(crate) mod test_support {
-    use super::*;
-
-    pub(crate) fn evaluate_continuum_with_night_phase(
-        continuum: &AirglowContinuum,
-        time: Time<UTC>,
-        altitude: Degrees,
-        ctx: AirglowEvaluationContext,
-        phase: AirglowNightPhase,
-    ) -> Result<AirglowOutputs> {
-        validate_airglow_inputs(altitude, &ctx, continuum.oxygen_enabled)?;
-        super::evaluate_continuum_with_night_phase_validated(continuum, time, altitude, ctx, phase)
-    }
 }

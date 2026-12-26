@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::calibration::AirglowContinuum;
 use super::continuum::{
-    evaluate_continuum, evaluate_integrated_continuum_with_night_phase,
-    validate_integrated_continuum_inputs, AirglowEvaluationContext,
+    evaluate_continuum, integrate_attenuated_continuum_band, validate_airglow_inputs,
+    AirglowEvaluationContext,
 };
-use super::domain::AirglowNightPhase;
 use super::geometry::{target_altitude, AirglowGeometryModel, VanRhijnConfig};
 use super::output::AirglowOutputs;
+use super::temporal::is_astronomical_night;
 use super::units::{SolarFluxUnits, DEFAULT_SOLAR_RADIO_FLUX};
 use crate::error::Result;
 use crate::site::AtmosphericConditions;
@@ -173,13 +173,7 @@ impl Airglow {
             &self.continuum,
             time,
             altitude,
-            AirglowEvaluationContext {
-                location: self.location,
-                atmosphere: self.atmosphere,
-                geometry: self.geometry.clone(),
-                solar_radio_flux: self.solar_radio_flux,
-                user_scale: self.scale,
-            },
+            self.context(self.solar_radio_flux),
         )?;
         if let Some(profile) = &self.profile {
             if let Some(relative) = out.relative_uncertainty {
@@ -213,77 +207,57 @@ impl Airglow {
         lower: f64,
         upper: f64,
     ) -> Result<BandPhotonRadiance> {
+        let night = is_astronomical_night(time, self.location);
+        self.integrate(time, target, self.solar_radio_flux, night, [lower, upper])
+    }
+
+    /// Integrated radiance for a caller that already knows whether it is night.
+    pub(crate) fn compute_integrated(
+        &self,
+        time: Time<UTC>,
+        target: SphericalDirection<EquatorialMeanJ2000>,
+        solar_radio_flux: SolarFluxUnits,
+        night: bool,
+    ) -> Result<BandPhotonRadiance> {
+        self.integrate(time, target, solar_radio_flux, night, [300., 650.])
+    }
+
+    /// Inputs are checked by day too: an invalid one is never a physical zero.
+    fn integrate(
+        &self,
+        time: Time<UTC>,
+        target: SphericalDirection<EquatorialMeanJ2000>,
+        solar_radio_flux: SolarFluxUnits,
+        night: bool,
+        band: [f64; 2],
+    ) -> Result<BandPhotonRadiance> {
         let altitude = target_altitude(time, self.location, target);
-        self.validate_calibration(time, altitude, self.solar_radio_flux, [lower, upper])?;
-        let ctx = AirglowEvaluationContext {
-            location: self.location,
-            atmosphere: self.atmosphere,
-            geometry: self.geometry.clone(),
-            solar_radio_flux: self.solar_radio_flux,
-            user_scale: self.scale,
-        };
-        super::continuum::validate_airglow_inputs(altitude, &ctx, self.continuum.oxygen_enabled)?;
-        if super::temporal::night_phase(time, self.location).is_none() {
+        self.validate_calibration(time, altitude, solar_radio_flux, band)?;
+        let context = self.context(solar_radio_flux);
+        validate_airglow_inputs(altitude, &context, self.continuum.oxygen_enabled)?;
+        if !night {
             return Ok(BandPhotonRadiance::new(0.0));
         }
-        Ok(super::continuum::integrate_attenuated_continuum_band(
+        let [lower, upper] = band;
+        Ok(integrate_attenuated_continuum_band(
             &self.continuum,
             time,
             altitude,
-            &ctx,
+            &context,
             lower,
             upper,
         )?
         .integrated)
     }
 
-    pub(crate) fn compute_integrated_with_night_phase(
-        &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-        phase: AirglowNightPhase,
-        solar_radio_flux: SolarFluxUnits,
-    ) -> Result<BandPhotonRadiance> {
-        let altitude = target_altitude(time, self.location, target);
-        self.validate_calibration(time, altitude, solar_radio_flux, [300., 650.])?;
-        evaluate_integrated_continuum_with_night_phase(
-            &self.continuum,
-            time,
-            altitude,
-            AirglowEvaluationContext {
-                location: self.location,
-                atmosphere: self.atmosphere,
-                geometry: self.geometry.clone(),
-                solar_radio_flux,
-                user_scale: self.scale,
-            },
-            phase,
-        )
-    }
-
-    /// Validate Airglow inputs for a sample that may be outside astronomical night.
-    ///
-    /// Planning paths that skip radiance when outside night must still reject
-    /// invalid altitude / F10.7 / scale rather than treating them as physical zero.
-    pub(crate) fn validate_inputs_for_query(
-        &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-        solar_radio_flux: SolarFluxUnits,
-    ) -> Result<()> {
-        let altitude = target_altitude(time, self.location, target);
-        self.validate_calibration(time, altitude, solar_radio_flux, [300., 650.])?;
-        validate_integrated_continuum_inputs(
-            altitude,
-            &AirglowEvaluationContext {
-                location: self.location,
-                atmosphere: self.atmosphere,
-                geometry: self.geometry.clone(),
-                solar_radio_flux,
-                user_scale: self.scale,
-            },
-            self.continuum.oxygen_enabled,
-        )
+    fn context(&self, solar_radio_flux: SolarFluxUnits) -> AirglowEvaluationContext {
+        AirglowEvaluationContext {
+            location: self.location,
+            atmosphere: self.atmosphere,
+            geometry: self.geometry.clone(),
+            solar_radio_flux,
+            user_scale: self.scale,
+        }
     }
 }
 

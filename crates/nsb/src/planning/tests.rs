@@ -162,8 +162,7 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
     let tt_window = utc_period_to_tt_mjd(query.window);
     let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
 
-    assert!(!prepared.airglow_phase_periods.is_empty());
-    let windows = crate::planning::filters::threshold_windows(&prepared, true);
+    let windows = crate::planning::filters::threshold_windows(&prepared);
     assert!(!windows.is_empty());
     let max_window_seconds = windows
         .iter()
@@ -174,8 +173,11 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
         "PALACE climatology discontinuities must split coarse threshold scans; longest window was {max_window_seconds}s"
     );
 
-    let sample = prepared.airglow_phase_periods[0].period.start;
-    let _ = crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, sample).unwrap();
+    // The edge of a night is outside it.
+    let edge = prepared.night_periods[0].start;
+    let radiance =
+        crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, edge).unwrap();
+    assert_eq!(radiance.value(), 0.0);
 }
 #[test]
 fn authoritative_threshold_search_matches_scan_oracle_for_representative_window() {
@@ -576,55 +578,44 @@ fn empty_visibility_candidates_produce_no_periods() {
 #[test]
 fn threshold_airglow_context_matches_exact_point_airglow() {
     let evaluator = continuum_default_evaluator();
-    let observer = paranal();
-    let target = target_sgr_a();
-    let query = threshold_query(
-        observer,
-        target,
-        "2023-09-04T00:00:00Z",
-        12,
-        ComponentMask::AIRGLOW,
-    );
-    let time = parse("2023-09-04T04:00:00Z");
-    let prepared =
-        prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
-
-    let context =
-        crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, tt_time(time))
+    // One day with twilight, and three days of polar night.
+    for (observer, target, start, hours, nights) in [
+        (
+            paranal(),
+            target_sgr_a(),
+            "2023-09-04T00:00:00Z",
+            24,
+            10..90,
+        ),
+        (
+            high_arctic(),
+            polar_target(),
+            "2023-12-20T00:00:00Z",
+            72,
+            288..289,
+        ),
+    ] {
+        let query = threshold_query(observer, target, start, hours, ComponentMask::AIRGLOW);
+        let prepared =
+            prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
+        let mut samples_at_night = 0;
+        for quarter in 0..4 * hours {
+            let time = query.window.start + Second::new(900.0 * quarter as f64);
+            let context = crate::planning::threshold::evaluate_integrated(
+                &evaluator,
+                &prepared,
+                tt_time(time),
+            )
             .unwrap();
-    let exact = evaluator
-        .evaluate_airglow_resolved(observer, time, target)
-        .unwrap()
-        .0;
-
-    assert!((context.value() - exact.integrated.value()).abs() < 1.0e-12);
-}
-
-#[test]
-fn threshold_airglow_context_matches_continuous_high_latitude_night() {
-    let evaluator = continuum_default_evaluator();
-    let observer = high_arctic();
-    let target = polar_target();
-    let query = threshold_query(
-        observer,
-        target,
-        "2023-12-20T00:00:00Z",
-        72,
-        ComponentMask::AIRGLOW,
-    );
-    let time = parse("2023-12-21T12:00:00Z");
-    let prepared =
-        prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
-
-    let context =
-        crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, tt_time(time))
-            .unwrap();
-    let exact = evaluator
-        .evaluate_airglow_resolved(observer, time, target)
-        .unwrap()
-        .0;
-
-    assert!((context.value() - exact.integrated.value()).abs() < 1.0e-12);
+            let exact = evaluator
+                .evaluate_airglow_resolved(observer, time, target)
+                .unwrap()
+                .0;
+            assert!((context.value() - exact.integrated.value()).abs() < 1.0e-12);
+            samples_at_night += usize::from(exact.integrated.value() > 0.0);
+        }
+        assert!(nights.contains(&samples_at_night), "{samples_at_night}");
+    }
 }
 
 #[test]
@@ -692,7 +683,7 @@ fn split_precision_partitions_keep_distinct_edges_and_interval_order() {
     assert!(a < b);
     assert_eq!(a.raw().value(), b.raw().value());
     prepared.moon_visible_periods = Some(std::sync::Arc::from(vec![TimePeriod::new(a, b)]));
-    let windows = super::filters::threshold_windows(&prepared, false);
+    let windows = super::filters::threshold_windows(&prepared);
     assert_eq!(
         windows,
         vec![
