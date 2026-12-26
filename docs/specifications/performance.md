@@ -49,6 +49,7 @@ performance of every future release.
 ```bash
 cargo bench -p nsb --bench threshold_window
 cargo bench -p nsb --bench airglow_geometry
+cargo bench -p nsb --bench multiple_scattering
 ```
 
 Normal CI compiles and smoke-runs benchmark binaries through

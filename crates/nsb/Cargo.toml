@@ -76,3 +76,7 @@ harness = false
 [[bench]]
 name = "airglow_calibration"
 harness = false
+
+[[bench]]
+name = "multiple_scattering"
+harness = false
