@@ -34,6 +34,9 @@
 //! 3. Read [`NsbResult`] / [`ThresholdQueryResult`] and per-component
 //!    [`NsbComponentMetadata`].
 //!
+//! The [examples](https://github.com/VPRamon/NSB/tree/main/crates/nsb/examples) are
+//! complete programs for these steps.
+//!
 //! # Airglow selection
 //!
 //! [`NsbModelConfig::generic_clear_sky`], [`NsbModelConfig::default`], and
@@ -93,6 +96,11 @@ mod time_range;
 pub mod transport;
 /// Physical quantities, NSB-specific conventions, and the `qtty` facade.
 pub mod units;
+
+/// Tests the Rust blocks of the README.
+#[cfg(all(doctest, feature = "serde"))]
+#[doc = include_str!("../README.md")]
+mod readme {}
 
 pub use components::airglow::AirglowModel;
 pub use components::airglow::AirglowSelection;

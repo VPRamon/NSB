@@ -133,16 +133,27 @@ apply to integrated maps constructed through `StarlightMap::from_healpix`.
 
 ## Examples
 
-Rust (schematic imports omitted):
+Rust:
 
-```rust
-let map = StarlightMap::from_json_file(path, expected_sha256)?;
-let edges = map.bin_edges_nm();
-let (radiance, sigma) = map.integrate_band(
-    galactic_direction,
-    Nanometers::new(f64::from(edges[0])),
-    Nanometers::new(f64::from(edges[1])),
-)?;
+```rust,no_run
+use nsb::components::starlight::StarlightMap;
+use nsb::units::length::Nanometers;
+use siderust::coordinates::{frames::Galactic, spherical::Direction};
+use siderust::qtty::Degrees;
+use std::path::Path;
+
+fn first_bin(path: &Path, expected_sha256: &str) -> nsb::Result<()> {
+    let map = StarlightMap::from_json_file(path, expected_sha256)?;
+    let edges = map.bin_edges_nm();
+    let direction = Direction::<Galactic>::new(Degrees::new(120.0), Degrees::new(30.0));
+    let (radiance, sigma) = map.integrate_band(
+        direction.to_cartesian(),
+        Nanometers::new(f64::from(edges[0])),
+        Nanometers::new(f64::from(edges[1])),
+    )?;
+    println!("{radiance} ± {sigma:?}");
+    Ok(())
+}
 ```
 
 Python:

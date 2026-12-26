@@ -44,68 +44,26 @@ that CTAO-S inherits a Paranal calibration.
 ## API usage
 
 Application layer: the CLI and the desktop explorer take the CTAO presets from
-`crates/nsb-presets/src/site_profiles.rs`:
+`crates/nsb-presets/src/site_profiles.rs`. The moonlight model is a separate choice:
 
 ```rust
-use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
-use nsb::{CalibrationStatus, NsbEvaluator, NsbModelConfig};
-use siderust::qtty::Kilometers;
+use nsb::{CalibrationStatus, MoonlightModel, NsbEvaluator, NsbModelConfig};
+use nsb_presets::site_profiles::ctao_south_planning;
 
-// Defined in nsb-presets, not in crates/nsb:
-// struct CtaSouth; impl SiteProfileTag for CtaSouth { const NAME = "ctao-south-planning"; }
-
-let ctao_south = SiteProfile::<CtaSouth>::planning(
-    Kilometers::new(2.1),
-    AtmosphericConditions::paranal_average(),
-    "CTAO-South planning preset: Paranal-like atmosphere ...",
-)?;
-let config = NsbModelConfig::generic_clear_sky().with_site_profile(ctao_south);
+let config = NsbModelConfig::generic_clear_sky()
+    .with_site_profile(ctao_south_planning())
+    .with_moonlight_model(MoonlightModel::Jones2013Spectral);
 assert_eq!(config.site_profile_name(), "ctao-south-planning");
 assert_eq!(
     config.airglow_calibration_status(),
     CalibrationStatus::PlanningPreset,
 );
 assert!(!config.is_airglow_site_calibrated());
-let evaluator = NsbEvaluator::with_config(config)?;
+let evaluator = NsbEvaluator::with_config(config).unwrap();
 ```
 
-External integrators define their own markers without changing `crates/nsb`:
-
-```rust
-use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
-use nsb::NsbModelConfig;
-use siderust::qtty::{Hectopascals, Kilometers};
-
-struct MagicLaPalma;
-
-impl SiteProfileTag for MagicLaPalma {
-    const NAME: &'static str = "magic-la-palma-planning";
-}
-
-let magic = SiteProfile::<MagicLaPalma>::planning(
-    Kilometers::new(2.2),
-    AtmosphericConditions::clear_sky_with_pressure(Hectopascals::new(770.0))?,
-    "Caller-defined MAGIC planning atmosphere.",
-)?;
-let config = NsbModelConfig::generic_clear_sky().with_site_profile(magic);
-```
-
-Moonlight scientific-model selection remains independent of the site profile:
-
-```rust
-use nsb::{MoonlightModel, NsbEvaluator, NsbModelConfig};
-
-let config = NsbModelConfig::default()
-    .with_site_profile(ctao_south)
-    .with_moonlight_model(MoonlightModel::Jones2013Spectral);
-
-assert_eq!(config.site_profile_name(), "ctao-south-planning");
-assert_eq!(
-    config.moonlight_model(),
-    MoonlightModel::Jones2013Spectral,
-);
-let evaluator = NsbEvaluator::with_config(config)?;
-```
+External integrators define their own markers without changing `crates/nsb`, as in the
+example [`custom_observatory`](../../crates/nsb/examples/custom_observatory.rs).
 
 Concrete Moonlight evaluator types are internal; normal evaluation goes through
 `NsbEvaluator`. Jones consumes the selected profile's wavelength-resolved

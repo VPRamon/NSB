@@ -49,6 +49,8 @@ Most callers should prefer the intended **core API**:
    [`ThresholdQueryResult`](../../crates/nsb/src/planning/types.rs) and per-component
    [`NsbComponentMetadata`](../../crates/nsb/src/evaluator/metadata.rs).
 
+The [examples](../../crates/nsb/examples/README.md) are complete programs for this path.
+
 Typical imports from the crate root:
 
 | Task | Primary types |

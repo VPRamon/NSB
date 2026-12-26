@@ -54,6 +54,9 @@ tag-triggered publication workflow succeeds.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223). It needs Rust 1.95; the
   other crates keep Rust 1.89.
+- Example programs for the common questions: the brightness in one direction, the dark
+  hours of a target, the share of each source of light, your own observatory, and the
+  models and data behind a result (#125). `crates/nsb/examples/README.md` lists them.
 
 ### Fixed
 

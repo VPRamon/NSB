@@ -237,16 +237,10 @@ geometry. It is opt-in because the available evidence does not justify one
 global production profile for all optical emission from 300 to 650 nm.
 
 Advanced library configuration uses the public geometry types under
-`components::airglow` and applies them through `NsbModelConfig`:
-
-```rust
-use nsb::components::airglow::{AirglowGeometryModel, VanRhijnConfig};
-use nsb::NsbModelConfig;
-
-let config = NsbModelConfig::generic_clear_sky().with_airglow_geometry(
-    AirglowGeometryModel::VanRhijn(VanRhijnConfig::default()),
-);
-```
+`components::airglow` and applies them through
+`NsbModelConfig::with_airglow_geometry`. The example
+[`airglow_geometry`](../../../crates/nsb/examples/airglow_geometry.rs) compares thin
+layers at two heights with a vertical profile.
 
 Evaluation still goes through `NsbEvaluator`; the geometry types are not a
 second direct component-evaluation API. A persisted profile can be selected in

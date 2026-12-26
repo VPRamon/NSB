@@ -14,3 +14,6 @@ serde = { version = "1", features = ["derive"] }
 siderust = { version = "=0.15.1", features = ["atmosphere", "photometry"] }
 thiserror = "2.0"
 toml = "1.1.2"
+
+[dev-dependencies]
+tempoch = "0.11.1"

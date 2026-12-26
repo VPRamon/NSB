@@ -20,7 +20,9 @@ total NSB = zodiacal light + integrated starlight + airglow + scattered moonligh
 Each component has different dependencies on direction, time, atmosphere, and
 scientific assets. NSB therefore reports both the total and the individual
 contributions with their own maturity, provenance, validated domain, and
-uncertainty metadata.
+uncertainty metadata. The example
+[`select_components`](../../crates/nsb/examples/select_components.rs) compares the
+defaults with deliberate partial sums.
 
 ## Component summary
 

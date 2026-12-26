@@ -127,17 +127,23 @@ checksum: no scientific re-fitting is hidden in it. The checksum is available fr
 ## Apply in Rust, Python or the CLI
 
 ```rust,no_run
-use nsb::{NsbEvaluator, NsbModelConfig};
 use nsb::site::AirglowCalibrationProfile;
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-let raw = std::fs::read_to_string("/data/my-observatory/calibration.toml")?;
-let profile = AirglowCalibrationProfile::from_toml_str(&raw)?;
-println!("{}: scale={} covariance={}", profile.checksum_sha256(),
-         profile.scale().value(), profile.variance());
-let config = NsbModelConfig::generic_clear_sky().with_airglow_calibration(profile)?;
-let evaluator = NsbEvaluator::with_config(config)?;
-# let _ = evaluator;
-# Ok(()) }
+use nsb::{NsbEvaluator, NsbModelConfig};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let raw = std::fs::read_to_string("/data/my-observatory/calibration.toml")?;
+    let profile = AirglowCalibrationProfile::from_toml_str(&raw)?;
+    println!(
+        "{}: scale {}, variance {}",
+        profile.checksum_sha256(),
+        profile.scale().value(),
+        profile.variance()
+    );
+    let config = NsbModelConfig::generic_clear_sky().with_airglow_calibration(profile)?;
+    let evaluator = NsbEvaluator::with_config(config)?;
+    // Evaluate or search as usual.
+    Ok(())
+}
 ```
 
 ```python
