@@ -25,6 +25,26 @@ fn invalid_site_errors() {
 }
 
 #[test]
+fn time_beyond_the_earth_rotation_predictions_errors() {
+    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    cmd.args([
+        "point",
+        "--time",
+        "2099-06-18T04:00:00Z",
+        "--site",
+        "PARANAL",
+        "--alt",
+        "80.0",
+        "--az",
+        "10.0",
+    ])
+    .assert()
+    .failure()
+    .stderr(predicate::str::contains("Earth-rotation (UT1) predictions"))
+    .stderr(predicate::str::contains("panicked").not());
+}
+
+#[test]
 fn invalid_nsb_range_errors() {
     let mut cmd = Command::cargo_bin("nsb").unwrap();
     cmd.args([

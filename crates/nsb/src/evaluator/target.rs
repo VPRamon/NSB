@@ -95,7 +95,11 @@ impl TargetDirection {
     /// Equatorial targets return the stored direction. Horizontal targets use
     /// Siderust `Horizontal → EquatorialTrueOfDate → EquatorialMeanJ2000` with
     /// TT/UT1 handled by Siderust's default EOP-aware transform.
+    ///
+    /// # Errors
+    /// Fails for invalid coordinates and for times beyond the UT1 predictions.
     pub fn resolve(self, observer: Observer, time: Time<UTC>) -> Result<Target> {
+        crate::time_range::validate_time(time)?;
         resolve_target_direction(self, observer, time)
     }
 }

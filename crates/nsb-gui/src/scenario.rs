@@ -3,6 +3,7 @@
 //! What the user has chosen, and the requests that follow from it.
 
 use crate::engine::{SeriesKey, SkyRequest, WindowsKey};
+use crate::ephemeris::supported_nights;
 use crate::model::{Atmosphere, Component, ComponentSet, ModelChoice, Pointing, Site};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 
@@ -53,10 +54,14 @@ impl Scenario {
     pub fn set_time(&mut self, time: DateTime<Utc>) {
         self.time = time;
         self.date = self.site.night_containing(time);
+        self.set_date(self.date);
     }
 
-    /// Move to another night at the same clock time.
+    /// Move to another night at the same clock time, or to the nearest one that
+    /// can be computed.
     pub fn set_date(&mut self, date: NaiveDate) {
+        let nights = supported_nights();
+        let date = date.clamp(*nights.start(), *nights.end());
         self.time += Duration::days((date - self.date).num_days());
         self.date = date;
     }
@@ -64,7 +69,8 @@ impl Scenario {
     /// Go to the night in progress at `now`, at that instant if it is dark and
     /// otherwise at the clock time already selected.
     pub fn go_to_tonight(&mut self, now: DateTime<Utc>) {
-        if crate::ephemeris::is_astronomical_night(&self.site, now) {
+        let is_supported = supported_nights().contains(&self.site.night_containing(now));
+        if !is_supported || crate::ephemeris::is_astronomical_night(&self.site, now) {
             self.set_time(now);
         } else {
             self.set_date(self.site.night_to_observe(now));

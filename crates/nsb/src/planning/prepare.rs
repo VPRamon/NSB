@@ -35,7 +35,7 @@ pub(crate) fn validate_query(query: &ThresholdQuery) -> Result<()> {
             "query window start must not be after end".to_string(),
         ));
     }
-    Ok(())
+    crate::time_range::validate_time(query.window.end)
 }
 
 pub(crate) fn prepare_site_context(

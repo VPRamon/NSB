@@ -17,6 +17,16 @@ def test_invalid_threshold_maps_to_structured_nsb_error(observer, direction):
         )
 
 
+def test_time_beyond_the_earth_rotation_predictions_is_an_error(evaluator, observer, direction):
+    start = datetime(2099, 6, 18, 4, 0, tzinfo=timezone.utc)
+    point = nsb.PointQuery(observer, start, direction, components=nsb.ComponentMask.ZODIACAL)
+    window = nsb.ThresholdQuery(observer, direction, start, start.replace(hour=5), 1.0)
+    with pytest.raises(nsb.OutOfRangeError, match="Earth-rotation"):
+        evaluator.evaluate(point)
+    with pytest.raises(nsb.OutOfRangeError, match="Earth-rotation"):
+        evaluator.periods_below_threshold(window)
+
+
 def test_removed_sampling_parameter_is_rejected(observer, direction):
     with pytest.raises(TypeError, match="sample_step_s"):
         nsb.ThresholdQuery(

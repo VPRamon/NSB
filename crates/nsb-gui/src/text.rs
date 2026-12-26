@@ -4,7 +4,7 @@
 //!
 //! Everything the interface prints in an editable field can be typed back.
 
-use crate::ephemeris::julian_date;
+use crate::ephemeris::{julian_date, supported_nights};
 use crate::model::{Frame, Pointing, Site};
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use siderust::qtty::Days;
@@ -16,7 +16,23 @@ pub const RADIANCE_UNIT: &str = "ph cm⁻² ns⁻¹ sr⁻¹";
 
 /// An instant from `HH:MM[:SS]` (UTC, within the night of `date`), an ISO
 /// date and time (UTC unless it carries an offset), or `JD`/`MJD` in TT.
+///
+/// The night that contains it must be one that can be computed.
 pub fn parse_time(input: &str, site: &Site, date: NaiveDate) -> Result<DateTime<Utc>, String> {
+    let time = read_time(input, site, date)?;
+    let nights = supported_nights();
+    if nights.contains(&site.night_containing(time)) {
+        Ok(time)
+    } else {
+        Err(format!(
+            "Choose a night from {} to {}",
+            nights.start(),
+            nights.end()
+        ))
+    }
+}
+
+fn read_time(input: &str, site: &Site, date: NaiveDate) -> Result<DateTime<Utc>, String> {
     let text = input.trim();
     let text = text
         .strip_suffix("UTC")

@@ -261,7 +261,9 @@ impl AirglowCalibrationProfile {
             if reserved.iter().any(|n| n.as_str() == night) {
                 return Err(invalid("training/evaluation night overlap"));
             }
-            let time = Time::<UTC>::from_chrono(dt.with_timezone(&Utc));
+            let time = Time::<UTC>::try_from_chrono(dt.with_timezone(&Utc))
+                .map_err(|e| invalid(e.to_string()))?;
+            crate::time_range::validate_time(time)?;
             let target = Target::new(Degrees::new(o.ra_deg), Degrees::new(o.dec_deg));
             let altitude = crate::components::airglow::target_altitude(time, d.observer(), target);
             validate_query(

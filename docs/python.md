@@ -175,6 +175,9 @@ its documented `nsb.OutOfRangeError` with argument context. Returned instants
 and period endpoints are created through the same upstream bridge as aware UTC
 `datetime.datetime` values.
 
+Times beyond the built-in predictions of the Earth's rotation, which end on
+2033-10-01, raise `nsb.OutOfRangeError` when they are evaluated or searched.
+
 ## Units
 
 Python scalar arguments and properties carry units in their names because Rust `qtty` quantities do not cross the Python boundary directly. Common suffixes are `_deg`, `_m`, `_s`, `_nm`, `_photons_cm2_ns_sr`, `_mag_per_arcsec2`, and `_s10`.
