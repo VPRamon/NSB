@@ -33,7 +33,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut atmosphere = AtmosphericConditions::clear_sky_with_pressure(Hectopascals::new(743.))?;
     atmosphere.rayleigh_scale_height = Kilometers::new(8.);
     atmosphere.mie_params.tau0 = siderust::qtty::OpticalDepths::new(0.03);
-    atmosphere.mie_params.alpha = 1.;
+    // Minus the Ångström exponent of the request.
+    atmosphere.mie_params.alpha = -1.;
     for observation in &mut request.observations {
         let profile = SiteProfile::<Synthetic>::planning(
             Kilometers::new(2.635),

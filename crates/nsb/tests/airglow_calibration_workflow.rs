@@ -3,12 +3,14 @@
 use chrono::{DateTime, Utc};
 use nsb::components::airglow::{AirglowGeometryModel, VanRhijnConfig};
 use nsb::site::airglow_profile::{AirglowCalibrationProfile, AirglowCalibrationRequest};
+use nsb::site::AtmosphericConditions;
 use nsb::{
-    AirglowModel, CalibrationStatus, ComponentCalibrationStatus, ComponentMask, NsbEvaluator,
-    NsbModelConfig, PointQuery, SolarFluxUnits, Target,
+    AirglowModel, CalibrationStatus, ComponentCalibrationStatus, ComponentMask, HorizontalTarget,
+    NsbEvaluator, NsbModelConfig, PointQuery, SiteProfile, SiteProfileTag, SolarFluxUnits, Target,
 };
+use siderust::atmosphere::MieParams;
 use siderust::coordinates::centers::Geodetic;
-use siderust::qtty::{Degrees, Kilometers, Meters, Nanometers};
+use siderust::qtty::{Degrees, Hectopascals, Kilometers, Meters, Nanometers, OpticalDepths};
 use tempoch::{Time, UTC};
 
 fn request() -> AirglowCalibrationRequest {
@@ -48,9 +50,9 @@ fn calibrated(model: AirglowModel) -> NsbModelConfig {
 #[test]
 fn synthetic_recovery_covariance_and_serialization_are_reproducible() {
     let profile = fit();
-    // NSB 0.1.1 wrote these measurements, 1.2 times its own prediction.
+    // The example program wrote these measurements, 1.2 times its own prediction.
     assert!((profile.scale().value() - 1.2).abs() < 1e-6);
-    assert!((profile.variance() / 0.00002563653899902484 - 1.0).abs() < 1e-6);
+    assert!((profile.variance() / 0.00002555453333567333 - 1.0).abs() < 1e-6);
     let raw = profile.to_toml_string().unwrap();
     let loaded = AirglowCalibrationProfile::from_toml_str(&raw).unwrap();
     assert_eq!(profile, loaded);
@@ -170,6 +172,39 @@ fn runtime_uses_fit_atmosphere_scale_and_never_upgrades_trusted_maturity() {
         AirglowGeometryModel::VanRhijn(VanRhijnConfig::new(Kilometers::new(110.)).unwrap()),
     );
     assert!(NsbEvaluator::with_config(bad).is_err());
+}
+#[test]
+fn the_aerosol_of_a_calibration_follows_the_angstrom_law() {
+    struct SameAtmosphere;
+    impl SiteProfileTag for SameAtmosphere {
+        const NAME: &'static str = "same-atmosphere";
+    }
+    let mut atmosphere =
+        AtmosphericConditions::clear_sky_with_pressure(Hectopascals::new(743.)).unwrap();
+    // τ(λ) = τ(550 nm) · (λ / 550 nm)^−α, with the α = 1 of the file.
+    atmosphere.mie_params = MieParams {
+        tau0: OpticalDepths::new(0.03),
+        alpha: -1.,
+        lambda_ref: Nanometers::new(550.),
+    };
+    let profile =
+        SiteProfile::<SameAtmosphere>::planning(Kilometers::new(2.635), atmosphere, "test")
+            .unwrap();
+    // Moonlight goes through the atmosphere of the calibration, but not through its scale.
+    let moonlight = |config: NsbModelConfig| {
+        let mut query = query().with_components(ComponentMask::MOON);
+        query.time = Time::<UTC>::from_chrono(
+            DateTime::parse_from_rfc3339("2023-09-04T05:00:00Z")
+                .unwrap()
+                .with_timezone(&Utc),
+        );
+        query.target = HorizontalTarget::new(Degrees::new(60.), Degrees::new(180.)).into();
+        let evaluator = NsbEvaluator::with_config(config).unwrap();
+        evaluator.evaluate(&query).unwrap().integrated.value()
+    };
+    let typed = moonlight(NsbModelConfig::generic_clear_sky().with_site_profile(profile));
+    assert!(typed > 0.);
+    assert_eq!(moonlight(calibrated(AirglowModel::ParanalPalaceV1)), typed);
 }
 #[test]
 fn oxygen_is_explicit_conserves_line_flux_and_does_not_scale_lines_with_continuum() {
@@ -397,7 +432,7 @@ fn compatible_software_provenance_survives_load_export_and_evaluation() {
         .evaluate(&query())
         .is_ok());
     for (field, value) in [
-        ("method", "weighted-origin-scale-night-sandwich-v2"),
+        ("method", "weighted-origin-scale-night-sandwich-v1"),
         ("method", "unknown-algorithm"),
         ("maturity", "independently-validated"),
         ("fitter_software", " "),

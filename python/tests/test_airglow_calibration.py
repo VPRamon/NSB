@@ -14,7 +14,7 @@ from siderust.direction import ICRS
 def test_registered_artifact_load_and_experimental_oxygen(producer):
     raw = (Path(__file__).resolve().parent / "fixtures/airglow-calibration.toml").read_text()
     if producer is not None:
-        raw = raw.replace('fitter_software = "nsb-0.1.1"', f'fitter_software = "{producer}"')
+        raw = raw.replace('fitter_software = "nsb-0.3.0"', f'fitter_software = "{producer}"')
         assert producer in raw
     config = nsb.NsbModelConfig.generic_clear_sky().with_solar_radio_flux_sfu(100)
     fitted = config.with_airglow_calibration_toml(raw)
