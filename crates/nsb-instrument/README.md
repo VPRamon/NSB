@@ -31,9 +31,9 @@ cargo run --release -p nsb-instrument --example synthetic_telescope
   [a factor of two](../../docs/nsb_components/starlight/README.md#sub-bands).
 - **Bright stars:** the map spreads each star over about 0.46°. Pixels around a
   bright star share light that one or two of them should receive.
-- **Sky directions:** the whole field must be above the horizon and inside the
-  domain of the sky models. The airglow model with oxygen lines, which `nsb`
-  selects by default, ends at 60° from the zenith.
+- **Sky directions:** every pixel must be completely above the horizon, and the
+  field inside the domain of the sky models. The airglow model with oxygen lines,
+  which `nsb` selects by default, ends at 60° from the zenith.
 - **Wavelengths:** 300–650 nm. A wider bandpass is refused;
   `Bandpass::clipped_to_model` cuts it and reports how much is lost.
 - **Optics:** `IdealOptics` has sharp images and no vignetting or shadowing. A

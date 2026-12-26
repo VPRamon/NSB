@@ -125,6 +125,24 @@ fn components_add_up_and_are_described() {
 }
 
 #[test]
+fn the_sky_is_described_as_it_was_evaluated() {
+    let camera = Camera::square(Meters::new(28.0), 1, Meters::new(0.05)).unwrap();
+    let blue = Bandpass::flat(nm(400.0), nm(450.0), 0.3).unwrap();
+    let query = moonlit_query(60.0, 200.0);
+    let band = whole_sky().integrate_band_components(&query, nm(400.0), nm(450.0));
+    let instrument = InstrumentEvaluator::new(whole_sky(), camera, ideal(100.0), blue).unwrap();
+    let sky = instrument.evaluate(&query).unwrap().sky;
+    let expected = band.unwrap().components;
+    assert_eq!(sky.len(), expected.len());
+    for (described, expected) in sky.iter().zip(&expected) {
+        assert_eq!(described.name, expected.name);
+        let (actual, expected) = (&described.metadata, &expected.metadata);
+        assert_eq!(actual.provenance, expected.provenance);
+        assert_eq!(actual.status, expected.status);
+    }
+}
+
+#[test]
 fn signal_scales_with_area_and_vanishes_without_efficiency() {
     let query = dark_query(60.0, 200.0);
     let signal = |area, bandpass| {
@@ -348,6 +366,27 @@ fn the_field_must_stay_above_the_horizon_and_inside_the_known_band() {
     let cut = wide.clipped_to_model().unwrap();
     close(cut.lost_fraction, 70.0 / 420.0, 1e-12);
     assert!(build(cut.bandpass).is_ok());
+}
+
+/// The rays of a large pixel stay inside it. Here all of them are above the
+/// horizon, and the lower corners are at atan(tan 2.5° − 0.05) = −0.36°.
+#[test]
+fn a_pixel_with_a_corner_below_the_horizon_is_an_error() {
+    let camera = Camera::square(Meters::new(10.0), 1, Meters::new(1.0)).unwrap();
+    let rays = ideal(1.0).rays(&camera, &camera.pixels()[0]).unwrap();
+    let horizon = -2.5_f64.to_radians().tan();
+    assert!(rays.iter().all(|ray| ray.direction[1] > horizon));
+    let sampling = Sampling {
+        grid_spacing: Degrees::new(0.5),
+        ..COARSE
+    };
+    let instrument = instrument(camera, ideal(1.0), curve());
+    let instrument = instrument.with_sampling(sampling).unwrap();
+    let low = dark_query(2.5, 200.0).with_components(ComponentMask::ZODIACAL);
+    assert!(matches!(
+        instrument.evaluate(&low),
+        Err(InstrumentError::BelowHorizon(alt)) if (alt + 0.36).abs() < 0.01
+    ));
 }
 
 #[test]
