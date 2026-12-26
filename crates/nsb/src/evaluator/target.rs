@@ -16,9 +16,11 @@
 use crate::error::{NsbError, Result};
 use crate::evaluator::{Observer, Target};
 use siderust::coordinates::frames::{EquatorialMeanJ2000, Horizontal};
-use siderust::coordinates::spherical::Direction as SphericalDirection;
+use siderust::coordinates::spherical::{direction, Direction as SphericalDirection};
 use siderust::coordinates::transform::SphericalDirectionAstroExt;
+use siderust::event::horizontal::star_horizontal;
 use siderust::qtty::Degrees;
+use siderust::time::JulianDate;
 use tempoch::{Time, JD, TT, UTC};
 
 /// Fixed geometric altitude/azimuth direction for a ground observer.
@@ -149,6 +151,20 @@ pub(crate) fn validate_target_direction(observer: Observer, target: TargetDirect
     Ok(())
 }
 
+/// Where `observer` sees a fixed direction, without refraction.
+///
+/// Siderust expects ICRS coordinates here, as in its search for risings and settings. Those
+/// of the mean equator of J2000 are 0.023″ away, or more than a millisecond at the horizon.
+pub(crate) fn horizontal_direction(
+    target: Target,
+    observer: &Observer,
+    time: JulianDate,
+) -> HorizontalTarget {
+    use siderust::coordinates::transform::TransformFrame;
+    let star: direction::ICRS = TransformFrame::to_frame(&target);
+    star_horizontal(star.ra(), star.dec(), observer, time)
+}
+
 /// Resolve a frame-preserving target to mean equator/equinox J2000 at `time`.
 pub(crate) fn resolve_target_direction(
     target: TargetDirection,
@@ -249,6 +265,28 @@ mod tests {
         let az_err =
             (recovered.az().value() - original.az().value() + 180.0).rem_euclid(360.0) - 180.0;
         assert!(az_err.abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn the_evaluator_sees_a_target_where_the_search_does() {
+        use siderust::coordinates::transform::TransformFrame;
+        use siderust::event::altitude::AltitudeProvider;
+        use siderust::qtty::Degree;
+        use siderust::time::ModifiedJulianDate;
+        for site in [EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS] {
+            let observer = site.geodetic();
+            for step in 0..200 {
+                let time = ModifiedJulianDate::new(61_000.0 + 0.37 * f64::from(step));
+                let target = Target::new(
+                    f64::from(step) * 7.3 * DEG,
+                    (f64::from(step) * 0.8 - 80.0) * DEG,
+                );
+                let star: direction::ICRS = TransformFrame::to_frame(&target);
+                let searched = star.altitude_at(&observer, time).to::<Degree>();
+                let evaluated = horizontal_direction(target, &observer, time.to::<JD>()).alt();
+                assert!((searched - evaluated).abs() < Degrees::new(1.0e-9));
+            }
+        }
     }
 
     #[test]

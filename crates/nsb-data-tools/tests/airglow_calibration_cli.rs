@@ -39,7 +39,7 @@ fn fit_export_rejects_reference_tampering_and_preserves_existing_artifacts() {
         .contains("registered-fit-not-independently-validated"));
     let bytes = std::fs::read_to_string(&output).unwrap();
     let artifact = AirglowCalibrationProfile::from_toml_str(&bytes).unwrap();
-    assert!((artifact.scale().value() - 1.2).abs() < 1e-12);
+    assert!((artifact.scale().value() - 1.2).abs() < 1e-6);
     assert!(artifact.variance() > 0.);
     let evaluator = nsb::NsbEvaluator::with_config(
         nsb::NsbModelConfig::generic_clear_sky()

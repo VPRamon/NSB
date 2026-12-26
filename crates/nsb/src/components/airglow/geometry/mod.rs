@@ -33,12 +33,12 @@ pub use vertical_profile::{
 };
 
 use crate::error::Result;
+use crate::evaluator::horizontal_direction;
 use crate::units::ScaleFactors;
 use integration::VERTICAL_PROFILE_INTEGRATOR_VERSION;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
 use siderust::coordinates::spherical::Direction as SphericalDirection;
-use siderust::event::horizontal::star_horizontal;
 use siderust::qtty::{Degrees, Kilometers, Nanometers};
 use tempoch::{Time, JD, TT, UTC};
 use van_rhijn::VAN_RHIJN_IMPLEMENTATION_VERSION;
@@ -172,5 +172,5 @@ pub(crate) fn target_altitude(
     target: SphericalDirection<EquatorialMeanJ2000>,
 ) -> Degrees {
     let jd = time.to::<TT>().to::<JD>();
-    star_horizontal(target.ra(), target.dec(), &location, jd).alt()
+    horizontal_direction(target, &location, jd).alt()
 }

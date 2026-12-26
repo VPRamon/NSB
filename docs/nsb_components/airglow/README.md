@@ -299,7 +299,9 @@ model. The supported domain is above the geometric horizon (`0 <= z <= 90 deg`)
 and may be narrowed by profile metadata. With the continuum-only model, targets
 below the horizon but above altitude `-90 deg` use the horizon geometry. The
 nadir and non-finite coordinates are errors, and so is any zenith distance above
-60° when the oxygen lines are included, as they are by default.
+60° when the oxygen lines are included, as they are by default. A target that lies
+beyond one of these limits by less than 1e-6 degrees, a rounding error, is taken at
+the limit.
 
 At the geometric horizon a thin shell produces altitude-dependent factors
 (approximately 6.012, 6.097, and 6.185 at observer altitudes 0, 2.5, and 5 km).

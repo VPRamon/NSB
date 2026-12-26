@@ -553,7 +553,7 @@ mod tests {
             .unwrap()
             .value();
         // Automatic Airglow is PALACE Oxygen (v0.2.0); continuum-only golden was 0.10387771910979773.
-        assert!((value - 0.120_065_033_165_254).abs() < 1e-14);
+        assert!((value - 0.120_065_033_007_601_74).abs() < 1e-14);
     }
 
     #[test]

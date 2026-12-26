@@ -6,6 +6,7 @@
 //! residual cannot identify continuum normalization separately from omitted lines.
 use super::calibration::SiteCalibrationAsset;
 use super::AtmosphericConditions;
+use crate::components::airglow::ValidatedZenithDomain;
 use crate::{NsbError, Result, SolarFluxUnits, Target};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -276,7 +277,7 @@ impl AirglowCalibrationProfile {
                 d,
                 d.observer(),
                 time,
-                altitude.value(),
+                altitude,
                 o.solar_flux_sfu,
                 o.wavelength_nm,
             )?;
@@ -442,7 +443,7 @@ impl AirglowCalibrationProfile {
         &self,
         observer: Geodetic<ECEF>,
         time: Time<UTC>,
-        altitude: f64,
+        altitude: Degrees,
         solar: f64,
         band: [f64; 2],
     ) -> Result<()> {
@@ -461,7 +462,7 @@ fn validate_query(
     d: &AirglowCalibrationDefinition,
     observer: Geodetic<ECEF>,
     time: Time<UTC>,
-    altitude: f64,
+    altitude: Degrees,
     solar: f64,
     band: [f64; 2],
 ) -> Result<()> {
@@ -470,6 +471,8 @@ fn validate_query(
         .to_chrono()
         .ok_or_else(|| invalid("unrepresentable calibration date"))?
         .date_naive();
+    let zenith_domain =
+        ValidatedZenithDomain::new(Degrees::new(0.), Degrees::new(d.max_zenith_deg));
     let v = &d.evidence.validity;
     let from = chrono::NaiveDate::parse_from_str(&v.valid_from, "%Y-%m-%d")
         .map_err(|e| invalid(e.to_string()))?;
@@ -480,7 +483,7 @@ fn validate_query(
         || (observer.height.value() - expected.height.value()).abs() > 1.
         || date < from
         || date > through
-        || !finite_range(altitude, 90. - d.max_zenith_deg, 90.)
+        || zenith_domain.admit(Degrees::new(90.) - altitude).is_none()
         || !finite_range(solar, d.solar_flux_range_sfu[0], d.solar_flux_range_sfu[1])
         || !finite_range(
             band[0],

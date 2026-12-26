@@ -444,16 +444,16 @@ fn regression_known_case_sgr_a_star_paranal() {
     // fixed 500 nm fit argument. See noll-equation-correction.md for old values.
     let integrated = out.integrated.value();
     assert!(
-        (integrated - 0.139_361_113_489_048).abs() <= 1.0e-12,
+        (integrated - 0.139_361_113_314_295_3).abs() <= 1.0e-12,
         "integrated={integrated:.17}"
     );
     assert!(
-        (out.b_flux_s10.value() - 132.444_535_079_010_7).abs() <= 1.0e-10,
+        (out.b_flux_s10.value() - 132.444_534_871_442_9).abs() <= 1.0e-10,
         "b={:.17}",
         out.b_flux_s10.value()
     );
     assert!(
-        (out.v_flux_s10.value() - 153.843_362_422_185_9).abs() <= 1.0e-10,
+        (out.v_flux_s10.value() - 153.843_362_310_779_13).abs() <= 1.0e-10,
         "v={:.17}",
         out.v_flux_s10.value()
     );

@@ -14,6 +14,7 @@
 //! [`crate::SiteProfile`].
 
 use crate::error::Result;
+use crate::evaluator::horizontal_direction;
 use crate::site::{AtmosphericConditions, SiteProfileConfig};
 use crate::spectra::solar;
 use crate::units::angular::{Degree, Degrees, Radian, Radians};
@@ -34,7 +35,6 @@ use siderust::coordinates::spherical::Direction as SphericalDirection;
 use siderust::coordinates::transform::TransformFrame;
 use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
 use siderust::event::horizontal;
-use siderust::event::horizontal::star_horizontal;
 use siderust::qtty::{
     AstronomicalUnit, AstronomicalUnits, IlluminationFractions, Kilometer, Kilometers, Nanometers,
 };
@@ -168,7 +168,7 @@ impl MoonlightSky {
         location: Geodetic<ECEF>,
         target: SphericalDirection<EquatorialMeanJ2000>,
     ) -> MoonlightGeometry {
-        let source = star_horizontal(target.ra(), target.dec(), &location, jd);
+        let source = horizontal_direction(target, &location, jd);
         MoonlightGeometry {
             source_zenith: Degrees::new(90.0) - source.alt(),
             moon_zenith: self.moon_zenith,
@@ -363,7 +363,7 @@ mod tests {
     ) -> MoonlightGeometry {
         let jd = time.to::<TT>().to::<JD>();
         let moon = moon_position_meeus_ch47(jd);
-        let source = star_horizontal(target.ra(), target.dec(), &location, jd);
+        let source = horizontal_direction(target, &location, jd);
         let moon_geocentric = star_horizontal_with_policy(
             moon.ra.to::<Degree>(),
             moon.dec.to::<Degree>(),

@@ -98,6 +98,11 @@ impl AirglowWavelengthApplicability {
     }
 }
 
+/// How far from a limit the altitude of a target at that limit can come out.
+///
+/// Siderust locates a crossing to 86 µs, in which a star moves 4e-7 degrees.
+const ALTITUDE_ROUNDING: Degrees = Degrees::new(1.0e-6);
+
 /// Zenith-angle interval for which a profile is declared usable.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -112,6 +117,15 @@ impl ValidatedZenithDomain {
     /// Define the declared zenith-angle applicability of a vertical profile.
     pub const fn new(min: Degrees, max: Degrees) -> Self {
         Self { min, max }
+    }
+
+    /// `zenith` when it belongs to the domain.
+    ///
+    /// A target at a limit can come out up to [`ALTITUDE_ROUNDING`] beyond it. It is
+    /// taken at the limit.
+    pub(crate) fn admit(self, zenith: Degrees) -> Option<Degrees> {
+        let admitted = zenith.max(self.min).min(self.max);
+        ((zenith - admitted).abs() <= ALTITUDE_ROUNDING).then_some(admitted)
     }
 }
 
@@ -334,15 +348,15 @@ impl VerticalEmissionProfile {
             ));
         }
         let domain = self.validated_zenith_domain();
-        if !zenith.is_finite() || zenith < domain.min || zenith > domain.max {
-            return Err(NsbError::Unsupported(format!(
+        let zenith = domain.admit(zenith).ok_or_else(|| {
+            NsbError::Unsupported(format!(
                 "vertical profile {} supports zenith angles [{}, {}] deg, got {} deg",
                 self.profile_id(),
                 domain.min.value(),
                 domain.max.value(),
                 zenith.value()
-            )));
-        }
+            ))
+        })?;
         let observer_height = observer.height.to::<Kilometer>();
         if !observer_height.is_finite() {
             return Err(NsbError::OutOfRange(
@@ -580,6 +594,18 @@ mod tests {
                 min: Degrees::new(0.0),
                 max: Degrees::new(90.0),
             },
+        }
+    }
+
+    #[test]
+    fn a_zenith_angle_is_admitted_up_to_rounding() {
+        let domain = ValidatedZenithDomain::new(Degrees::new(10.0), Degrees::new(60.0));
+        let admit = |zenith: f64| domain.admit(Degrees::new(zenith)).map(|z| z.value());
+        assert_eq!(admit(59.999_999_9), Some(59.999_999_9));
+        assert_eq!(admit(60.000_000_9), Some(60.0));
+        assert_eq!(admit(9.999_999_1), Some(10.0));
+        for outside in [60.000_002, 9.999_998, f64::NAN, f64::INFINITY] {
+            assert_eq!(admit(outside), None);
         }
     }
 

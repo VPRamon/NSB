@@ -426,6 +426,28 @@ fn adaptive_f107_issuance_and_local_month_regimes_are_partitioned() {
     }
 }
 
+/// The radiance `offset` after the extremum inside `w`: the maximum, or the minimum if
+/// `sign` is -1.
+fn radiance_near_extremum(
+    evaluator: &NsbEvaluator,
+    p: &super::types::PreparedThresholdQuery,
+    w: Interval<Mjd>,
+    sign: f64,
+    offset: Seconds,
+) -> Radiance {
+    let value = |t: Mjd| threshold::evaluate_integrated(evaluator, p, t).unwrap();
+    let (mut a, mut b) = (w.start, w.end);
+    while b - a > Days::new(0.001 / 86400.0) {
+        let third = (b - a) / 3.0;
+        if sign * value(a + third).value() < sign * value(b - third).value() {
+            a += third;
+        } else {
+            b -= third;
+        }
+    }
+    value(a + offset)
+}
+
 #[test]
 fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
     use siderust::coordinates::{
@@ -443,13 +465,12 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
     )
     .value()
     .to_degrees();
-    // Frozen physical fixtures. The beta=24 threshold was migrated after the
-    // Noll correction using independent local extremum sampling; a 1 ms scan
-    // below must still witness the short excursion and both boundaries.
+    // Frozen thresholds, or the median. The beta=24 case has a sub-second excursion
+    // near a maximum; a finer scan below must witness it and both boundaries.
     for (beta, delta, frozen_threshold, short_excursions) in [
         (5.0, 20.0, Some(0.9904286588014837), 0),
         (17.0, 25.0, Some(0.6621254733958847), 0),
-        (24.0, 20.0, Some(1.472712454699566), 1),
+        (24.0, 20.0, None, 1),
         (30.0, 30.0, None, 0),
         (0.0, 90.0, Some(0.07658000509545837), 0),
         (89.0, 180.0, None, 0),
@@ -479,7 +500,12 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
             continue;
         }
         values.sort_by(f64::total_cmp);
-        q.threshold = Radiance::new(frozen_threshold.unwrap_or(values[values.len() / 2]));
+        q.threshold = if short_excursions > 0 {
+            // The maximum of the second pass.
+            radiance_near_extremum(&evaluator, &p, windows[1], 1.0, Seconds::new(0.4))
+        } else {
+            Radiance::new(frozen_threshold.unwrap_or(values[values.len() / 2]))
+        };
         let initial = evaluator.periods_below_threshold_adaptive_with_context(&context, &q);
         let ambiguous = initial.is_err();
         if let Err(error) = initial {
@@ -509,13 +535,13 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
                     let b = pair[1].start.raw().value();
                     if (b - a) * 86400.0 < 1.0 {
                         // The 10 s reference misses a real sub-second excursion.
-                        // Resolve it independently on a local 1 ms grid. Keep
-                        // the independently reconstructed near-extremum threshold.
+                        // Resolve it independently on a local grid. Near a maximum
+                        // the rounding of the time moves a crossing by about 10 ms.
                         let local =
                             Interval::new(Mjd::new(a - 1.0 / 86400.0), Mjd::new(b + 1.0 / 86400.0));
                         let above = super::reference_scan::above_threshold_periods(
                             local,
-                            Days::new(0.001 / 86400.0),
+                            Days::new(0.05 / 86400.0),
                             &|t| threshold::evaluate_integrated(&evaluator, &p, t),
                             q.threshold,
                         )
@@ -1123,12 +1149,16 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
         siderust::qtty::Meters::new(2200.0),
     );
     q.window.end = q.window.start + Seconds::new(7.0 * 86400.0);
-    // Corrected first-order scattering replaces the old local maximum with a
-    // minimum. Independently sampled trough +/-1.2 s defines this new fixture;
-    // preserve the narrow-event challenge with its accepted/rejected dual.
-    q.threshold = Radiance::new(0.7348273339030783);
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
+    // The sky is this dark for 2.4 s around a minimum.
+    q.threshold = radiance_near_extremum(
+        &evaluator,
+        &p,
+        Interval::new(Mjd::new(61046.922), Mjd::new(61046.923)),
+        -1.0,
+        Seconds::new(1.2),
+    );
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)
         .unwrap()

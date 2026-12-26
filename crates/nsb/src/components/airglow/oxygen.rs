@@ -5,7 +5,7 @@ use super::calibration::solar_scale;
 use super::extinction::{
     noll_airglow_scattering_geometry, spectral_airglow_scattering_transmission_with_geometry,
 };
-use super::geometry::VanRhijnConfig;
+use super::geometry::{ValidatedZenithDomain, VanRhijnConfig};
 use super::temporal::palace_climatology_coordinates;
 use crate::site::AtmosphericConditions;
 use crate::{NsbError, Result};
@@ -57,16 +57,19 @@ fn data() -> &'static Oxygen {
         d
     })
 }
+const ZENITH_DOMAIN: ValidatedZenithDomain =
+    ValidatedZenithDomain::new(Degrees::new(0.0), Degrees::new(60.0));
+
 /// Enforce the Oxygen zenith-distance domain, including outside astronomical night.
 /// Daytime physical zero is only valid for geometrically supported queries.
 pub(crate) fn validated_zenith_distance(altitude: Degrees) -> Result<Degrees> {
-    let zenith = Degrees::new(90. - altitude.value());
-    if !(0. ..=60.).contains(&zenith.value()) {
-        return Err(NsbError::OutOfRange(
-            "experimental PALACE oxygen requires zenith distance <= 60 degrees".into(),
-        ));
-    }
-    Ok(zenith)
+    ZENITH_DOMAIN
+        .admit(Degrees::new(90.0) - altitude)
+        .ok_or_else(|| {
+            NsbError::OutOfRange(
+                "experimental PALACE oxygen requires zenith distance <= 60 degrees".into(),
+            )
+        })
 }
 
 /// Conservative sum of family residual sigma; no independence assumed.

@@ -21,19 +21,18 @@
 //!
 //! # Zenith distance
 //!
-//! The zenith distance is computed from the target altitude using the
-//! standard siderust `star_horizontal` function. It is needed by the Noll
-//! atmospheric extinction model. If no location is supplied (exoatmospheric
-//! path), the zenith field is absent from the returned [`ZodiacalGeometry`].
+//! The zenith distance follows from the altitude of the target. It is needed by
+//! the Noll atmospheric extinction model. If no location is supplied
+//! (exoatmospheric path), the zenith field is absent from the returned
+//! [`ZodiacalGeometry`].
 
-use crate::evaluator::Target;
+use crate::evaluator::{horizontal_direction, Target};
 use crate::units::angular::{Degrees, Radians};
 use siderust::bodies::Sun as SunBody;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::{EclipticMeanJ2000, ECEF};
 use siderust::coordinates::spherical::Direction as SphericalDirection;
 use siderust::coordinates::transform::TransformFrame;
-use siderust::event::horizontal::star_horizontal;
 use siderust::qtty::Radian;
 use siderust::JulianDate;
 use tempoch::{Time, UTC};
@@ -75,8 +74,7 @@ pub(super) fn compute_observed_with_longitude(
 ) -> Result<ZodiacalGeometry> {
     let jd = to_jd(time);
     let (beta, delta_lambda) = ecliptic_geometry_with_longitude(target, longitude)?;
-    let hz = star_horizontal(target.ra(), target.dec(), &location, jd);
-    let alt = hz.alt();
+    let alt = horizontal_direction(target, &location, jd).alt();
     let zenith = Degrees::new(90.0) - alt;
     Ok(ZodiacalGeometry {
         beta,
