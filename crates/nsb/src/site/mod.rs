@@ -15,15 +15,18 @@ pub mod airglow_profile;
 pub(crate) mod atmosphere;
 /// Versioned evidence contract for dedicated site-calibration assets.
 pub(crate) mod calibration;
+mod custom;
 pub use airglow_profile::AirglowCalibrationProfile;
 
 pub use atmosphere::AtmosphericConditions;
+pub use custom::CustomSite;
 
 use crate::units::dimensionless::Ratios;
 use crate::{NsbError, Result};
+use siderust::atmosphere::{MieParams, DEFAULT_SCALE_HEIGHT};
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
-use siderust::qtty::Kilometers;
+use siderust::qtty::{Hectopascals, Kilometers};
 use std::marker::PhantomData;
 
 /// Compile-time identity for a scientific site profile.
@@ -104,7 +107,7 @@ impl<P: SiteProfileTag> std::fmt::Debug for SiteProfile<P> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("SiteProfile")
-            .field("name", &P::NAME)
+            .field("name", &self.config.name)
             .field("calibration_status", &self.config.calibration_status)
             .finish_non_exhaustive()
     }
@@ -125,13 +128,31 @@ impl<P: SiteProfileTag> PartialEq for SiteProfile<P> {
     }
 }
 
+/// Atmosphere of a profile. Its pressure follows the height of the observer unless given.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ProfileAtmosphere {
+    surface_pressure: Option<Hectopascals>,
+    rayleigh_scale_height: Kilometers,
+    mie_params: MieParams,
+}
+
+impl From<AtmosphericConditions> for ProfileAtmosphere {
+    fn from(conditions: AtmosphericConditions) -> Self {
+        Self {
+            surface_pressure: Some(conditions.surface_pressure),
+            rayleigh_scale_height: conditions.rayleigh_scale_height,
+            mie_params: conditions.mie_params,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SiteProfileConfig {
     pub(crate) airglow_profile: Option<std::sync::Arc<AirglowCalibrationProfile>>,
     name: String,
     calibration_status: CalibrationStatus,
     _representative_altitude: Option<Kilometers>,
-    atmosphere: Option<AtmosphericConditions>,
+    atmosphere: ProfileAtmosphere,
     atmosphere_provenance: String,
     airglow: AirglowSiteCalibration,
 }
@@ -141,10 +162,7 @@ impl SiteProfile<GenericClearSky> {
     ///
     /// Pressure is derived from the query observer altitude when resolved.
     pub fn generic_clear_sky() -> Self {
-        Self {
-            config: SiteProfileConfig::generic_clear_sky(),
-            marker: PhantomData,
-        }
+        Self::from_config(SiteProfileConfig::generic_clear_sky())
     }
 }
 
@@ -163,18 +181,15 @@ impl<P: SiteProfileTag> SiteProfile<P> {
         validate_finite(representative_altitude.value(), "representative altitude")?;
         atmosphere.validate()?;
 
-        Ok(Self {
-            config: SiteProfileConfig {
-                airglow_profile: None,
-                name: P::NAME.to_owned(),
-                calibration_status: CalibrationStatus::PlanningPreset,
-                _representative_altitude: Some(representative_altitude),
-                atmosphere: Some(atmosphere),
-                atmosphere_provenance,
-                airglow: AirglowSiteCalibration::skycalc_neutral(),
-            },
-            marker: PhantomData,
-        })
+        Ok(Self::from_config(SiteProfileConfig {
+            airglow_profile: None,
+            name: P::NAME.to_owned(),
+            calibration_status: CalibrationStatus::PlanningPreset,
+            _representative_altitude: Some(representative_altitude),
+            atmosphere: atmosphere.into(),
+            atmosphere_provenance,
+            airglow: AirglowSiteCalibration::skycalc_neutral(),
+        }))
     }
 
     /// Evidence-backed calibration maturity for this scientific profile.
@@ -195,6 +210,13 @@ impl<P: SiteProfileTag> SiteProfile<P> {
     pub(crate) fn erase(self) -> SiteProfileConfig {
         self.config
     }
+
+    pub(crate) const fn from_config(config: SiteProfileConfig) -> Self {
+        Self {
+            config,
+            marker: PhantomData,
+        }
+    }
 }
 
 impl SiteProfileConfig {
@@ -202,7 +224,7 @@ impl SiteProfileConfig {
         mut self,
         profile: AirglowCalibrationProfile,
     ) -> Result<Self> {
-        self.atmosphere = Some(profile.request().definition.atmosphere()?);
+        self.atmosphere = profile.request().definition.atmosphere()?.into();
         self.calibration_status = CalibrationStatus::PlanningPreset;
         self.name = profile.request().definition.evidence.calibration_id.clone();
         self.atmosphere_provenance = format!(
@@ -224,7 +246,11 @@ impl SiteProfileConfig {
             name: GenericClearSky::NAME.to_owned(),
             calibration_status: CalibrationStatus::GenericFallback,
             _representative_altitude: None,
-            atmosphere: None,
+            atmosphere: ProfileAtmosphere {
+                surface_pressure: None,
+                rayleigh_scale_height: DEFAULT_SCALE_HEIGHT,
+                mie_params: MieParams::PARANAL,
+            },
             atmosphere_provenance: concat!(
                 "Pressure estimated from observer altitude with the NSB ",
                 "generic barometric fallback; Rayleigh scale height and Mie ",
@@ -253,8 +279,14 @@ impl SiteProfileConfig {
 
     /// Atmosphere above `observer`, without the descriptive fields of [`Self::resolve`].
     pub(crate) fn atmosphere_at(&self, observer: Geodetic<ECEF>) -> AtmosphericConditions {
-        self.atmosphere
-            .unwrap_or_else(|| AtmosphericConditions::generic_clear_sky(observer))
+        AtmosphericConditions {
+            surface_pressure: self
+                .atmosphere
+                .surface_pressure
+                .unwrap_or_else(|| atmosphere::generic_pressure(observer)),
+            rayleigh_scale_height: self.atmosphere.rayleigh_scale_height,
+            mie_params: self.atmosphere.mie_params,
+        }
     }
 
     pub(crate) fn resolve(&self, observer: Geodetic<ECEF>) -> ResolvedSiteProfile {

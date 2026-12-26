@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Vallés Puig, Ramon
+schema_version = 1
+name = "ctao-south-planning"
+provenance = """
+CTAO-South planning preset: Paranal-like atmosphere from Siderust \
+AtmosphereProfile::EL_PARANAL used as a planning assumption. This is not yet a \
+dedicated CTA-S aerosol calibration and does not identify the observer as Paranal."""
+surface_pressure_hpa = 744.0
+
+# `MieParams::PARANAL` of Siderust.
+[aerosol]
+optical_depth = 0.05
+wavelength_nm = 550.0
+angstrom_exponent = 1.38

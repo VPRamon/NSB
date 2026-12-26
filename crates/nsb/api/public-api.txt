@@ -364,10 +364,16 @@ pub fn nsb::site::AtmosphericConditions::clear_sky_with_pressure(surface_pressur
 pub fn nsb::site::AtmosphericConditions::from_profile_without_altitude(profile: siderust::atmosphere::profile::AtmosphereProfile) -> Self
 pub fn nsb::site::AtmosphericConditions::generic_clear_sky(location: siderust::coordinates::centers::Geodetic<affn::frames::astro::ECEF>) -> Self
 pub fn nsb::site::AtmosphericConditions::paranal_average() -> Self
+pub struct nsb::site::CustomSite
+impl nsb::site::SiteProfileTag for nsb::site::CustomSite
+pub const nsb::site::CustomSite::NAME: &'static str
 pub struct nsb::site::GenericClearSky
 impl nsb::site::SiteProfileTag for nsb::site::GenericClearSky
 pub const nsb::site::GenericClearSky::NAME: &'static str
 pub struct nsb::site::SiteProfile<P: nsb::site::SiteProfileTag>
+impl nsb::site::SiteProfile<nsb::site::CustomSite>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: siderust::atmosphere::mie::MieParams, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::from_toml(text: &str) -> nsb::Result<Self>
 impl nsb::site::SiteProfile<nsb::site::GenericClearSky>
 pub fn nsb::site::SiteProfile<nsb::site::GenericClearSky>::generic_clear_sky() -> Self
 impl<P: nsb::site::SiteProfileTag> nsb::site::SiteProfile<P>
@@ -383,6 +389,8 @@ impl<P: nsb::site::SiteProfileTag> core::fmt::Debug for nsb::site::SiteProfile<P
 pub fn nsb::site::SiteProfile<P>::fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub trait nsb::site::SiteProfileTag: 'static
 pub const nsb::site::SiteProfileTag::NAME: &'static str
+impl nsb::site::SiteProfileTag for nsb::site::CustomSite
+pub const nsb::site::CustomSite::NAME: &'static str
 impl nsb::site::SiteProfileTag for nsb::site::GenericClearSky
 pub const nsb::site::GenericClearSky::NAME: &'static str
 pub mod nsb::solar_activity
@@ -1088,6 +1096,9 @@ pub nsb::RestrictedBandResult::integrated: qtty_core::units::radiometry::Photons
 pub nsb::RestrictedBandResult::lower: qtty_core::units::length::Nanometers
 pub nsb::RestrictedBandResult::upper: qtty_core::units::length::Nanometers
 pub struct nsb::SiteProfile<P: nsb::site::SiteProfileTag>
+impl nsb::site::SiteProfile<nsb::site::CustomSite>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: siderust::atmosphere::mie::MieParams, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::from_toml(text: &str) -> nsb::Result<Self>
 impl nsb::site::SiteProfile<nsb::site::GenericClearSky>
 pub fn nsb::site::SiteProfile<nsb::site::GenericClearSky>::generic_clear_sky() -> Self
 impl<P: nsb::site::SiteProfileTag> nsb::site::SiteProfile<P>
@@ -1151,6 +1162,8 @@ pub const nsb::SIDERUST_SOURCE: &str
 pub const nsb::SIDERUST_VERSION: &str
 pub trait nsb::SiteProfileTag: 'static
 pub const nsb::SiteProfileTag::NAME: &'static str
+impl nsb::site::SiteProfileTag for nsb::site::CustomSite
+pub const nsb::site::CustomSite::NAME: &'static str
 impl nsb::site::SiteProfileTag for nsb::site::GenericClearSky
 pub const nsb::site::GenericClearSky::NAME: &'static str
 pub type nsb::HorizontalTarget = affn::spherical::direction::Direction<affn::frames::astro::Horizontal>

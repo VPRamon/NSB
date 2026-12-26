@@ -6,17 +6,24 @@
 //! calibrates the airglow. That takes measurements at the site: see `airglow_calibration`.
 
 use chrono::{DateTime, Utc};
-use nsb::site::AtmosphericConditions;
-use nsb::{NsbEvaluator, NsbModelConfig, PointQuery, SiteProfile, SiteProfileTag, Target, DEG};
+use nsb::{NsbEvaluator, NsbModelConfig, PointQuery, SiteProfile, Target, DEG};
 use siderust::coordinates::{centers::Geodetic, frames::ECEF};
-use siderust::qtty::{Degrees, Hectopascals, Kilometers, Meters, OpticalDepths};
+use siderust::qtty::{Degrees, Meters};
 use tempoch::{Time, UTC};
 
-struct MyObservatory;
+/// Your own values, with a note about where they come from. The command line and Python
+/// read the same text from a file.
+const MY_OBSERVATORY: &str = r#"
+schema_version = 1
+name = "my-observatory"
+provenance = "Typical pressure and aerosol of an invented site."
+surface_pressure_hpa = 920.0
 
-impl SiteProfileTag for MyObservatory {
-    const NAME: &'static str = "my-observatory";
-}
+[aerosol]
+optical_depth = 0.12
+wavelength_nm = 550.0
+angstrom_exponent = 1.3
+"#;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let time: DateTime<Utc> = "2026-01-19T23:00:00Z".parse()?;
@@ -28,17 +35,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // By default the pressure follows from the height and the aerosol is that of Paranal.
     let generic = NsbModelConfig::generic_clear_sky();
-
-    // Your own values, with a note about where they come from.
-    let mut atmosphere = AtmosphericConditions::clear_sky_with_pressure(Hectopascals::new(920.0))?;
-    atmosphere.mie_params.tau0 = OpticalDepths::new(0.12);
-    let own = NsbModelConfig::generic_clear_sky().with_site_profile(
-        SiteProfile::<MyObservatory>::planning(
-            Kilometers::new(0.8),
-            atmosphere,
-            "typical pressure and aerosol of an invented site",
-        )?,
-    );
+    let own = NsbModelConfig::generic_clear_sky()
+        .with_site_profile(SiteProfile::from_toml(MY_OBSERVATORY)?);
 
     for config in [generic, own] {
         println!(

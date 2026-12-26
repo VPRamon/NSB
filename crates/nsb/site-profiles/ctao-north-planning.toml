@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Vallés Puig, Ramon
+schema_version = 1
+name = "ctao-north-planning"
+provenance = """
+CTAO-North planning preset: representative ORM/La Palma altitude, fixed planning \
+pressure, Siderust default Rayleigh scale height, and bundled Paranal-like clear-sky \
+Mie parameterization. This is not yet a validated CTA-N aerosol calibration and does \
+not identify the observer as ORM."""
+surface_pressure_hpa = 770.0
+
+# `MieParams::PARANAL` of Siderust.
+[aerosol]
+optical_depth = 0.05
+wavelength_nm = 550.0
+angstrom_exponent = 1.38

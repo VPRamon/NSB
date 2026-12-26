@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! Application-layer scientific site-profile presets.
+//! Built-in site profiles, by name.
 //!
-//! Observatory coordinates live in `data/observatories.toml`. Scientific
-//! atmospheric/profile assumptions live here so the core `nsb` crate stays free
-//! of observatory catalogs. Adding MAGIC, H.E.S.S., or a caller-defined profile
-//! means extending this module (or loading equivalent data), not changing
-//! `crates/nsb`.
+//! Observatory coordinates live in `data/observatories.toml`. The atmospheres of the CTAO
+//! presets are files in `crates/nsb/site-profiles`, in the format that users write for
+//! their own site, so the core crate stays free of observatory names. The Python binding
+//! reads the same files.
 
-use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
+use nsb::site::{CustomSite, SiteProfile};
 use nsb::{GenericClearSky, NsbModelConfig};
-use siderust::qtty::{Hectopascals, Kilometers};
 
 /// CLI / data-layer name for the generic clear-sky profile.
 pub const GENERIC_CLEAR_SKY: &str = "generic-clear-sky";
@@ -18,61 +16,26 @@ pub const GENERIC_CLEAR_SKY: &str = "generic-clear-sky";
 pub const CTA_NORTH: &str = "cta-north";
 /// CLI name for the CTAO-South planning profile.
 pub const CTA_SOUTH: &str = "cta-south";
-
-/// Type-level identity for the CTAO-North application planning preset.
-pub struct CtaNorth;
-
-impl SiteProfileTag for CtaNorth {
-    const NAME: &'static str = "ctao-north-planning";
-}
-
-/// Type-level identity for the CTAO-South application planning preset.
-pub struct CtaSouth;
-
-impl SiteProfileTag for CtaSouth {
-    const NAME: &'static str = "ctao-south-planning";
-}
+/// The main name of each built-in profile.
+pub const NAMES: [&str; 3] = [GENERIC_CLEAR_SKY, CTA_NORTH, CTA_SOUTH];
 
 /// CTAO-North planning assumptions (not an observatory identity).
-///
-/// Preserves the historical core-library planning pressure (770 hPa),
-/// representative 2.2 km altitude, Paranal-like clear-sky Mie parameters, and
-/// `PlanningPreset` maturity.
-pub fn ctao_north_planning() -> SiteProfile<CtaNorth> {
-    SiteProfile::<CtaNorth>::planning(
-        Kilometers::new(2.2),
-        AtmosphericConditions::clear_sky_with_pressure(Hectopascals::new(770.0))
-            .expect("CTAO-North pressure is physical"),
-        concat!(
-            "CTAO-North planning preset: representative ORM/La Palma ",
-            "altitude, fixed planning pressure, Siderust default ",
-            "Rayleigh scale height, and bundled Paranal-like clear-sky ",
-            "Mie parameterization. This is not yet a validated CTA-N ",
-            "aerosol calibration and does not identify the observer as ORM."
-        ),
-    )
+pub fn ctao_north_planning() -> SiteProfile<CustomSite> {
+    SiteProfile::from_toml(include_str!(
+        "../../nsb/site-profiles/ctao-north-planning.toml"
+    ))
     .expect("built-in CTAO-North profile is valid")
 }
 
 /// CTAO-South planning assumptions (not an observatory identity).
-///
-/// Preserves the historical Paranal-like `EL_PARANAL` atmospheric alias,
-/// representative 2.1 km altitude, and `PlanningPreset` maturity.
-pub fn ctao_south_planning() -> SiteProfile<CtaSouth> {
-    SiteProfile::<CtaSouth>::planning(
-        Kilometers::new(2.1),
-        AtmosphericConditions::paranal_average(),
-        concat!(
-            "CTAO-South planning preset: Paranal-like atmosphere from ",
-            "Siderust AtmosphereProfile::EL_PARANAL used as a planning ",
-            "assumption. This is not yet a dedicated CTA-S aerosol ",
-            "calibration and does not identify the observer as Paranal."
-        ),
-    )
+pub fn ctao_south_planning() -> SiteProfile<CustomSite> {
+    SiteProfile::from_toml(include_str!(
+        "../../nsb/site-profiles/ctao-south-planning.toml"
+    ))
     .expect("built-in CTAO-South profile is valid")
 }
 
-/// Apply a runtime CLI token by constructing the corresponding typed profile.
+/// Select a built-in profile by one of its names.
 pub fn apply(config: NsbModelConfig, name: &str) -> Option<NsbModelConfig> {
     match name {
         GENERIC_CLEAR_SKY | "generic" => {

@@ -114,8 +114,9 @@ cargo run --locked -p nsb-cli -- sites show CTAO-S
 Named locations come from the composed catalog: Siderust builtins plus NSB's
 bundled `[[observatory]]` extensions. Aliases are CLI conveniences only. Every
 observatory uses the generic clear-sky profile unless `--site-profile` selects
-another NSB planning profile explicitly. CTAO-N is distinct from ORM, and
-CTAO-S is distinct from Paranal.
+another NSB planning profile or
+[a file with the atmosphere of your site](observatory-customization.md#the-atmosphere-of-your-site).
+CTAO-N is distinct from ORM, and CTAO-S is distinct from Paranal.
 
 Location and scientific profile are deliberately independent. For example,
 `--site PARANAL --site-profile cta-south` is technically valid when explicitly

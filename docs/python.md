@@ -111,16 +111,27 @@ contribution change with time. `ThresholdQuery` accepts the same horizontal
 target. Adaptive discovery is not a mathematical certificate; certified search
 rejects unsupported dynamic Starlight certificates.
 
-`SiteProfile` is a Python application-layer selector enum (`GENERIC_CLEAR_SKY`,
-`CTA_NORTH`, `CTA_SOUTH`). Each variant constructs a typed Rust
-`SiteProfile<P>` with a binding-local `SiteProfileTag` marker before
-`NsbModelConfig::with_site_profile` erases the type. CTAO North/South are
-convenience presets only; the generic Rust public API exports
-`SiteProfileTag`, `SiteProfile<P>`, and `GenericClearSky` — not CTAO markers.
-Inspect the selected Python profile via the `config.site_profile` property and
-`config.site_profile.as_str()`. The Rust-only
-`NsbModelConfig::site_profile_name()` metadata getter is not separately
-exposed by the Python binding.
+`SiteProfile` describes the atmosphere of a site. `SiteProfile.GENERIC_CLEAR_SKY` is the
+default, and `CTA_NORTH` and `CTA_SOUTH` are planning presets. For your own site, give
+the pressure and the aerosol:
+
+```python
+profile = nsb.SiteProfile(
+    "my-observatory-clear",
+    provenance="Barometer and sun photometer of the site, clear nights of 2025.",
+    surface_pressure_hpa=920.0,  # without it: from the height of the observer
+    aerosol_optical_depth=0.12,
+    aerosol_wavelength_nm=550.0,
+    angstrom_exponent=1.3,
+)
+config = nsb.NsbModelConfig.generic_clear_sky().with_site_profile(profile)
+```
+
+`nsb.SiteProfile.from_toml(text)` reads the same values from the
+[file that the command line uses](user-guide/observatory-customization.md#the-atmosphere-of-your-site).
+A value outside its limits raises `nsb.OutOfRangeError`, and a file with an unknown or
+missing field raises `nsb.DataParseError`. `config.site_profile` returns the selected
+profile, with `as_str()` for its name and `provenance` for its note and values.
 
 `ComponentMask` exposes named component flags and bitwise composition. Raw bit construction is not part of the public Python API.
 

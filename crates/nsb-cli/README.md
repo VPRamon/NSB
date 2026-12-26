@@ -65,10 +65,10 @@ default effective catalog is Siderust builtins extended by
 `crates/nsb-presets/data/observatories.toml` (CTAO-N/S, H.E.S.S., MAGIC, FACT,
 VERITAS, FAST, GTC, …). Pass `--observatory-catalog <path>` to `point`,
 `window`, or `sites` to **replace** that effective catalog for the command.
-NSB aliases are naming conveniences only, and `--site-profile` independently
-selects `generic-clear-sky`, `cta-north`, or `cta-south` scientific assumptions
-from the application-layer catalog in `src/site_profiles.rs` (not from the core
-`nsb` public API).
+NSB aliases are naming conveniences only. `--site-profile` independently selects the
+atmosphere: `generic-clear-sky`, `cta-north`, `cta-south`, or a TOML file with the
+pressure and aerosol of
+[your own site](../../docs/user-guide/observatory-customization.md#the-atmosphere-of-your-site).
 
 ## Production starlight
 

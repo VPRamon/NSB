@@ -2,102 +2,86 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use pyo3::prelude::*;
 
-use crate::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
+use super::errors::to_py_err;
+use crate::site::{SiteProfile, SiteProfileConfig};
 use crate::{
-    AirglowModel, ComponentMask, GenericClearSky, MoonlightModel, NsbModelConfig,
-    StarlightExtinction, StarlightSpectrum, ZodiacalExtinction,
+    AirglowModel, ComponentMask, MoonlightModel, StarlightExtinction, StarlightSpectrum,
+    ZodiacalExtinction,
 };
-use siderust::qtty::{Hectopascals, Kilometers};
+use siderust::atmosphere::MieParams;
+use siderust::qtty::{Hectopascals, Nanometers, OpticalDepths};
 
-/// Python-layer selector for the application presets exposed by the binding.
+/// Atmosphere of a site, with a name and a note about its origin.
 ///
-/// CTAO variants intentionally live at this dynamic binding boundary rather
-/// than in the generic Rust public API. Each value constructs a typed profile
-/// before the configuration erases its type internally.
-#[pyclass(
-    name = "SiteProfile",
-    eq,
-    frozen,
-    rename_all = "SCREAMING_SNAKE_CASE",
-    module = "nsb",
-    from_py_object
-)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::python) enum PySiteProfile {
-    GenericClearSky,
-    CtaNorth,
-    CtaSouth,
-}
+/// The CTAO presets live at this binding boundary rather than in the generic Rust API.
+#[pyclass(name = "SiteProfile", eq, frozen, module = "nsb", from_py_object)]
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::python) struct PySiteProfile(pub(super) SiteProfileConfig);
 
+#[pymethods]
+#[allow(non_snake_case)]
 impl PySiteProfile {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::GenericClearSky => "generic-clear-sky",
-            Self::CtaNorth => "ctao-north-planning",
-            Self::CtaSouth => "ctao-south-planning",
-        }
+    #[classattr]
+    fn GENERIC_CLEAR_SKY() -> Self {
+        Self(SiteProfile::generic_clear_sky().erase())
     }
 
-    pub(crate) fn apply(self, config: NsbModelConfig) -> NsbModelConfig {
-        match self {
-            Self::GenericClearSky => {
-                config.with_site_profile(SiteProfile::<GenericClearSky>::generic_clear_sky())
-            }
-            Self::CtaNorth => config.with_site_profile(ctao_north_planning()),
-            Self::CtaSouth => config.with_site_profile(ctao_south_planning()),
-        }
+    #[classattr]
+    fn CTA_NORTH() -> PyResult<Self> {
+        Self::from_toml(include_str!(
+            "../../../site-profiles/ctao-north-planning.toml"
+        ))
     }
 
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "generic-clear-sky" => Some(Self::GenericClearSky),
-            "ctao-north-planning" => Some(Self::CtaNorth),
-            "ctao-south-planning" => Some(Self::CtaSouth),
-            _ => None,
-        }
+    #[classattr]
+    fn CTA_SOUTH() -> PyResult<Self> {
+        Self::from_toml(include_str!(
+            "../../../site-profiles/ctao-south-planning.toml"
+        ))
     }
-}
 
-struct PythonCtaNorth;
+    /// Without `surface_pressure_hpa`, the pressure follows from the height of the observer.
+    #[new]
+    #[pyo3(signature = (name, *, provenance, aerosol_optical_depth, aerosol_wavelength_nm, angstrom_exponent, surface_pressure_hpa=None))]
+    fn new(
+        name: String,
+        provenance: String,
+        aerosol_optical_depth: f64,
+        aerosol_wavelength_nm: f64,
+        angstrom_exponent: f64,
+        surface_pressure_hpa: Option<f64>,
+    ) -> PyResult<Self> {
+        let aerosol = MieParams {
+            tau0: OpticalDepths::new(aerosol_optical_depth),
+            alpha: -angstrom_exponent,
+            lambda_ref: Nanometers::new(aerosol_wavelength_nm),
+        };
+        let pressure = surface_pressure_hpa.map(Hectopascals::new);
+        SiteProfile::custom(name, pressure, aerosol, provenance)
+            .map(|profile| Self(profile.erase()))
+            .map_err(to_py_err)
+    }
 
-impl SiteProfileTag for PythonCtaNorth {
-    const NAME: &'static str = "ctao-north-planning";
-}
+    /// Read the text of a site-profile file.
+    #[staticmethod]
+    fn from_toml(text: &str) -> PyResult<Self> {
+        SiteProfile::from_toml(text)
+            .map(|profile| Self(profile.erase()))
+            .map_err(to_py_err)
+    }
 
-struct PythonCtaSouth;
+    fn as_str(&self) -> &str {
+        self.0.name()
+    }
 
-impl SiteProfileTag for PythonCtaSouth {
-    const NAME: &'static str = "ctao-south-planning";
-}
+    #[getter]
+    fn provenance(&self) -> &str {
+        self.0.atmosphere_provenance()
+    }
 
-fn ctao_north_planning() -> SiteProfile<PythonCtaNorth> {
-    SiteProfile::<PythonCtaNorth>::planning(
-        Kilometers::new(2.2),
-        AtmosphericConditions::clear_sky_with_pressure(Hectopascals::new(770.0))
-            .expect("CTAO-North pressure is physical"),
-        concat!(
-            "CTAO-North planning preset: representative ORM/La Palma ",
-            "altitude, fixed planning pressure, Siderust default Rayleigh scale height, ",
-            "and bundled Paranal-like clear-sky Mie parameterization. This is not ",
-            "yet a validated CTA-N aerosol calibration and does not identify the ",
-            "observer as ORM."
-        ),
-    )
-    .expect("Python CTAO-North profile is valid")
-}
-
-fn ctao_south_planning() -> SiteProfile<PythonCtaSouth> {
-    SiteProfile::<PythonCtaSouth>::planning(
-        Kilometers::new(2.1),
-        AtmosphericConditions::paranal_average(),
-        concat!(
-            "CTAO-South planning preset: Paranal-like atmosphere from Siderust ",
-            "AtmosphereProfile::EL_PARANAL used as a planning assumption. This is ",
-            "not yet a dedicated CTA-S aerosol calibration and does not identify ",
-            "the observer as Paranal."
-        ),
-    )
-    .expect("Python CTAO-South profile is valid")
+    fn __repr__(&self) -> String {
+        format!("SiteProfile('{}')", self.0.name())
+    }
 }
 
 macro_rules! selector_methods {
@@ -116,7 +100,6 @@ macro_rules! selector_methods {
     };
 }
 
-selector_methods!(PySiteProfile, "SiteProfile");
 selector_methods!(MoonlightModel, "MoonlightModel");
 selector_methods!(AirglowModel, "AirglowModel");
 selector_methods!(ZodiacalExtinction, "ZodiacalExtinction");
@@ -169,22 +152,24 @@ pub(in crate::python) fn install_component_mask_constants(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::site::CalibrationStatus;
+    use crate::site::{CalibrationStatus, CustomSite};
+    use crate::NsbModelConfig;
 
     #[test]
-    fn python_ctao_selectors_resolve_to_planning_specs() {
-        for selector in [PySiteProfile::CtaNorth, PySiteProfile::CtaSouth] {
-            let config = selector.apply(NsbModelConfig::generic_clear_sky());
-            assert_eq!(config.site_profile_name(), selector.as_str());
+    fn python_ctao_presets_are_planning_profiles() {
+        for (preset, name) in [
+            (PySiteProfile::CTA_NORTH(), "ctao-north-planning"),
+            (PySiteProfile::CTA_SOUTH(), "ctao-south-planning"),
+        ] {
+            let config =
+                NsbModelConfig::generic_clear_sky()
+                    .with_site_profile(SiteProfile::<CustomSite>::from_config(preset.unwrap().0));
+            assert_eq!(config.site_profile_name(), name);
             assert_eq!(
                 config.airglow_calibration_status(),
                 CalibrationStatus::PlanningPreset
             );
             assert!(!config.is_airglow_site_calibrated());
-            assert_eq!(
-                PySiteProfile::from_name(config.site_profile_name()),
-                Some(selector)
-            );
         }
     }
 }

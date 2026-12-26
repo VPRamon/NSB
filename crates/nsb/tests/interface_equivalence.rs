@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use chrono::{DateTime, Utc};
 use nsb::{
-    AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, Observer, PointQuery,
+    AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, Observer, PointQuery, SiteProfile,
     SolarFluxUnits, DEG,
 };
 use serde_json::{json, Value};
@@ -39,9 +39,12 @@ fn point(document: &Value, case: &Value) -> Result<Value> {
             _ => return Err("unsupported fixture component".into()),
         };
     }
-    let config = NsbModelConfig::generic_clear_sky()
+    let mut config = NsbModelConfig::generic_clear_sky()
         .with_airglow_model(AirglowModel::ParanalPalaceV1)
         .with_solar_radio_flux(SolarFluxUnits::new(number(case, "sfu")?));
+    if let Some(text) = case["site_profile_toml"].as_str() {
+        config = config.with_site_profile(SiteProfile::from_toml(text)?);
+    }
     let evaluator = NsbEvaluator::with_config(config)?;
     let query = PointQuery::new(observer, time, target).with_components(mask);
     let result = evaluator.evaluate(&query)?;

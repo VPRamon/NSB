@@ -29,6 +29,9 @@ tag-triggered publication workflow succeeds.
 - An airglow calibration file stays valid while its replayed fit agrees with it
   within a thousandth of the uncertainty. The limit was 10⁻¹² of each value, so any
   correction of the model, however small, would have asked for a new fit.
+- `nsb.SiteProfile` is a class with the same three constants, not an enumeration.
+  `config.site_profile` works for every profile. It was an error after
+  `with_airglow_calibration_toml`.
 
 ### Added
 
@@ -54,6 +57,11 @@ tag-triggered publication workflow succeeds.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223). It needs Rust 1.95; the
   other crates keep Rust 1.89.
+- The atmosphere of your own observatory from a TOML file, with its pressure and
+  aerosol: `--site-profile FILE.toml` in the CLI, `SiteProfile::from_toml` in Rust and
+  `nsb.SiteProfile.from_toml` in Python. `SiteProfile::custom` and
+  `nsb.SiteProfile(…)` take the same values as arguments. The CLI and Python could only
+  choose among three built-in profiles (#38).
 - Example programs for the common questions: the brightness in one direction, the dark
   hours of a target, the share of each source of light, your own observatory, and the
   models and data behind a result (#125). `crates/nsb/examples/README.md` lists them.

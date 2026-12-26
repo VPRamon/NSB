@@ -62,7 +62,7 @@ pub(crate) fn model_config(
     };
     let mut config = args
         .site_profile
-        .apply(NsbModelConfig::generic_clear_sky())
+        .apply(NsbModelConfig::generic_clear_sky())?
         .with_moonlight_model(moonlight_model);
     config = match args.airglow_model {
         crate::cli::AirglowModelArg::Automatic => config,
