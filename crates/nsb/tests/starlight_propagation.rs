@@ -9,14 +9,16 @@ mod common;
 
 use chrono::{DateTime, Utc};
 use common::starlight_test_provenance;
-use nsb::components::starlight::StarlightMap;
+use nsb::components::starlight::{StarlightMap, StarlightPixel};
 use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
+use nsb::units::radiometry::S10s;
 use nsb::{
     ComponentCalibrationStatus, ComponentMask, HorizontalTarget, NsbComponent, NsbEvaluator,
     NsbModelConfig, PointQuery, StarlightExtinction, StarlightProduct, Target, TargetDirection,
     ThresholdQuery, DEG,
 };
 use siderust::catalogs::observatories::EL_PARANAL;
+use siderust::healpix::{HealpixGrid, HealpixOrdering, Nside};
 use siderust::qtty::{Degrees, Second};
 use tempoch::{Period, Time, UTC};
 
@@ -120,6 +122,55 @@ fn altitude_factors_reproduce_the_evaluation() {
     assert!(ground
         .starlight_propagation(observer, Degrees::new(f64::NAN))
         .is_err());
+}
+
+/// The prediction is linear in the map. Its response to the error of each pixel,
+/// or to that of all of them at once, is then the exact uncertainty of an
+/// independent error or of a shared one.
+#[test]
+fn uncertainties_are_the_response_to_the_errors_of_the_map() {
+    const PIXELS: usize = 192;
+    let statistical = |i: usize| 0.004 * (1 + i % 3) as f64;
+    let systematic = |i: usize| 0.003 * (1 + i % 5) as f64;
+    let at_ground = |error: &dyn Fn(usize) -> f64| {
+        let grid = HealpixGrid::new(Nside::new(4).unwrap(), HealpixOrdering::Ring).unwrap();
+        let pixels = (0..PIXELS)
+            .map(|i| {
+                let value = 0.1 + 0.05 * (i as f64).sin() + error(i);
+                let [sigma, shared] = [statistical(i), systematic(i)];
+                let [value, sigma, shared, total] =
+                    [value, sigma, shared, sigma.hypot(shared)].map(Radiance::new);
+                StarlightPixel::new(value, S10s::new(0.0), S10s::new(0.0))
+                    .with_uncertainties(sigma, shared, total)
+            })
+            .collect();
+        let map = StarlightMap::from_healpix(grid, pixels, starlight_test_provenance()).unwrap();
+        let config = NsbModelConfig::generic_clear_sky()
+            .with_starlight_product(StarlightProduct::with_experimental_map(map));
+        let target = HorizontalTarget::new(Degrees::new(30.0), Degrees::new(200.0));
+        let evaluator = NsbEvaluator::with_config(config).unwrap();
+        starlight(&evaluator, utc("2026-06-14T04:15:00Z"), target)
+    };
+    let nominal = at_ground(&|_| 0.0);
+    let response = |error: &dyn Fn(usize) -> f64| {
+        at_ground(error).integrated.value() - nominal.integrated.value()
+    };
+    let independent = (0..PIXELS)
+        .map(|k| response(&|i| if i == k { statistical(i) } else { 0.0 }).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let shared = response(&systematic);
+    let close = |actual: Option<Radiance>, expected: f64, tolerance: f64| {
+        let actual = actual.unwrap().value();
+        assert!(
+            (actual / expected - 1.0).abs() < tolerance,
+            "{actual} {expected}"
+        );
+    };
+    // The formula leaves out that the pixel is 1/192 of the mean.
+    close(nominal.statistical_uncertainty, independent, 2e-3);
+    close(nominal.systematic_uncertainty, shared, 1e-9);
+    close(nominal.total_uncertainty, independent.hypot(shared), 2e-3);
 }
 
 #[test]

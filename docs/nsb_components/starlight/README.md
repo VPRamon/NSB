@@ -54,8 +54,13 @@ L_ground(pixel, z) = L_toa(pixel) · T(z) + mean(L_toa) · S(z)
   reference, a 5772 K Planck curve, is used instead.
 
 B/V diagnostics, when the map has them, use the factors at 445 and 551 nm.
-Map uncertainties go through the same factors and are added linearly. They do
-not include the error of the propagation itself.
+
+Map uncertainties go through the same factors. Statistical errors of different
+pixels are independent and add in quadrature, so they almost vanish in the mean:
+in the bundled map a pixel has 0.6 % (median) and the mean 0.017 %. Systematic
+errors add linearly, as errors that every pixel shares, and the mean keeps 6.3 %.
+Neither includes the error of the propagation itself. The
+[uncertainty contract](uncertainty-contract.md#8-runtime-evaluation) has the details.
 
 For average Paranal conditions:
 

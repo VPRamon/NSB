@@ -181,6 +181,33 @@ for a typical (`p50`) pixel. Either condition indicates a broken uncertainty
 computation (unit error, runaway systematic term, mis-scaled artifact
 coefficient, etc.), not legitimately noisy sky.
 
+## 8. Runtime evaluation
+
+`crates/nsb` turns map values into ground radiance,
+`L_ground = T · L_pixel + S · mean(L)`, and combines their uncertainties with one
+rule (`StarlightOutputs::with_uncertainties_of_sum`), used for the mean over the
+`N` pixels of the map and for the sum of both terms.
+
+| Output field | Meaning | Rule for `Σ wᵢ Lᵢ` |
+| --- | --- | --- |
+| `statistical_uncertainty` | Statistical 1σ of the source measurements | `sqrt(Σ (wᵢ σᵢ)²)`. A source is in one pixel only, so pixels are independent. |
+| `systematic_uncertainty` | Size of the known error models of the map, given as 1σ. It is not the width of a confidence interval. | `Σ wᵢ σᵢ`. This is exact for the bundled map, which declares its systematic part `global-correlated` (with the simplification of section 5). For a map that does not say, it is an upper limit. |
+| `total_uncertainty` | Both together | `hypot(statistical, Σ wᵢ rᵢ)`, where `rᵢ = sqrt(totalᵢ² − statisticalᵢ²)` is everything in the map total that is not statistical. For the bundled map `rᵢ` is the systematic part. |
+
+What these fields leave out:
+
+- The error of the propagation model: assumed spectrum, uniform diffuse sky,
+  aerosols, pressure. No calibrated value exists, so it is stated in the
+  [runtime guide](README.md#atmospheric-propagation) and not given as a number.
+- The covariance between a pixel and the mean that contains it, a relative
+  `S / (N · T)` of the statistical part: about 10⁻⁶ for the bundled map.
+- Any covariance between wavelengths. Sub-bands therefore report no uncertainty,
+  which means unknown and not zero.
+
+`uncertainties_are_the_response_to_the_errors_of_the_map` in
+`crates/nsb/tests/starlight_propagation.rs` checks the rule without its formulas:
+it changes one pixel at a time, or all together, and evaluates the sky again.
+
 ## Core combination formulas (summary)
 
 These three rules recur at every accumulation boundary in the pipeline
