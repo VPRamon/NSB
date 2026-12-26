@@ -47,7 +47,7 @@ pub struct OxygenF107DomainDiagnostic {
 
 impl OxygenF107DomainDiagnostic {
     /// Scientific interpretation carried by CLI, Python and prose metadata.
-    pub const LIMITATION: &str = "Numerical range only: operational monthly planning inputs, climatology and caller scalars do not establish actual centred-27-day F10.7 training-domain membership.";
+    pub const LIMITATION: &str = "Numerical range only: operational monthly planning inputs, climatology and caller scalars do not establish actual centred-27-day F10.7 training-domain membership. Outside the interval the linear PALACE fit is extrapolated, and stops at zero where it would be negative.";
 
     pub(crate) fn from_resolved(
         solar: &ResolvedSolarActivity,

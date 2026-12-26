@@ -56,6 +56,25 @@ pub(crate) struct PalaceSampleCoefficients {
     residual_sigma: f64,
 }
 
+/// Relative intensity at a solar flux, from the linear PALACE fit.
+///
+/// The fit used 67–166 sfu. Extrapolated far enough, the line of some months and
+/// hours crosses zero. An intensity cannot be negative, so it stops at zero.
+pub(super) fn solar_scale(
+    emitter: &str,
+    relative_mean: f64,
+    slope_per_100_sfu: f64,
+    flux_offset_sfu: f64,
+) -> Result<f64> {
+    let scale = relative_mean * (1.0 + 0.01 * slope_per_100_sfu * flux_offset_sfu);
+    if !scale.is_finite() {
+        return Err(NsbError::OutOfRange(format!(
+            "PALACE {emitter} response is not finite {flux_offset_sfu} sfu from its reference"
+        )));
+    }
+    Ok(scale.max(0.0))
+}
+
 /// Time/F10.7 coefficients that remain fixed across all 351 wavelengths.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PreparedPalaceSample {
@@ -105,19 +124,13 @@ impl AirglowContinuum {
         }; COMPONENT_COUNT];
         for (i, (component, variability)) in self.components.iter().zip(cell.components).enumerate()
         {
-            let scale = variability.relative_mean
-                * (1.0
-                    + 0.01
-                        * variability.solar_slope_per_100_sfu
-                        * (solar_flux_sfu - self.reference_solar_flux_sfu));
-            if !scale.is_finite() || scale < 0.0 {
-                return Err(NsbError::OutOfRange(format!(
-                    "PALACE continuum extrapolation produced a negative/non-finite {} scale at F10.7={solar_flux_sfu} sfu",
-                    component.name
-                )));
-            }
             coefficients[i] = PalaceSampleCoefficients {
-                mean_scale: scale,
+                mean_scale: solar_scale(
+                    &component.name,
+                    variability.relative_mean,
+                    variability.solar_slope_per_100_sfu,
+                    solar_flux_sfu - self.reference_solar_flux_sfu,
+                )?,
                 residual_relative_mean: variability.relative_mean,
                 residual_sigma: variability.residual_sigma,
             };
@@ -490,6 +503,28 @@ mod tests {
                 }
                 assert_eq!(new_mean.to_bits(), old_mean.to_bits(), "mean {sample}");
                 assert_eq!(new_sigma.to_bits(), old_sigma.to_bits(), "sigma {sample}");
+            }
+        }
+    }
+
+    #[test]
+    fn solar_response_stops_at_zero_and_rejects_non_finite_values() {
+        assert_eq!(solar_scale("test", 2.0, -1.0, 50.0).unwrap(), 1.0);
+        assert_eq!(solar_scale("test", 2.0, -1.0, 100.0).unwrap(), 0.0);
+        assert_eq!(solar_scale("test", 2.0, -1.0, 101.0).unwrap(), 0.0);
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(matches!(
+                solar_scale("test", 2.0, -1.0, bad),
+                Err(NsbError::OutOfRange(_))
+            ));
+        }
+        // The first continuum template reaches zero at about 373 sfu.
+        let model = load_builtin_standard().unwrap();
+        for index in 0..CLIMATOLOGY_ROWS {
+            let (month, bin) = (index as u32 / 12 + 1, index % 12 + 1);
+            for sfu in [60.0, 300.0, 400.0] {
+                let (mean, sigma) = model.sample(250, month, bin, sfu).unwrap();
+                assert!(mean >= 0.0 && sigma >= 0.0);
             }
         }
     }

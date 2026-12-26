@@ -8,12 +8,12 @@ use nsb::components::airglow::{
 };
 use nsb::solar_activity::{resolve_f107, SolarActivitySource};
 use nsb::{
-    ComponentMask, NsbComponent, NsbEvaluator, NsbModelConfig, PointQuery, SolarFluxUnits, Target,
-    DEG,
+    ComponentMask, HorizontalTarget, NsbComponent, NsbEvaluator, NsbModelConfig, PointQuery,
+    SolarFluxUnits, Target, DEG,
 };
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
-use siderust::qtty::{Degrees, Meters};
+use siderust::qtty::{Degrees, Meters, Seconds};
 use tempoch::{Time, UTC};
 
 fn observer() -> Geodetic<ECEF> {
@@ -214,4 +214,41 @@ fn dataset_forecast_keeps_temporal_provenance_and_numerical_range_separate() {
         .provenance
         .contains(OxygenF107DomainDiagnostic::LIMITATION));
     assert_eq!(air.metadata.status.as_str(), "experimental");
+}
+
+/// The bundled F10.7 of November and December 2024 is close to 200 sfu. The
+/// linear PALACE fit of the red oxygen lines is negative there early in the
+/// night, and the default evaluation used to fail.
+#[test]
+fn default_airglow_covers_the_nights_of_the_2024_solar_maximum() {
+    let evaluator = NsbEvaluator::new().unwrap();
+    let la_palma = Geodetic::<ECEF>::new_raw(
+        Degrees::new(-17.892),
+        Degrees::new(28.762),
+        Meters::new(2_200.0),
+    );
+    for (site, night) in [
+        (la_palma, "2024-11-15T12:00:00Z"),
+        (la_palma, "2024-12-15T12:00:00Z"),
+        (observer(), "2024-11-01T16:00:00Z"),
+        (observer(), "2024-12-15T16:00:00Z"),
+    ] {
+        let mut dark = 0;
+        for step in 0..72 {
+            let time = parse_time(night) + Seconds::new(1200.0 * f64::from(step));
+            let target = HorizontalTarget::new(80.0 * DEG, 0.0 * DEG);
+            let query = PointQuery::new(site, time, target).with_components(ComponentMask::AIRGLOW);
+            let result = evaluator
+                .evaluate(&query)
+                .unwrap_or_else(|error| panic!("{night} + {step}: {error}"));
+            let air = &result.components[0];
+            let domain = air.metadata.oxygen_f107_domain.as_ref().unwrap();
+            assert_eq!(
+                domain.numerical_range(),
+                OxygenF107NumericalRange::AboveTrainingInterval
+            );
+            dark += i32::from(air.integrated.value() > 0.0);
+        }
+        assert!(dark > 20, "{night}: {dark} dark samples");
+    }
 }

@@ -16,6 +16,11 @@ tag-triggered publication workflow succeeds.
   default Starlight component is now labelled `generic-clear-sky`.
   `StarlightExtinction::None`, `--starlight-extinction none` or
   `nsb.StarlightExtinction.NONE` restore the previous values exactly.
+- Airglow no longer fails when solar activity is high. The linear PALACE fit of the
+  red oxygen lines turns negative above 188 sfu in some months and hours; those
+  lines now count as zero. In November and December 2024 the default evaluation
+  failed for 30 to 100 minutes of every night at La Palma. A sub-band no longer
+  fails because of a line outside it. Results that already worked do not change.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a
