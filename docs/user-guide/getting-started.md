@@ -147,30 +147,10 @@ See [Runtime components](components.md) before changing the default composition.
 
 ## Rust library
 
-The library accepts typed observer, time, and target values directly:
-
-```rust,no_run
-use nsb::{ComponentMask, NsbEvaluator, PointQuery, Target, DEG};
-use siderust::catalogs::observatories;
-
-# fn evaluate(time: tempoch::Time<tempoch::UTC>) -> nsb::Result<()> {
-let evaluator = NsbEvaluator::new()?;
-let result = evaluator.evaluate(
-    &PointQuery::new(
-        observatories::EL_PARANAL.geodetic(),
-        time,
-        Target::new(266.41683 * DEG, -29.00781 * DEG),
-    )
-    .with_components(ComponentMask::ALL),
-)?;
-
-println!("{}", result.integrated);
-for component in &result.components {
-    println!("{}: {}", component.name, component.integrated);
-}
-# Ok(())
-# }
-```
+The library accepts typed observer, time, and target values directly. The
+[README](../../README.md#rust) shows the smallest program. The
+[examples](../../crates/nsb/examples/README.md) find dark hours, separate the
+components, describe your own observatory and show what is behind a result.
 
 Construct one `NsbEvaluator` and reuse it. Immutable calibration tables and
 assets are prepared at evaluator construction rather than reparsed for every

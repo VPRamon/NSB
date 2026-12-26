@@ -7,10 +7,11 @@ use criterion::{criterion_group, BenchmarkId, Criterion, Throughput};
 use nsb::components::starlight::StarlightMap;
 use nsb::components::starlight::StarlightProvenance;
 use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
+use nsb::units::length::Nanometers;
 use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use nsb::{
     AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, PointQuery, StarlightProduct,
-    Target, ThresholdQuery, DEG,
+    StarlightSpectrum, Target, ThresholdQuery, DEG,
 };
 use siderust::catalogs::observatories;
 use siderust::coordinates::centers::Geodetic;
@@ -153,6 +154,29 @@ fn bench_point_components(c: &mut Criterion) {
     group.bench_function("experimental_starlight_lookup", |b| {
         b.iter(|| experimental.evaluate(&starlight).expect("starlight"));
     });
+    group.finish();
+}
+
+/// One direction from 360 to 570 nm, in one band and in seven, as a camera or a
+/// spectrograph integrates it.
+fn bench_band_integration(c: &mut Criterion) {
+    let evaluator = NsbEvaluator::with_config(
+        NsbModelConfig::generic_clear_sky().with_starlight_spectrum(StarlightSpectrum::SolarShape),
+    )
+    .expect("evaluator");
+    let query = point_query(ComponentMask::ALL);
+    let mut group = c.benchmark_group("band_integration");
+    for bands in [1, 7] {
+        let edge = |i: i32| Nanometers::new(360.0 + 210.0 * f64::from(i) / f64::from(bands));
+        group.bench_function(BenchmarkId::from_parameter(bands), |b| {
+            b.iter(|| {
+                for i in 0..bands {
+                    let radiance = evaluator.integrate_band(&query, edge(i), edge(i + 1));
+                    black_box(radiance.expect("band"));
+                }
+            });
+        });
+    }
     group.finish();
 }
 
@@ -454,6 +478,7 @@ fn main() {
 criterion_group!(
     benches,
     bench_point_components,
+    bench_band_integration,
     bench_window_duration_components,
     bench_physical_regimes,
     bench_regression_workloads,

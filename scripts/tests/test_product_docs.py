@@ -44,6 +44,13 @@ class PublicDocumentationTests(unittest.TestCase):
         text = "[site](https://example.org/) [root](../README.md)"
         self.assertEqual(docs.markdown_issues(path, text), [])
 
+    def test_quickstart_is_the_example(self):
+        example = "// Licence\n//! What it does.\n\nuse nsb::DEG;\n\nfn main() {}\n"
+        guide = "# Guide\n\n```rust\nuse nsb::DEG;\n\nfn main() {}\n```\n"
+        self.assertEqual(docs.quickstart_issues("guide", guide, example), [])
+        changed = guide.replace("main() {}", "main() { }")
+        self.assertEqual(len(docs.quickstart_issues("guide", changed, example)), 1)
+
     def test_notebook_structure_and_setup(self):
         path = ROOT / "examples" / "_synthetic-test.ipynb"
         valid = {"nbformat": 4, "cells": [{

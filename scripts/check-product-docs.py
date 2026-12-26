@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CURRENT_MARKDOWN = (
     "README.md",
     "crates/nsb/README.md",
+    "crates/nsb/examples/README.md",
     "crates/nsb-cli/README.md",
     "README_PYPI.md",
     "docs/README.md",
@@ -44,6 +45,9 @@ CURRENT_NOTEBOOKS = (
     "examples/ctao-sky-background.ipynb",
     "examples/airglow-solar-activity.ipynb",
 )
+# The guides that quote this example do it word for word.
+QUICKSTART = "crates/nsb/examples/point_query.rs"
+QUICKSTART_GUIDES = ("README.md", "crates/nsb/README.md")
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 OUTDATED = (
     ("nsb-validation", "historical validation-repository reference"),
@@ -75,6 +79,14 @@ def markdown_issues(path: Path, text: str) -> list[str]:
             line = text.count("\n", 0, match.start()) + 1
             problems.append(f"{relative}:{line}: missing local link {target}")
     return problems
+
+
+def quickstart_issues(name: str, text: str, example: str) -> list[str]:
+    """A guide shows the example without the comments at its top."""
+    program = re.sub(r"\A(//.*\n)*\n", "", example)
+    if f"```rust\n{program}```\n" in text:
+        return []
+    return [f"{name}: the Rust quickstart is not the program of {QUICKSTART}"]
 
 
 def notebook_issues(path: Path, nb: dict) -> list[str]:
@@ -126,6 +138,10 @@ def check() -> list[str]:
             problems.append(f"{name}: current guide is missing")
             continue
         problems.extend(markdown_issues(path, path.read_text(encoding="utf-8")))
+
+    example = (ROOT / QUICKSTART).read_text(encoding="utf-8")
+    for name in QUICKSTART_GUIDES:
+        problems.extend(quickstart_issues(name, (ROOT / name).read_text(encoding="utf-8"), example))
 
     for name in CURRENT_NOTEBOOKS:
         path = ROOT / name

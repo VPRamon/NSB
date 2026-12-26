@@ -125,36 +125,15 @@ command. NSB aliases are applied only when their target name exists in the
 active catalog. Custom observatories default to `generic-clear-sky` unless
 `--site-profile` is set.
 
-Rust applications construct CTAO planning assumptions with application-layer
-`SiteProfileTag` markers (the shared module
-`crates/nsb-presets/src/site_profiles.rs` is the reference implementation):
+A Rust application defines its own marker type, which names the profile, and gives the
+atmosphere with a note about its origin. The example
+[`custom_observatory`](../../crates/nsb/examples/custom_observatory.rs) compares such a
+profile with the generic one.
 
-```rust,no_run
-use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
-use nsb::{NsbEvaluator, NsbModelConfig};
-use siderust::qtty::Kilometers;
-
-# struct CtaSouth;
-# impl SiteProfileTag for CtaSouth {
-#     const NAME: &'static str = "ctao-south-planning";
-# }
-# fn build() -> nsb::Result<()> {
-let south = SiteProfile::<CtaSouth>::planning(
-    Kilometers::new(2.1),
-    AtmosphericConditions::paranal_average(),
-    "CTAO-South planning preset ...",
-)?;
-let evaluator = NsbEvaluator::with_config(
-    NsbModelConfig::generic_clear_sky().with_site_profile(south),
-)?;
-# let _ = evaluator;
-# Ok(())
-# }
-```
-
-Integrators outside `nsb-cli` follow the same pattern with their own marker
-types. See [CTAO site-profile assumptions](../specifications/ctao-site-profiles.md)
-for preset details, pressure, aerosol, and airglow limitations.
+The CTAO presets are built in the same way in
+`crates/nsb-presets/src/site_profiles.rs`. See
+[CTAO site-profile assumptions](../specifications/ctao-site-profiles.md)
+for their pressure, aerosol, and airglow limitations.
 
 ## Level 3: adjust supported runtime parameters
 

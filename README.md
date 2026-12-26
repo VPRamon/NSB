@@ -123,39 +123,31 @@ model. The chosen night-time target lies within Oxygen's zenith-distance
 ```rust
 use chrono::{DateTime, Utc};
 use nsb::{NsbEvaluator, PointQuery, Target, DEG};
-use siderust::coordinates::centers::Geodetic;
-use siderust::coordinates::frames::ECEF;
+use siderust::coordinates::{centers::Geodetic, frames::ECEF};
 use siderust::qtty::{Degrees, Meters};
 use tempoch::{Time, UTC};
 
-fn main() -> nsb::Result<()> {
-    let utc = DateTime::parse_from_rfc3339("2026-06-19T03:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc);
-
-    let query = PointQuery::new(
-        Geodetic::<ECEF>::new_raw(
-            Degrees::new(-70.31634),
-            Degrees::new(-24.683427),
-            Meters::new(2184.6),
-        ),
-        Time::<UTC>::from_chrono(utc),
-        Target::new(266.41683 * DEG, -29.00781 * DEG),
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let time: DateTime<Utc> = "2026-06-19T03:00:00Z".parse()?;
+    let observer = Geodetic::<ECEF>::new_raw(
+        Degrees::new(-70.31634),
+        Degrees::new(-24.683427),
+        Meters::new(2184.6),
     );
+    let target = Target::new(266.41683 * DEG, -29.00781 * DEG);
 
+    let query = PointQuery::new(observer, Time::<UTC>::from_chrono(time), target);
     let result = NsbEvaluator::new()?.evaluate(&query)?;
     println!("NSB: {:.3e} ph/(cm² ns sr)", result.integrated.value());
     Ok(())
 }
 ```
 
-The equivalent, CI-compiled example can be run from a checkout:
-
-```bash
-cargo run --locked -p nsb --example point_query
-```
-
-See [more Rust examples](examples/README.md) and the [Rust API documentation](https://docs.rs/nsb).
+This is the example [`point_query`](crates/nsb/examples/point_query.rs). Run it from a
+checkout with `cargo run --locked -p nsb --example point_query`. The
+[other examples](crates/nsb/examples/README.md) find dark hours, separate the sources of
+light, describe your own observatory and show what is behind a result. See also the
+[Rust API documentation](https://docs.rs/nsb).
 NSB uses Siderust and Tempoch types at its public Rust boundaries.
 
 ### CLI

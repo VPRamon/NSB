@@ -1,62 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+//! When the sky towards a target is dark enough during one week.
+
 use chrono::{DateTime, Utc};
-use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
-use nsb::{AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, Target, ThresholdQuery, DEG};
+use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
+use nsb::{NsbEvaluator, Target, ThresholdQuery, DEG};
 use siderust::catalogs::observatories;
+use siderust::qtty::Degrees;
 use tempoch::{Period, Time, UTC};
 
-fn main() -> nsb::Result<()> {
-    let start = parse_utc("2023-09-04T00:00:00Z");
-    let end = parse_utc("2023-09-04T12:00:00Z");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let start: DateTime<Utc> = "2026-06-15T12:00:00Z".parse()?;
+    let end: DateTime<Utc> = "2026-06-22T12:00:00Z".parse()?;
 
     let query = ThresholdQuery::new(
         observatories::EL_PARANAL.geodetic(),
         Target::new(266.41683 * DEG, -29.00781 * DEG),
-        Period::new(start, end),
-        BandPhotonRadiance::new(0.21),
+        Period::new(
+            Time::<UTC>::from_chrono(start),
+            Time::<UTC>::from_chrono(end),
+        ),
+        Radiance::new(0.4),
     )
-    .with_components(ComponentMask::ZODIACAL | ComponentMask::AIRGLOW);
+    // Astronomical night, which is also the default.
+    .with_sun_altitude_ceiling(Some(Degrees::new(-18.0)))
+    // The default airglow model has no value below 30° of altitude.
+    .with_target_altitude_floor(Some(Degrees::new(30.0)));
 
-    // This long track leaves Oxygen's ZD <=60° domain; choose continuum explicitly.
-    // Practical adaptive discovery has a documented physical-model resolution
-    // assumption. Use periods_below_threshold_certified for strict certificates.
-    let result = NsbEvaluator::with_config(
-        NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
-    )?
-    .periods_below_threshold(&query)?;
-
-    println!(
-        "threshold = {:.6e} ph/(cm² ns sr)",
-        result.threshold.value()
-    );
-    if result.periods.is_empty() {
-        println!("(no sub-periods in window are below threshold)");
-        return Ok(());
+    // An empty list means that no time qualifies. A search that cannot decide is an error.
+    let result = NsbEvaluator::new()?.periods_below_threshold(&query)?;
+    let mut hours = 0.0;
+    for period in &result.periods {
+        let (Some(start), Some(end)) = (period.start.to_chrono(), period.end.to_chrono()) else {
+            continue;
+        };
+        println!("{} to {}", start.format("%F %T"), end.format("%F %T"));
+        hours += (end - start).as_seconds_f64() / 3600.0;
     }
-
-    println!("{} period(s) below threshold:", result.periods.len());
-    for period in result.periods {
-        println!(
-            "  {} -> {}",
-            format_utc(period.start),
-            format_utc(period.end)
-        );
-    }
-
+    println!("{} periods, {hours:.1} hours", result.periods.len());
     Ok(())
-}
-
-fn parse_utc(input: &str) -> Time<UTC> {
-    let time = DateTime::parse_from_rfc3339(input)
-        .expect("valid example timestamp")
-        .with_timezone(&Utc);
-    Time::<UTC>::from_chrono(time)
-}
-
-fn format_utc(time: Time<UTC>) -> String {
-    match time.to_chrono() {
-        Some(dt) => dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
-        None => "<unrepresentable UTC instant>".to_string(),
-    }
 }

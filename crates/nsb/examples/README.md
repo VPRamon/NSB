@@ -1,32 +1,52 @@
-# NSB examples
+# Rust examples
 
-These examples are executable documentation and are compiled by normal CI.
+The examples run without a network, with the data in the repository:
 
-- `point_query.rs` — minimal end-to-end point evaluation using the recommended public API.
-- `threshold_window.rs` — canonical threshold/window planning workflow.
-- `model_metadata.rs` — explicit model/component selection plus inspection of scientific maturity, provenance, and validated-domain metadata.
+```bash
+cargo run --locked -p nsb --example point_query
+```
 
-`cargo run -p nsb --release --example starlight_transport --locked` transports
-three checksum-pinned synthetic HEALPix bins. See
-[the spectral contract](../../../docs/specifications/starlight-transport.md)
-for the optional frozen-map diagnostic and its limitations.
+CI runs those of the first table after every change and compiles the rest.
 
-The optional `starlight_multiple_scattering --projected` command evaluates the
-frozen Gaia map with the factorized solver and component/convergence JSON output.
-Use the explicit settings and checksum-pinned command in
-[`docs/validation/gaia-xp-factorized.md`](../../../docs/validation/gaia-xp-factorized.md).
-No complete experimental map is needed by normal tests.
+## Common questions
 
-- `airglow_calibration`: runnable synthetic continuum fit, export and strict replay;
-  see `docs/user-guide/airglow-calibration.md` for independent-input requirements.
+| Question | Example |
+| --- | --- |
+| How bright is the sky in one direction? | [`point_query`](point_query.rs) |
+| When is it dark enough to observe a target? | [`threshold_window`](threshold_window.rs) |
+| How much does each source of light add? | [`select_components`](select_components.rs) |
+| How do I describe my own observatory? | [`custom_observatory`](custom_observatory.rs) |
+| Which models and data are behind a number? | [`inspect_diagnostics`](inspect_diagnostics.rs) |
 
-Automatic Airglow is Experimental PALACE Oxygen in v0.2.0 (ZD ≤60°).
-The point example demonstrates that default; broad planning windows, continuum
-calibration and continuum timing examples deliberately select `ParanalPalaceV1`.
-Custom geometry comparisons also hold the continuum model fixed. No example
-uses silent Oxygen-to-continuum fallback.
+They use the [recommended API](../../../docs/developer-guide/public-api.md#recommended-application-path)
+and the default models:
 
-`cargo run --release --locked -p nsb --example spectral_starlight_evaluator`
-runs an offline, checksum-pinned synthetic native-bin evaluator through identity,
-direct, single and projected multiple transport. See the
-[scientific contract and measurements](../../../docs/validation/spectral-starlight-evaluator-304.md).
+- `ComponentMask::DEFAULT` adds every source of light that NSB models. If one of them
+  has no value for a query, the result is an error and not a smaller sum. Their
+  maturity differs: `NsbEvaluator::describe_components` gives it without evaluating
+  them.
+- The default airglow model is experimental and has no value below 30° of altitude.
+  `AirglowModel::ParanalPalaceV1`, without oxygen lines, reaches the horizon. Name
+  the model that you chose next to the result.
+- The position, the atmosphere and the airglow calibration of a site are three
+  separate choices. The airglow models come from Paranal, and coordinates do not
+  calibrate them for another site.
+
+## Advanced settings
+
+| Task | Example |
+| --- | --- |
+| Change the height of the layer that emits the airglow | [`airglow_geometry`](airglow_geometry.rs) |
+| Fit the airglow continuum to measurements of a site | [`airglow_calibration`](airglow_calibration.rs), with its [guide](../../../docs/user-guide/airglow-calibration.md) |
+| Carry starlight to the ground, wavelength by wavelength | [`spectral_starlight_evaluator`](spectral_starlight_evaluator.rs), [`starlight_transport`](starlight_transport.rs) |
+| Scatter light once, or many times, in the atmosphere | [`single_scattering`](single_scattering.rs), [`multiple_scattering`](multiple_scattering.rs) |
+
+Their input data are invented. The scattering solvers are references for research and
+take no part in the default predictions.
+
+## For maintainers
+
+`starlight_multiple_scattering` compares the solvers on the full spectral map of Gaia,
+which is not in the repository. Its commands are in
+[`gaia-xp-factorized.md`](../../../docs/validation/gaia-xp-factorized.md). Timings are
+in [`benches`](../benches).

@@ -74,30 +74,35 @@ does not add validation to QTTY's type.
 
 ## Minimal Rust workflow
 
-```rust,no_run
-use nsb::{ComponentMask, NsbEvaluator, PointQuery, Target, DEG};
-use siderust::catalogs::observatories;
+```rust
+use chrono::{DateTime, Utc};
+use nsb::{NsbEvaluator, PointQuery, Target, DEG};
+use siderust::coordinates::{centers::Geodetic, frames::ECEF};
+use siderust::qtty::{Degrees, Meters};
+use tempoch::{Time, UTC};
 
-# fn evaluate(time: tempoch::Time<tempoch::UTC>) -> nsb::Result<()> {
-let evaluator = NsbEvaluator::new()?;
-let query = PointQuery::new(
-    observatories::EL_PARANAL.geodetic(),
-    time,
-    Target::new(266.41683 * DEG, -29.00781 * DEG),
-)
-.with_components(ComponentMask::ALL);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let time: DateTime<Utc> = "2026-06-19T03:00:00Z".parse()?;
+    let observer = Geodetic::<ECEF>::new_raw(
+        Degrees::new(-70.31634),
+        Degrees::new(-24.683427),
+        Meters::new(2184.6),
+    );
+    let target = Target::new(266.41683 * DEG, -29.00781 * DEG);
 
-let result = evaluator.evaluate(&query)?;
-println!("{}", result.integrated);
-for component in &result.components {
-    println!("{}: {}", component.name, component.integrated);
+    let query = PointQuery::new(observer, Time::<UTC>::from_chrono(time), target);
+    let result = NsbEvaluator::new()?.evaluate(&query)?;
+    println!("NSB: {:.3e} ph/(cm² ns sr)", result.integrated.value());
+    Ok(())
 }
-# Ok(())
-# }
 ```
 
 Construct an evaluator once and reuse it. Immutable model data and runtime
 assets are prepared during evaluator construction.
+
+The [examples](https://github.com/VPRamon/NSB/tree/main/crates/nsb/examples) answer the
+next questions: when it is dark enough, how much each source of light adds, how to
+describe your own observatory, and which models and data are behind a number.
 
 ## Scientific interpretation
 

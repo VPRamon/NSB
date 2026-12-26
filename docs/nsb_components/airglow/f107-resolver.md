@@ -148,17 +148,20 @@ fabricating it from download time.
 ## Runtime API (network-free)
 
 ```rust
-use nsb::{resolve_f107, NsbModelConfig, SolarActivitySource, SolarFluxUnits};
+use nsb::solar_activity::{resolve_f107, SolarActivitySource};
+use nsb::{NsbModelConfig, SolarFluxUnits};
 use tempoch::{Time, UTC};
 
-// Automatic: bundled offline store + climatology
-let config = NsbModelConfig::generic_clear_sky();
+// By default: the bundled store, then the climatology.
+let automatic = NsbModelConfig::generic_clear_sky();
 
-// Explicit override
-let config = config.with_solar_radio_flux(SolarFluxUnits::new(130.0));
+// Your own value.
+let fixed = automatic.with_solar_radio_flux(SolarFluxUnits::new(130.0));
 
-// Or resolve directly
-let resolved = resolve_f107(time, &SolarActivitySource::Automatic)?;
+// The value for one time, with its source.
+let time = Time::<UTC>::from_chrono("2026-06-19T03:00:00Z".parse().unwrap());
+let resolved = resolve_f107(time, &SolarActivitySource::Automatic).unwrap();
+println!("{} sfu, {}", resolved.value.value(), resolved.record.product);
 ```
 
 The evaluator performs **no network I/O**. Online updates must materialize a
