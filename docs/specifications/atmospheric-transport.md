@@ -43,18 +43,18 @@ Direct geometry is validated at construction: zenith ∈ `[0, 90]` degrees, fini
 Wavelengths must be finite and strictly positive. Values are never silently
 clamped.
 
-## Not exposed in the public API yet
+## Scattered light
 
-These remain architectural goals, not frozen Rust symbols:
+`nsb::transport::single` and `nsb::transport::multiple` are opt-in reference
+solvers with their own request and result types. No component uses them by
+default. Their domains, conventions and evidence are in
+[single scattering](single-scattering.md),
+[multiple scattering](multiple-scattering.md) and
+[starlight transport](starlight-transport.md). Direct extinction and scattered
+light remain **separate concepts** in the API.
 
-- single in-scattering request/result types;
-- HEALPix scattering sampling;
-- LUT / accelerated solvers;
-- public wrappers around Siderust phase functions.
-
-Direct extinction and future single in-scattering will remain **separate
-concepts** when a solver lands. Placeholder scattering APIs are intentionally
-absent so the eventual contract is not locked prematurely.
+Lookup tables, accelerated solvers and public wrappers around Siderust phase
+functions are not available.
 
 ## Ownership boundary
 

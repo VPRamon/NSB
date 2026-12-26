@@ -6,19 +6,24 @@ Scope: Build, point evaluation, window search, site selection, and first API use
 
 ## Prerequisites
 
-NSB is a Cargo workspace. The current minimum supported Rust version is 1.89.
-Run commands from the repository root and use the lockfile for reproducible
-builds.
+NSB is a Cargo workspace. The minimum supported Rust version is 1.89, except for
+the desktop explorer, which needs 1.95; with an older compiler add
+`--exclude nsb-gui` to the commands below. Run commands from the repository root
+and use the lockfile for reproducible builds.
 
 ```bash
 cargo build --workspace --locked
 cargo test --workspace --locked
 ```
 
-The workspace contains three crates:
+The workspace contains six crates. Only `nsb` is published on crates.io:
 
 - `nsb`: typed runtime library;
 - `nsb-cli`: operational command-line interface, installed as `nsb`;
+- `nsb-gui`: desktop explorer of the sky background;
+- `nsb-presets`: observatory catalog and planning profiles of the CLI and the
+  explorer;
+- `nsb-instrument`: photon rates per camera pixel;
 - `nsb-data-tools`: offline scientific data-product tooling for maintainers.
 
 ## Point evaluation

@@ -184,13 +184,15 @@ propagation truthfully in provenance, and the CLI model audit exposes both
 machine-readable identities.
 
 The advanced `nsb::transport` module is the reusable atmospheric-transport
-foundation. Supported capabilities are identity transport and direct
-wavelength-dependent Beer–Lambert extinction, applied only through
-origin-checked spectral APIs (`apply_energy_spectral` /
-`apply_photon_spectral`). Zodiacal evaluation does **not** yet consume it;
-the current `ZodiacalExtinction` runtime path remains component-specific until generic transport integration is defined. Single-scattering request/result types are intentionally
-absent from the frozen surface. See
-[Atmospheric transport](../specifications/atmospheric-transport.md).
+foundation. It provides identity transport and direct wavelength-dependent
+Beer–Lambert extinction, applied only through origin-checked spectral APIs
+(`apply_energy_spectral` / `apply_photon_spectral`). Its `single` and `multiple`
+submodules are experimental reference solvers for scattered light. Zodiacal
+evaluation does **not** yet use this module: `ZodiacalExtinction` remains a
+component-specific path. See
+[Atmospheric transport](../specifications/atmospheric-transport.md),
+[single scattering](../specifications/single-scattering.md) and
+[multiple scattering](../specifications/multiple-scattering.md).
 
 The concrete `ZodiacalLight` evaluator, `ZodiacalOutputs`, the removed
 wavelength-resolved `ZodiacalSpectrum` application surface, custom brightness

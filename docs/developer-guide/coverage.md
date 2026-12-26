@@ -36,7 +36,7 @@ and `baseline.cargo_llvm_cov`):
 rustup toolchain install nightly-2026-09-02 --component llvm-tools-preview
 cargo +nightly-2026-09-02 install cargo-llvm-cov --version 0.9.0 --locked
 cargo +nightly-2026-09-02 llvm-cov clean --workspace
-cargo +nightly-2026-09-02 llvm-cov --workspace --all-features --doctests --locked --no-report
+cargo +nightly-2026-09-02 llvm-cov --workspace --doctests --locked --no-report
 cargo +nightly-2026-09-02 llvm-cov report --cobertura --output-path coverage.xml
 cargo +nightly-2026-09-02 llvm-cov report --json --output-path coverage.json
 cargo +nightly-2026-09-02 llvm-cov report --lcov --output-path coverage.lcov

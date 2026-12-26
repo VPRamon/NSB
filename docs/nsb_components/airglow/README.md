@@ -296,10 +296,10 @@ G(z) = integral_LOS j(h(s)) ds / integral_zenith j(h(s)) ds.
 The zenith result is exactly normalized to one. The observer altitude comes from
 the supplied `Geodetic<ECEF>` location; no observatory altitude is hidden in the
 model. The supported domain is above the geometric horizon (`0 <= z <= 90 deg`)
-and may be narrowed by profile metadata. Consistent with the existing Airglow
-component contract, valid targets below the apparent horizon but above altitude
-`-90 deg` use the horizon geometry; the nadir endpoint and invalid coordinates
-produce zero component output.
+and may be narrowed by profile metadata. With the continuum-only model, targets
+below the horizon but above altitude `-90 deg` use the horizon geometry. The
+nadir and non-finite coordinates are errors, and so is any zenith distance above
+60° when the oxygen lines are included, as they are by default.
 
 At the geometric horizon a thin shell produces altitude-dependent factors
 (approximately 6.012, 6.097, and 6.185 at observer altitudes 0, 2.5, and 5 km).

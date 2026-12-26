@@ -45,10 +45,10 @@ the status and validated domain of each component.
 
 ## Install
 
-This source checkout targets **NSB 0.3.0**. Registry installation of that
-version requires the corresponding release to be published; before publication,
-use a source checkout to test the candidate. For reproducible applications, pin
-the exact released version and record the scientific asset and model identities.
+The latest release is **NSB 0.3.0**, on crates.io and PyPI. This source tree also
+holds changes that are not released yet; the [changelog](CHANGELOG.md) lists
+them. For reproducible applications, pin the exact released version and record
+the scientific asset and model identities.
 
 Choose the interface that fits your workflow:
 
@@ -57,9 +57,9 @@ Choose the interface that fits your workflow:
 | **Python** | `python -m pip install nsb-py` | Python 3.10+ |
 | **Rust** | `cargo add nsb` | Rust 1.89+ |
 | **CLI** | Build from the repository (below) | Rust 1.89+ |
-| [**Desktop GUI**](#desktop-explorer) | Run `nsb-gui` from the repository | Rust 1.89+ and a graphical desktop |
+| [**Desktop GUI**](#desktop-explorer) | Run `nsb-gui` from the repository | Rust 1.95+ and a graphical desktop |
 
-For reproducible applications after v0.3.0 publication, install
+To pin the current release, install
 `cargo add nsb@0.3.0` or `python -m pip install nsb-py==0.3.0`.
 For the Rust query-target and Python direction migrations since v0.2.0, see
 the [release notes](CHANGELOG.md#030) and [Python guide](docs/python.md).
@@ -179,7 +179,7 @@ options, follow the [CLI getting-started guide](docs/user-guide/getting-started.
 
 Use the native GUI to find dark intervals for a target and see which
 components contribute most to the sky brightness. Run it from the repository
-root with Rust 1.89 or later. The explorer runs offline once built and is
+root with Rust 1.95 or later. The explorer runs offline once built and is
 available only from source.
 
 ```bash

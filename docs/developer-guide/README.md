@@ -35,8 +35,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 ```
 
-The minimum supported Rust version is 1.89. Source code forbids unsafe code in
-the principal library crates.
+The minimum supported Rust version is 1.89, or 1.95 for `nsb-gui`. Source code
+forbids unsafe code in the principal library crates.
 
 ## Where to make a change
 

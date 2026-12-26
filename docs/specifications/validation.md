@@ -43,10 +43,10 @@ These intervals are search acceleration, not replacement science. When a sample
 or crossing is evaluated inside a relevant interval, NSB calls the exact
 component evaluator. Candidate windows are further split at airglow phase and
 Moon-visibility boundaries before adaptive search, so no smoothness assumption
-crosses a physical regime boundary. Adaptive acceptance is limited to exact
-samples that are clear of the threshold; short or unclear intervals use the
-bounded scan fallback. Boundary refinements remain bounded by the documented
-event/crossing tolerance; changes larger than that are treated as implementation
+crosses a physical regime boundary. An interval that the adaptive search cannot
+resolve is an error; there is no scan fallback (see the
+[adaptive search contract](adaptive-search.md)). Boundary refinements remain
+bounded by the documented event/crossing tolerance; changes larger than that are treated as implementation
 defects unless a reviewed upstream event-refinement change explains them.
 
 ## Independent reference fixture

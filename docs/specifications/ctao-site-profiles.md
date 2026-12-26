@@ -12,7 +12,7 @@ through typed `SiteProfile<P>` values, `SiteProfileTag` markers, and
 `CalibrationStatus`. Compile-time marker types carry identity; `NAME` strings are
 metadata only. Profile resolution is an internal concern. Observatory- or
 project-named planning presets such as CTAO North/South define local marker types
-at the application layer (for example `nsb-cli`) and supply typed profiles to
+at the application layer (`nsb-presets`) and supply typed profiles to
 `NsbModelConfig::with_site_profile`, which erases the marker internally.
 
 A site-profile marker is not an observatory identifier. Siderust
@@ -33,17 +33,17 @@ completed.
 
 | Profile | Layer | Status | Atmosphere | Airglow |
 | --- | --- | --- | --- | --- |
-| `SiteProfile::<GenericClearSky>::generic_clear_sky()` / `NAME` `generic-clear-sky` | core `nsb` | `GenericFallback` | Pressure derived from observer altitude; default Rayleigh scale height; bundled clear-sky Mie parameters. | Bundled PALACE v1.0 Paranal `NSB/data/airglow_palace_v1.dat` unresolved continuum with neutral site scale; generic/planning proxy even at Paranal. |
-| CLI `--site-profile cta-north` / marker `CtaNorth`, `NAME` `ctao-north-planning` | `nsb-cli` | `PlanningPreset` | Representative La Palma/ORM-like planning altitude/pressure assumptions, default Rayleigh scale height, Paranal-like bundled Mie parameters. These are scientific assumptions, not CTAO-N/ORM location aliases. | Bundled Paranal-derived continuum with neutral scale; no CTA-N-specific continuum calibration is bundled yet. |
-| CLI `--site-profile cta-south` / marker `CtaSouth`, `NAME` `ctao-south-planning` | `nsb-cli` | `PlanningPreset` | Paranal-like `AtmosphereProfile::EL_PARANAL` planning assumptions. This does not identify the observer as Paranal. | Bundled Paranal-derived continuum with neutral scale; no CTA-S-specific continuum calibration is bundled yet. |
+| `SiteProfile::<GenericClearSky>::generic_clear_sky()` / `NAME` `generic-clear-sky` | core `nsb` | `GenericFallback` | Pressure derived from observer altitude; default Rayleigh scale height; bundled clear-sky Mie parameters. | Bundled PALACE v1.0 Paranal continuum (`crates/nsb/data/airglow_palace_v1.dat`) and oxygen lines (`crates/nsb/data/airglow_palace_oxygen_v1.json`) with neutral site scale; generic/planning proxy even at Paranal. |
+| CLI `--site-profile cta-north` / marker `CtaNorth`, `NAME` `ctao-north-planning` | `nsb-presets` | `PlanningPreset` | Representative La Palma/ORM-like planning altitude/pressure assumptions, default Rayleigh scale height, Paranal-like bundled Mie parameters. These are scientific assumptions, not CTAO-N/ORM location aliases. | Same bundled airglow with neutral scale; no CTA-N-specific calibration is bundled yet. |
+| CLI `--site-profile cta-south` / marker `CtaSouth`, `NAME` `ctao-south-planning` | `nsb-presets` | `PlanningPreset` | Paranal-like `AtmosphereProfile::EL_PARANAL` planning assumptions. This does not identify the observer as Paranal. | Same bundled airglow with neutral scale; no CTA-S-specific calibration is bundled yet. |
 
-Paranal provenance records the empirical lineage of the bundled continuum. It is
+Paranal provenance records the empirical lineage of the bundled airglow data. It is
 not evidence that the generic model is automatically calibrated at Paranal or
 that CTAO-S inherits a Paranal calibration.
 
 ## API usage
 
-Application layer (`nsb-cli`): CTAO presets are marker types in
+Application layer: the CLI and the desktop explorer take the CTAO presets from
 `crates/nsb-presets/src/site_profiles.rs`:
 
 ```rust
@@ -51,7 +51,7 @@ use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
 use nsb::{CalibrationStatus, NsbEvaluator, NsbModelConfig};
 use siderust::qtty::Kilometers;
 
-// Defined in nsb-cli, not in crates/nsb:
+// Defined in nsb-presets, not in crates/nsb:
 // struct CtaSouth; impl SiteProfileTag for CtaSouth { const NAME = "ctao-south-planning"; }
 
 let ctao_south = SiteProfile::<CtaSouth>::planning(

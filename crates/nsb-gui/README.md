@@ -9,6 +9,9 @@ whole sky and through the whole night. It is written in Rust with
 cargo run --locked --release -p nsb-gui
 ```
 
+Building it needs Rust 1.95 or later, the minimum of its interface toolkit; the
+other crates of the workspace keep Rust 1.89.
+
 The crate is a workspace application (`publish = false`), so its dependencies
 never reach users of the `nsb` library.
 

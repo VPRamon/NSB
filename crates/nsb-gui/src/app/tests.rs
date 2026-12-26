@@ -5,6 +5,7 @@
 use super::*;
 use crate::model::{Component, ComponentSet, Pointing};
 use crate::views::{components as component_views, dome as dome_view, night as night_view};
+use crate::widgets::FIELD_MARGIN;
 use eframe::egui::{pos2, vec2, Event, Id, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use std::time::{Duration, Instant};
 
@@ -29,7 +30,8 @@ impl Window {
         window
     }
 
-    fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
+    /// Draw one frame and count its shapes.
+    fn frame(&mut self, events: Vec<Event>) -> usize {
         self.time += 1.0 / 60.0;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
@@ -38,7 +40,11 @@ impl Window {
             ..RawInput::default()
         };
         let app = &mut self.app;
-        self.ctx.run(input, |ctx| app.ui(ctx))
+        let output = self.ctx.run_ui(input, |ui| app.draw(ui));
+        let shapes = output.shapes.len();
+        // No window will ever upload these textures.
+        output.drop_without_applying_deltas();
+        shapes
     }
 
     /// Wait for a sky and a night series; finer skies and observing windows
@@ -96,7 +102,7 @@ impl Window {
 
     /// Click a field, type over its contents and confirm with Enter.
     fn enter(&mut self, field: &str, text: &str) {
-        let at = self.rect(Id::new(field)).center();
+        let at = self.rect(Id::unique(field)).center();
         self.click(at);
         self.frame(vec![Event::Text(text.into())]);
         self.key(Key::Enter);
@@ -232,11 +238,23 @@ fn typed_values_are_applied_and_mistakes_are_kept_for_correction() {
 }
 
 #[test]
+fn the_time_fits_in_its_field() {
+    let window = Window::open();
+    let font = egui::TextStyle::Monospace.resolve(&window.ctx.global_style());
+    let text = window.ctx.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap("00:00".into(), font, egui::Color32::WHITE)
+            .size()
+    });
+    let field = window.rect(Id::unique("time"));
+    assert!(field.width() >= text.x + 2.0 * FIELD_MARGIN.x);
+}
+
+#[test]
 fn both_themes_draw() {
     let mut window = Window::open();
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         window.ctx.set_theme(theme);
-        let output = window.frame(vec![]);
-        assert!(output.shapes.len() > 100);
+        assert!(window.frame(vec![]) > 100);
     }
 }

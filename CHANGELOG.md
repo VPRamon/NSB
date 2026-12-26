@@ -45,7 +45,8 @@ tag-triggered publication workflow succeeds.
   rates per camera pixel, with an ideal synthetic telescope. It has not been
   compared with camera data.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
-  from a checkout and not published on crates.io (#223).
+  from a checkout and not published on crates.io (#223). It needs Rust 1.95; the
+  other crates keep Rust 1.89.
 
 ### Fixed
 
