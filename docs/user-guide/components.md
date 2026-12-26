@@ -38,8 +38,8 @@ defaults with deliberate partial sums.
 The zodiacal component uses the component-owned scientific selector
 `ZodiacalModel`. The deterministic default is `ZodiacalModel::Leinert1998`,
 whose stable audit identity is `leinert-1998`. Its Leinert brightness table,
-bundled solar reference spectrum, and wavelength reddening form the celestial
-source implementation.
+scaled to the distance between the Earth and the Sun, the bundled solar reference
+spectrum, and the wavelength reddening form the celestial source implementation.
 
 Atmospheric propagation is configured independently through
 `ZodiacalExtinction`. `Noll2012Approx` is the default; `None` disables

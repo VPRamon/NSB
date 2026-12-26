@@ -34,7 +34,8 @@ extrapolation diagnostics. Molecular absorption is not introduced by this fix.
 The earlier Sgr A* regression tuple (band, B S10, V S10) was
 (0.07324982482125132, 61.915204368020945, 84.82413644987089).
 The corrected tuple is
-(0.139361113489048, 132.4445350790107, 153.8433624221859).
+(0.139361113489048, 132.4445350790107, 153.8433624221859). Both tuples predate the
+scaling of the source with the distance to the Sun.
 Strict numerical tolerances are retained. The old TSIS-to-Planck impact bounds
 are still tested with the historical propagation held fixed in a test-only
 counterfactual; they cannot be applied to a simultaneous physics correction.

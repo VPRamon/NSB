@@ -152,7 +152,7 @@ pub(crate) fn zodiacal_metadata(
     NsbComponentMetadata {
         status: ComponentCalibrationStatus::GenericClearSky,
         provenance: Cow::Owned(format!(
-            "scientific model {}; Leinert+1998 zodiacal S10 table; bundled solar spectrum; {propagation}",
+            "scientific model {}; Leinert+1998 zodiacal S10 table; Leinert+1981 r^-2.3 Earth-Sun distance scaling; bundled solar spectrum; {propagation}",
             model.as_str()
         )),
         validated_domain: validated_domain.into(),

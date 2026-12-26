@@ -101,14 +101,14 @@ impl ZodiacalLight {
         zl_spectrum::compute_band(&geom, &self.solar_spectrum, self.extinction, lower, upper)
     }
 
-    pub(crate) fn compute_with_longitude(
+    pub(crate) fn compute_with_sun(
         &self,
         time: Time<UTC>,
         location: Geodetic<ECEF>,
         target: Target,
-        longitude: crate::units::angular::Radians,
+        sun: geometry::SunPosition,
     ) -> Result<ZodiacalOutputs> {
-        let geom = geometry::compute_observed_with_longitude(time, location, target, longitude)?;
+        let geom = geometry::compute_observed_with_sun(time, location, target, sun)?;
         if is_below_horizon(&geom) {
             return Ok(zero_outputs());
         }

@@ -4,7 +4,8 @@
 //!
 //! Builds the wavelength-resolved and integrated zodiacal photon radiance from:
 //!
-//! 1. An S10 brightness at 500 nm (from the Leinert grid or a custom source).
+//! 1. An S10 brightness at 500 nm (from the Leinert grid, scaled to the distance
+//!    between the Earth and the Sun, or a custom source).
 //! 2. A solar spectrum (scaled to match the 500 nm S10 value).
 //! 3. A wavelength-dependent reddening factor (Leinert et al. 1998, Eq. 22).
 //! 4. An optional atmospheric extinction strategy.
@@ -54,7 +55,7 @@ pub(super) fn compute_outputs(
     solar: &SolarSpectrum,
     extinction: ZodiacalExtinction,
 ) -> Result<ZodiacalOutputs> {
-    let s10_500 = Leinert1998Grid::lookup_s10(geom.beta, geom.delta_lambda)?;
+    let s10_500 = Leinert1998Grid::brightness(geom.beta, geom.delta_lambda, geom.sun_distance)?;
     compute_outputs_with_s10(geom, solar, extinction, s10_500)
 }
 
@@ -90,7 +91,7 @@ pub(super) fn compute_band(
     lower: Nanometers,
     upper: Nanometers,
 ) -> Result<BandPhotonRadiance> {
-    let s10 = Leinert1998Grid::lookup_s10(geom.beta, geom.delta_lambda)?;
+    let s10 = Leinert1998Grid::brightness(geom.beta, geom.delta_lambda, geom.sun_distance)?;
     let k = spectral_scale_from_s10(s10, solar)?;
     let (spectrum, _, _) = zodiacal_samples(
         geom,

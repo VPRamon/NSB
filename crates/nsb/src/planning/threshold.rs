@@ -31,7 +31,7 @@ pub(crate) fn evaluate_integrated(
     let mut total = BandPhotonRadiance::new(0.0);
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
-        let out = evaluator.zodiacal().compute_with_longitude(
+        let out = evaluator.zodiacal().compute_with_sun(
             time,
             prepared.observer,
             target,

@@ -76,6 +76,8 @@ tag-triggered publication workflow succeeds.
   limits allowed no rounding. Radiances change by a few parts in a million at most.
 - A target exactly at the zenith or at a celestial pole has an altitude at every place
   and time. Rounding could leave none, and the default model then failed.
+- Zodiacal light follows the distance between the Earth and the Sun. It is up to 4 %
+  brighter in January and 4 % fainter in July than before (#292).
 - Window search no longer stops with "unresolved fit" when the zodiacal light of
   a fixed target crosses a brightness limit of the Noll extinction fit. Searches
   now cut at those times. In one-year searches of 100 test targets, 9 failed at
