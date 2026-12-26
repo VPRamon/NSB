@@ -28,10 +28,10 @@ def test_point_fixture_matches_rust_public_contract(observer, direction, evaluat
     # positive species optical depths and the local-pressure molecular column.
     # The former (incorrect transport) zodiacal value was 0.07321785379305516.
     assert result.components[0].integrated_photons_cm2_ns_sr == pytest.approx(
-        0.13935338075534795, abs=1.0e-12
+        0.13935338058080152, abs=1.0e-12
     )
     assert result.components[1].integrated_photons_cm2_ns_sr == pytest.approx(
-        0.1788348139323062, abs=1.0e-12
+        0.17883481585812575, abs=1.0e-12
     )
 
 

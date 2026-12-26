@@ -23,7 +23,7 @@ pub(crate) use metadata::{airglow_selection_metadata, moonlight_metadata, zodiac
 pub use metadata::{
     BandDiagnostic, ComponentCalibrationStatus as CalibrationStatus, NsbComponentMetadata,
 };
-pub(crate) use target::resolve_target_direction;
+pub(crate) use target::{horizontal_direction, resolve_target_direction};
 pub use target::{HorizontalTarget, TargetDirection};
 pub(crate) use types::validate_geometry;
 pub use types::{

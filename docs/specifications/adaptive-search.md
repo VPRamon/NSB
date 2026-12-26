@@ -41,7 +41,9 @@ Alt/Az. Python and CLI equatorial inputs are ICRS and transform into that native
 type; horizontal inputs keep Alt/Az and resolve per sample time. Planning
 transforms resolved equatorial targets through `TransformFrame` before calling
 Siderust's ICRS altitude-event provider; copying RA/Dec into a differently tagged
-direction would omit frame bias. For horizontal Starlight, adaptive discovery
+direction would omit frame bias. The evaluator computes altitudes from the same ICRS
+direction, so a cut at the horizon lies within the 1 ms inset of the jump that it
+marks. For horizontal Starlight, adaptive discovery
 inserts sampled HEALPix pixel-transition partitions before fitting smooth
 interiors. Only eligible intervals are probed, and empty eligibility skips
 partition discovery. The grid is streamed with constant sample memory and

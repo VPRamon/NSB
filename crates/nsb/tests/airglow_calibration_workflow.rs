@@ -48,8 +48,9 @@ fn calibrated(model: AirglowModel) -> NsbModelConfig {
 #[test]
 fn synthetic_recovery_covariance_and_serialization_are_reproducible() {
     let profile = fit();
-    assert!((profile.scale().value() - 1.2).abs() < 1e-12);
-    assert!((profile.variance() - 0.00002563653899902484).abs() < 1e-15);
+    // NSB 0.1.1 wrote these measurements, 1.2 times its own prediction.
+    assert!((profile.scale().value() - 1.2).abs() < 1e-6);
+    assert!((profile.variance() / 0.00002563653899902484 - 1.0).abs() < 1e-6);
     let raw = profile.to_toml_string().unwrap();
     let loaded = AirglowCalibrationProfile::from_toml_str(&raw).unwrap();
     assert_eq!(profile, loaded);
@@ -85,7 +86,8 @@ fn schema_provenance_nonfinite_and_forged_maturity_fail_closed() {
         }
         assert!(AirglowCalibrationProfile::fit(req).is_err(), "edit {edit}");
     }
-    let raw = fit().to_toml_string().unwrap();
+    let raw = include_str!("../examples/airglow-calibration/calibration.toml");
+    AirglowCalibrationProfile::from_toml_str(raw).unwrap();
     for changed in [
         raw.replace(
             "registered-fit-not-independently-validated",
@@ -128,7 +130,7 @@ fn runtime_uses_fit_atmosphere_scale_and_never_upgrades_trusted_maturity() {
     let full = evaluator.evaluate(&query()).unwrap();
     let component = &full.components[0];
     assert!(
-        (component.integrated.value() - request().observations[0].continuum_radiance).abs() < 1e-12
+        (component.integrated.value() - request().observations[0].continuum_radiance).abs() < 1e-8
     );
     assert_eq!(component.integrated, full.integrated);
     assert_eq!(
@@ -306,6 +308,29 @@ fn portable_replay_retains_artifact_bytes_within_roundoff_and_rejects_negative_s
         assert!(
             AirglowCalibrationProfile::from_toml_str(&toml::to_string(&changed).unwrap()).is_err()
         );
+    }
+}
+
+#[test]
+fn a_file_stays_valid_while_its_fit_moves_by_less_than_a_thousandth_of_the_uncertainty() {
+    let file: toml::Value = toml::from_str(include_str!(
+        "../examples/airglow-calibration/calibration.toml"
+    ))
+    .unwrap();
+    let load_with_scale_moved_by = |sigmas: f64| {
+        let mut moved = file.clone();
+        let scale = file["scale"].as_float().unwrap()
+            + sigmas * file["variance"].as_float().unwrap().sqrt();
+        moved["scale"] = scale.into();
+        moved["request"]["definition"]["evidence"]["airglow"]["continuum_scale"] = scale.into();
+        AirglowCalibrationProfile::from_toml_str(&toml::to_string(&moved).unwrap())
+            .map(|profile| assert_eq!(profile.scale().value(), scale))
+    };
+    for sigmas in [-9.0e-4, 9.0e-4] {
+        load_with_scale_moved_by(sigmas).unwrap();
+    }
+    for sigmas in [-1.1e-3, 1.1e-3] {
+        assert!(load_with_scale_moved_by(sigmas).is_err());
     }
 }
 

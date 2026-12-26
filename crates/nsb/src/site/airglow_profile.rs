@@ -6,6 +6,7 @@
 //! residual cannot identify continuum normalization separately from omitted lines.
 use super::calibration::SiteCalibrationAsset;
 use super::AtmosphericConditions;
+use crate::components::airglow::ValidatedZenithDomain;
 use crate::{NsbError, Result, SolarFluxUnits, Target};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -116,6 +117,12 @@ pub struct AirglowCalibrationProfile {
     artifact: Artifact,
     checksum: String,
 }
+
+/// How far from its file a replayed fit may be, in units of its own uncertainty.
+///
+/// A file outlives the version that wrote it. Rounding, and corrections as small as a
+/// frame bias, move a fit by some millionths of its uncertainty.
+const REPLAY_TOLERANCE: f64 = 1.0e-3;
 
 fn invalid(message: impl Into<String>) -> NsbError {
     NsbError::OutOfRange(message.into())
@@ -270,7 +277,7 @@ impl AirglowCalibrationProfile {
                 d,
                 d.observer(),
                 time,
-                altitude.value(),
+                altitude,
                 o.solar_flux_sfu,
                 o.wavelength_nm,
             )?;
@@ -367,34 +374,29 @@ impl AirglowCalibrationProfile {
             return Err(invalid("unsupported calibration algorithm version"));
         }
         replay.fitter_software.clone_from(&artifact.fitter_software);
-        // Platform libm can differ by a few ULPs. Check numerical replay at
-        // explicit roundoff tolerance, but retain the portable artifact's
-        // original numbers so its canonical bytes/hash do not change on load.
-        let close = |a: f64, b: f64, absolute: f64| {
-            a.is_finite()
-                && b.is_finite()
-                && (a - b).abs() <= absolute + 1.0e-12 * a.abs().max(b.abs())
-        };
+        let close = |a: f64, b: f64, unit: f64| (a - b).abs() <= REPLAY_TOLERANCE * unit;
+        let sigma = replay.variance.sqrt();
         let supplied = &artifact.request.definition.evidence.airglow;
         let calculated = &replay.request.definition.evidence.airglow;
-        if !close(artifact.scale, replay.scale, 1.0e-24)
-            || !close(artifact.variance, replay.variance, 1.0e-24)
-            || !close(artifact.chi_square, replay.chi_square, 1.0e-20)
+        if !close(artifact.scale, replay.scale, sigma)
+            || !close(artifact.variance, replay.variance, replay.variance)
             || !close(
-                supplied.continuum_scale,
-                calculated.continuum_scale,
-                1.0e-24,
+                artifact.chi_square,
+                replay.chi_square,
+                1.0 + replay.chi_square,
             )
+            || !close(supplied.continuum_scale, calculated.continuum_scale, sigma)
             || !close(
                 supplied.continuum_scale_uncertainty,
                 calculated.continuum_scale_uncertainty,
-                1.0e-24,
+                sigma,
             )
         {
             return Err(invalid(
                 "calibration artifact does not match reproducible registered fit",
             ));
         }
+        // Loading keeps the numbers of the file, and so its checksum.
         replay.scale = artifact.scale;
         replay.variance = artifact.variance;
         replay.chi_square = artifact.chi_square;
@@ -441,7 +443,7 @@ impl AirglowCalibrationProfile {
         &self,
         observer: Geodetic<ECEF>,
         time: Time<UTC>,
-        altitude: f64,
+        altitude: Degrees,
         solar: f64,
         band: [f64; 2],
     ) -> Result<()> {
@@ -460,7 +462,7 @@ fn validate_query(
     d: &AirglowCalibrationDefinition,
     observer: Geodetic<ECEF>,
     time: Time<UTC>,
-    altitude: f64,
+    altitude: Degrees,
     solar: f64,
     band: [f64; 2],
 ) -> Result<()> {
@@ -469,6 +471,8 @@ fn validate_query(
         .to_chrono()
         .ok_or_else(|| invalid("unrepresentable calibration date"))?
         .date_naive();
+    let zenith_domain =
+        ValidatedZenithDomain::new(Degrees::new(0.), Degrees::new(d.max_zenith_deg));
     let v = &d.evidence.validity;
     let from = chrono::NaiveDate::parse_from_str(&v.valid_from, "%Y-%m-%d")
         .map_err(|e| invalid(e.to_string()))?;
@@ -479,7 +483,7 @@ fn validate_query(
         || (observer.height.value() - expected.height.value()).abs() > 1.
         || date < from
         || date > through
-        || !finite_range(altitude, 90. - d.max_zenith_deg, 90.)
+        || zenith_domain.admit(Degrees::new(90.) - altitude).is_none()
         || !finite_range(solar, d.solar_flux_range_sfu[0], d.solar_flux_range_sfu[1])
         || !finite_range(
             band[0],

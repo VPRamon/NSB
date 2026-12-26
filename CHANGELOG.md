@@ -26,6 +26,9 @@ tag-triggered publication workflow succeeds.
 - The observational notebook compares NSB with measured spectra and with a
   baseline fitted to a few local nights. Its receipts hold 618 rows instead of
   824. The NSB and baseline results are unchanged.
+- An airglow calibration file stays valid while its replayed fit agrees with it
+  within a thousandth of the uncertainty. The limit was 10⁻¹² of each value, so any
+  correction of the model, however small, would have asked for a new fit.
 
 ### Added
 
@@ -62,6 +65,12 @@ tag-triggered publication workflow succeeds.
   now an out-of-range error. Rust and the CLI panicked, and Python raised
   `PanicException`. `nsb-gui` offers only the nights that it can compute. Airglow
   in Rust gives the same error before 1961.
+- Window search no longer fails at the lowest altitude of a model. With the default
+  airglow model and its limit of 30°, 37 % of one-night searches at the CTAO sites
+  stopped with an error, and so did half of the evaluations of a fixed pointing at
+  exactly 30°. Without oxygen lines, 14 % of two-day searches down to the horizon
+  failed. The evaluator read J2000 coordinates as ICRS ones, 0.023″ away, and the
+  limits allowed no rounding. Radiances change by a few parts in a million at most.
 - Window search no longer stops with "unresolved fit" when the zodiacal light of
   a fixed target crosses a brightness limit of the Noll extinction fit. Searches
   now cut at those times. In one-year searches of 100 test targets, 9 failed at

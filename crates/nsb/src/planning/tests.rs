@@ -250,13 +250,14 @@ fn authoritative_search_matches_exact_scan_across_components_and_year_boundary()
         let comparison = super::discovery_bench::compare(
             &evaluator, &context, &query, &native, &reference, fixture, false,
         );
-        // Two accepted twilight singleton endpoints become false positive
-        // durations in the midpoint scanner. The comparator independently
-        // requires exact physical-boundary identity, an accepted endpoint,
-        // and rejected radiance at five interior fractions of each interval.
+        // Three accepted singleton endpoints, two at twilight and one where the
+        // target sets, become false positive durations in the midpoint scanner.
+        // The comparator independently requires exact physical-boundary identity,
+        // an accepted endpoint, and rejected radiance at five interior fractions
+        // of each interval.
         assert_eq!(
             comparison.singleton_artifacts,
-            if fixture == "airglow-zodiacal" { 2 } else { 0 }
+            if fixture == "airglow-zodiacal" { 3 } else { 0 }
         );
         assert_eq!(comparison.fine_missed_excursions, 0);
         let projected: Vec<_> = native
@@ -764,6 +765,33 @@ fn target_eligibility_uses_the_upstream_frame_transformation() {
         SearchOpts::default(),
     );
     assert_eq!(prepared.candidate_windows, expected);
+}
+
+#[test]
+fn light_cut_off_by_the_horizon_stops_at_the_edge_that_the_search_uses() {
+    let evaluator = continuum_default_evaluator();
+    let window = Period::new(parse("2026-01-01T12:00:00Z"), parse("2026-01-03T12:00:00Z"));
+    for (ra, dec) in [
+        (241.203, -64.683),
+        (208.742, -39.683),
+        (176.281, -14.683),
+        (143.819, 10.317),
+    ] {
+        for floor in [None, Some(ThresholdQuery::DEFAULT_TARGET_ALTITUDE_FLOOR)] {
+            let query = ThresholdQuery::new(
+                paranal(),
+                Target::new(Degrees::new(ra), Degrees::new(dec)),
+                window,
+                BandPhotonRadiance::new(0.2),
+            )
+            .with_components(ComponentMask::ZODIACAL | ComponentMask::STARLIGHT)
+            .with_target_altitude_floor(floor);
+            assert!(
+                evaluator.periods_below_threshold(&query).is_ok(),
+                "{ra} {dec} {floor:?}"
+            );
+        }
+    }
 }
 
 #[test]

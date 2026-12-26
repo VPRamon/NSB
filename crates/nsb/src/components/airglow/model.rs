@@ -119,7 +119,7 @@ impl Airglow {
         band: [f64; 2],
     ) -> Result<()> {
         if let Some(profile) = &self.profile {
-            profile.validate_query(self.location, time, altitude.value(), solar.value(), band)?;
+            profile.validate_query(self.location, time, altitude, solar.value(), band)?;
         }
         Ok(())
     }
