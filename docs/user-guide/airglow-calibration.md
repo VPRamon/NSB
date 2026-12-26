@@ -117,11 +117,12 @@ method covers prediction and fitting semantics; incompatible changes require a
 new method/schema identifier. `fitter_software` records the nonempty original
 producer identity, not an execution-version requirement. Compatible patch/minor
 releases preserve that identity on load/export, with no package-version whitelist.
-Numerical
-replay allows relative roundoff of 10^-12 (absolute floors 10^-24 for scale/variance
-and 10^-20 for chi-square), retaining the original artifact numbers and canonical
-checksum across platforms. No scientific re-fitting is hidden in loading. The
-canonical artifact checksum is available from `checksum_sha256()`.
+The replayed scale must agree with the file within a thousandth of its uncertainty,
+and the variance and chi-square within a thousandth of themselves (of `1 + chi-square`
+for the latter). A file therefore survives small corrections of the model, and a larger
+one asks for a new fit. Loading keeps the numbers of the file and its canonical
+checksum: no scientific re-fitting is hidden in it. The checksum is available from
+`checksum_sha256()`.
 
 ## Apply in Rust, Python or the CLI
 

@@ -26,6 +26,9 @@ tag-triggered publication workflow succeeds.
 - The observational notebook compares NSB with measured spectra and with a
   baseline fitted to a few local nights. Its receipts hold 618 rows instead of
   824. The NSB and baseline results are unchanged.
+- An airglow calibration file stays valid while its replayed fit agrees with it
+  within a thousandth of the uncertainty. The limit was 10⁻¹² of each value, so any
+  correction of the model, however small, would have asked for a new fit.
 
 ### Added
 

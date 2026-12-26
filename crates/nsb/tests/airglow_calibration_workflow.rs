@@ -310,6 +310,29 @@ fn portable_replay_retains_artifact_bytes_within_roundoff_and_rejects_negative_s
 }
 
 #[test]
+fn a_file_stays_valid_while_its_fit_moves_by_less_than_a_thousandth_of_the_uncertainty() {
+    let file: toml::Value = toml::from_str(include_str!(
+        "../examples/airglow-calibration/calibration.toml"
+    ))
+    .unwrap();
+    let load_with_scale_moved_by = |sigmas: f64| {
+        let mut moved = file.clone();
+        let scale = file["scale"].as_float().unwrap()
+            + sigmas * file["variance"].as_float().unwrap().sqrt();
+        moved["scale"] = scale.into();
+        moved["request"]["definition"]["evidence"]["airglow"]["continuum_scale"] = scale.into();
+        AirglowCalibrationProfile::from_toml_str(&toml::to_string(&moved).unwrap())
+            .map(|profile| assert_eq!(profile.scale().value(), scale))
+    };
+    for sigmas in [-9.0e-4, 9.0e-4] {
+        load_with_scale_moved_by(sigmas).unwrap();
+    }
+    for sigmas in [-1.1e-3, 1.1e-3] {
+        assert!(load_with_scale_moved_by(sigmas).is_err());
+    }
+}
+
+#[test]
 fn combined_oxygen_point_uncertainty_propagates_only_the_continuum_fit_covariance() {
     let low = fit();
     let mut req = request();

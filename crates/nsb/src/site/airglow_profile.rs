@@ -117,6 +117,12 @@ pub struct AirglowCalibrationProfile {
     checksum: String,
 }
 
+/// How far from its file a replayed fit may be, in units of its own uncertainty.
+///
+/// A file outlives the version that wrote it. Rounding, and corrections as small as a
+/// frame bias, move a fit by some millionths of its uncertainty.
+const REPLAY_TOLERANCE: f64 = 1.0e-3;
+
 fn invalid(message: impl Into<String>) -> NsbError {
     NsbError::OutOfRange(message.into())
 }
@@ -367,34 +373,29 @@ impl AirglowCalibrationProfile {
             return Err(invalid("unsupported calibration algorithm version"));
         }
         replay.fitter_software.clone_from(&artifact.fitter_software);
-        // Platform libm can differ by a few ULPs. Check numerical replay at
-        // explicit roundoff tolerance, but retain the portable artifact's
-        // original numbers so its canonical bytes/hash do not change on load.
-        let close = |a: f64, b: f64, absolute: f64| {
-            a.is_finite()
-                && b.is_finite()
-                && (a - b).abs() <= absolute + 1.0e-12 * a.abs().max(b.abs())
-        };
+        let close = |a: f64, b: f64, unit: f64| (a - b).abs() <= REPLAY_TOLERANCE * unit;
+        let sigma = replay.variance.sqrt();
         let supplied = &artifact.request.definition.evidence.airglow;
         let calculated = &replay.request.definition.evidence.airglow;
-        if !close(artifact.scale, replay.scale, 1.0e-24)
-            || !close(artifact.variance, replay.variance, 1.0e-24)
-            || !close(artifact.chi_square, replay.chi_square, 1.0e-20)
+        if !close(artifact.scale, replay.scale, sigma)
+            || !close(artifact.variance, replay.variance, replay.variance)
             || !close(
-                supplied.continuum_scale,
-                calculated.continuum_scale,
-                1.0e-24,
+                artifact.chi_square,
+                replay.chi_square,
+                1.0 + replay.chi_square,
             )
+            || !close(supplied.continuum_scale, calculated.continuum_scale, sigma)
             || !close(
                 supplied.continuum_scale_uncertainty,
                 calculated.continuum_scale_uncertainty,
-                1.0e-24,
+                sigma,
             )
         {
             return Err(invalid(
                 "calibration artifact does not match reproducible registered fit",
             ));
         }
+        // Loading keeps the numbers of the file, and so its checksum.
         replay.scale = artifact.scale;
         replay.variance = artifact.variance;
         replay.chi_square = artifact.chi_square;
