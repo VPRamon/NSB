@@ -62,6 +62,14 @@ fn julian_dates_agree_in_every_notation() {
 }
 
 #[test]
+fn times_that_cannot_be_computed_name_the_nights_that_can() {
+    for text in ["2099-06-01 04:00", "1950-06-01 04:00", "MJD 70000"] {
+        let message = time(text).unwrap_err();
+        assert!(message.contains("1961-01-02"), "{text}: {message}");
+    }
+}
+
+#[test]
 fn unreadable_times_are_rejected() {
     for text in [
         "",

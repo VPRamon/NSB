@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::domain::AirglowNightPhase;
+use crate::time_range::{is_searchable_until, NIGHT_REACH};
 use crate::units::angular::Degrees;
 use chrono::{Datelike, Timelike};
 use siderust::bodies::Sun as SunBody;
@@ -258,7 +259,7 @@ fn astronomical_night_containing(
     let mut radius = INITIAL_NIGHT_SEARCH_RADIUS;
 
     loop {
-        let search_window = TimePeriod::new(time_tt - radius, time_tt + radius);
+        let search_window = expand_window(TimePeriod::new(time_tt, time_tt), radius);
 
         let night = sun_below_threshold_periods(search_window, location, ASTRONOMICAL_TWILIGHT)
             .into_iter()
@@ -291,11 +292,21 @@ pub(crate) fn sun_below_threshold_periods(
     SunBody.below_threshold(&location, window, threshold, SearchOpts::default())
 }
 
+/// Widen `window` to find where its nights begin and end.
+///
+/// Queries leave room for one night before the UT1 predictions end. A wider
+/// search, needed for polar nights, stops there.
 fn expand_window(
     window: TimePeriod<ModifiedJulianDate>,
     radius: Days,
 ) -> TimePeriod<ModifiedJulianDate> {
-    TimePeriod::new(window.start - radius, window.end + radius)
+    let end = window.end + radius;
+    let end = if is_searchable_until(Time::<TT>::from(end).to::<UTC>()) {
+        end
+    } else {
+        window.end + NIGHT_REACH
+    };
+    TimePeriod::new(window.start - radius, end)
 }
 
 fn intersect_period(

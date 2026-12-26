@@ -3,7 +3,7 @@
 //! Unit tests for offline F10.7 resolution.
 
 use super::monthly::{days_in_month, is_finalized_monthly_observation};
-use super::resolve::utc_calendar_date;
+use super::resolve::civil_time;
 use super::*;
 use crate::units::SolarFluxUnits;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -729,9 +729,9 @@ fn dataset_resolution_does_not_silently_use_bundled_store() {
 }
 
 #[test]
-fn utc_calendar_date_matches_chrono() {
+fn civil_time_matches_chrono() {
     assert_eq!(
-        utc_calendar_date(t("2024-06-01T23:59:59Z")),
+        civil_time(t("2024-06-01T23:59:59Z")).unwrap().date(),
         NaiveDate::from_ymd_opt(2024, 6, 1).unwrap()
     );
 }

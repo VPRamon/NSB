@@ -273,12 +273,16 @@ fn pixel_signal(total: &Radiances) -> PixelSignal {
 fn pointing(query: &PointQuery) -> Result<HorizontalTarget> {
     match query.target {
         TargetDirection::Horizontal(direction) => Ok(direction),
-        TargetDirection::Equatorial(target) => Ok(star_horizontal(
-            target.ra(),
-            target.dec(),
-            &query.observer,
-            query.time.to::<TT>().to::<JD>(),
-        )),
+        TargetDirection::Equatorial(_) => {
+            // `nsb` checks the coordinates and the time; `star_horizontal` does not.
+            let target = query.target.resolve(query.observer, query.time)?;
+            Ok(star_horizontal(
+                target.ra(),
+                target.dec(),
+                &query.observer,
+                query.time.to::<TT>().to::<JD>(),
+            ))
+        }
         _ => invalid("this kind of target has no known direction in the camera"),
     }
 }

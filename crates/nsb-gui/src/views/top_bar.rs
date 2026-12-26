@@ -206,6 +206,7 @@ fn calendar(ui: &mut Ui, selected: NaiveDate) -> Option<NaiveDate> {
     ui.data_mut(|d| d.insert_temp(month_id(), month));
 
     let mut clicked = None;
+    let nights = crate::ephemeris::supported_nights();
     let monday = month - Duration::days(i64::from(month.weekday().num_days_from_monday()));
     egui::Grid::new("calendar")
         .spacing([2.0, 2.0])
@@ -228,7 +229,7 @@ fn calendar(ui: &mut Ui, selected: NaiveDate) -> Option<NaiveDate> {
                     };
                     let button = egui::Button::selectable(date == selected, label)
                         .min_size(egui::vec2(30.0, theme::CONTROL_HEIGHT));
-                    if ui.add(button).clicked() {
+                    if ui.add_enabled(nights.contains(&date), button).clicked() {
                         clicked = Some(date);
                     }
                 }

@@ -11,8 +11,8 @@
 use super::monthly::{resolve_monthly_evidence, MonthlyCompleteness, MonthlyF107Evidence};
 use super::record::{explicit_record, F107Kind, F107Record};
 use super::store::F107Store;
-use crate::SolarFluxUnits;
-use chrono::NaiveDate;
+use crate::{NsbError, SolarFluxUnits};
+use chrono::{NaiveDate, NaiveDateTime};
 use std::sync::Arc;
 use tempoch::{Time, UTC};
 
@@ -140,11 +140,8 @@ pub fn resolve_f107(
     requested_time: Time<UTC>,
     source: &SolarActivitySource,
 ) -> crate::Result<ResolvedSolarActivity> {
-    let requested_date = utc_calendar_date(requested_time);
-    let requested_at = requested_time
-        .to_chrono()
-        .expect("F10.7 resolution requires a chrono-representable UTC instant")
-        .naive_utc();
+    let requested_at = civil_time(requested_time)?;
+    let requested_date = requested_at.date();
     match source {
         SolarActivitySource::Explicit(flux) => {
             validate_explicit_flux(*flux)?;
@@ -217,9 +214,13 @@ fn from_evidence(
     }
 }
 
-/// UTC calendar date for a `Time<UTC>`.
-pub(crate) fn utc_calendar_date(time: Time<UTC>) -> NaiveDate {
+/// UTC calendar label of an instant. UTC, and so its labels, starts in 1961.
+pub(crate) fn civil_time(time: Time<UTC>) -> crate::Result<NaiveDateTime> {
     time.to_chrono()
-        .expect("F10.7 resolution requires a chrono-representable UTC instant")
-        .date_naive()
+        .map(|civil| civil.naive_utc())
+        .ok_or_else(|| {
+            NsbError::OutOfRange(
+                "solar activity needs a UTC calendar date, from 1961-01-01 onwards".into(),
+            )
+        })
 }

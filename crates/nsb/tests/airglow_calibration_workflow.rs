@@ -64,7 +64,7 @@ fn synthetic_recovery_covariance_and_serialization_are_reproducible() {
 }
 #[test]
 fn schema_provenance_nonfinite_and_forged_maturity_fail_closed() {
-    for edit in 0..9 {
+    for edit in 0..11 {
         let mut req = request();
         match edit {
             0 => req.definition.schema_version = 2,
@@ -79,7 +79,9 @@ fn schema_provenance_nonfinite_and_forged_maturity_fail_closed() {
             7 => edit_evidence(&mut req, |e| {
                 e["airglow"]["temporal_correction_applied"] = true.into()
             }),
-            _ => req.definition.solar_flux_range_sfu = [166., 67.],
+            8 => req.definition.solar_flux_range_sfu = [166., 67.],
+            9 => req.observations[0].utc = "1955-09-04T01:48:00Z".into(),
+            _ => req.observations[0].utc = "2099-09-04T01:48:00Z".into(),
         }
         assert!(AirglowCalibrationProfile::fit(req).is_err(), "edit {edit}");
     }

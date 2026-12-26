@@ -351,6 +351,19 @@ fn the_field_must_stay_above_the_horizon_and_inside_the_known_band() {
 }
 
 #[test]
+fn times_without_earth_rotation_data_are_errors() {
+    let instrument = instrument(camera(), ideal(1.0), curve());
+    let mut query = query("2099-09-15T05:00:00Z", 60.0, 200.0);
+    for target in [query.target, Target::new(10.0 * DEG, -20.0 * DEG).into()] {
+        query.target = target;
+        assert!(matches!(
+            instrument.evaluate(&query),
+            Err(InstrumentError::Sky(NsbError::OutOfRange(_)))
+        ));
+    }
+}
+
+#[test]
 fn unusable_sampling_is_rejected() {
     for (bin_width, grid_spacing) in [
         (0.0, 1.0),

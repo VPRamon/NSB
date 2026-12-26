@@ -45,10 +45,7 @@ impl SolarActivityValueCache {
     }
 
     pub(crate) fn value_at(&self, time: Time<UTC>) -> crate::Result<SolarFluxUnits> {
-        let date = time
-            .to_chrono()
-            .expect("F10.7 resolution requires a chrono-representable UTC instant")
-            .date_naive();
+        let date = super::resolve::civil_time(time)?.date();
         if !self.volatile_dates.contains(&date) {
             if let Some(value) = self
                 .values
