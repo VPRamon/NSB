@@ -66,7 +66,7 @@ pub struct CameraSignal {
     pub pixels: Vec<PixelSignal>,
     /// Altitude and azimuth of the telescope axis.
     pub pointing: HorizontalTarget,
-    /// Provenance and maturity of the sky components.
+    /// Provenance and maturity of the sky components in the band of the bandpass.
     pub sky: Vec<NsbComponentDescriptor>,
 }
 
@@ -131,12 +131,12 @@ impl<O: Optics> InstrumentEvaluator<O> {
     /// altitude-azimuth mount, plus [`Camera::with_rotation`].
     ///
     /// # Errors
-    /// Fails when the field of view reaches the horizon, give or take one grid
-    /// step, or when `nsb` has no spectrum for a selected component. Starlight
-    /// needs [`nsb::NsbModelConfig::with_starlight_spectrum`], because its map
-    /// has no colour, and [`PointQuery::new`] selects it.
+    /// Fails when a pixel, or a grid direction around it, reaches the horizon, or
+    /// when `nsb` has no spectrum for a selected component. Starlight needs
+    /// [`nsb::NsbModelConfig::with_starlight_spectrum`], because its map has no
+    /// colour, and [`PointQuery::new`] selects it.
     pub fn evaluate(&self, query: &PointQuery) -> Result<CameraSignal> {
-        let sky = self
+        let mut sky = self
             .sky
             .describe_components(query.observer, query.components)?;
         let axis = pointing(query)?;
@@ -150,19 +150,29 @@ impl<O: Optics> InstrumentEvaluator<O> {
         let bins = self.bandpass.bins(self.sampling.bin_width.value());
         let spacing = self.sampling.grid_spacing.value().to_radians();
         let field = Field::new(rays, spacing)?;
-        let directions: Vec<_> = field
-            .directions()
-            .into_iter()
-            .map(|direction| horizontal(axis_radians, direction).map(f64::to_degrees))
-            .collect();
-        let lowest = directions
-            .iter()
-            .map(|d| d[0])
+        let on_sky = |direction| horizontal(axis_radians, direction).map(f64::to_degrees);
+        let directions: Vec<_> = field.directions().into_iter().map(on_sky).collect();
+        // The horizon is a straight line in the tangent plane, so a pixel is above
+        // it when its corners are.
+        let pixels = self.camera.pixels().iter();
+        let corners = pixels.flat_map(|pixel| self.camera.outline(pixel));
+        let lowest = corners
+            .map(on_sky)
+            .chain(directions.iter().copied())
+            .map(|[altitude, _]| altitude)
             .fold(f64::INFINITY, f64::min);
         if lowest <= 0.0 {
             return Err(InstrumentError::BelowHorizon(lowest));
         }
         let (model, above) = (&self.sky, &self.above);
+        // A band has its own assumptions, and only an evaluation knows which solar
+        // activity it used.
+        let (lower, upper) = (bins[0].lower, bins[bins.len() - 1].upper);
+        let somewhere = towards(query, directions[0]);
+        let band = model.integrate_band_components(&somewhere, lower, upper)?;
+        for (described, evaluated) in sky.iter_mut().zip(band.components) {
+            described.metadata = evaluated.metadata;
+        }
         let stars = query.components.contains(ComponentMask::STARLIGHT);
         let air = directions
             .par_iter()
@@ -180,8 +190,7 @@ impl<O: Optics> InstrumentEvaluator<O> {
         if stars {
             let query = query.clone().with_components(ComponentMask::STARLIGHT);
             let map = |direction| {
-                let direction = horizontal(axis_radians, direction).map(f64::to_degrees);
-                let sky = above.evaluate(&towards(&query, direction))?;
+                let sky = above.evaluate(&towards(&query, on_sky(direction)))?;
                 Ok(sky.integrated.value())
             };
             for (signal, stars) in signals.iter_mut().zip(field.integrate_stars(&air, map)?) {
