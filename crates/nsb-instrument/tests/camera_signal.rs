@@ -4,7 +4,10 @@
 
 use chrono::{DateTime, Utc};
 use nsb::units::{angular::Degrees, area::SquareMeters, length::Meters, length::Nanometers};
-use nsb::{ComponentMask, HorizontalTarget, NsbError, NsbEvaluator, PointQuery, Target, DEG};
+use nsb::{
+    ComponentMask, HorizontalTarget, MoonlightModel, NsbError, NsbEvaluator, NsbModelConfig,
+    PointQuery, StarlightSpectrum, Target, DEG,
+};
 use nsb_instrument::{
     Bandpass, Camera, CameraSignal, IdealOptics, InstrumentError, InstrumentEvaluator, Optics,
     Pixel, PixelSignal, Ray, Sampling,
@@ -19,10 +22,13 @@ const COARSE: Sampling = Sampling {
     grid_spacing: Degrees::new(2.0),
 };
 
+fn moment(time: &str) -> tempoch::Time<tempoch::UTC> {
+    tempoch::Time::<tempoch::UTC>::from_chrono(time.parse::<DateTime<Utc>>().unwrap())
+}
+
 fn query(time: &str, alt: f64, az: f64) -> PointQuery {
-    let time = tempoch::Time::<tempoch::UTC>::from_chrono(time.parse::<DateTime<Utc>>().unwrap());
     let target = HorizontalTarget::new(alt * DEG, az * DEG);
-    PointQuery::new(EL_PARANAL.geodetic(), time, target).with_components(DARK)
+    PointQuery::new(EL_PARANAL.geodetic(), moment(time), target).with_components(DARK)
 }
 
 fn dark_query(alt: f64, az: f64) -> PointQuery {
@@ -178,19 +184,24 @@ fn narrow_bins_converge_and_the_default_is_close() {
 
 #[test]
 fn the_default_grid_is_fine_enough() {
-    let query = dark_query(35.0, 100.0);
-    let signal = |grid_spacing| {
-        let sampling = Sampling {
-            grid_spacing: grid_spacing * DEG,
-            ..COARSE
+    let dark = dark_query(35.0, 100.0);
+    // Ten degrees below the full Moon, whose light changes fast around it. The
+    // tabulated phase function has kinks there.
+    let moon = moonlit_query(49.0, 43.0).with_components(ComponentMask::MOON);
+    for (query, tolerance) in [(dark, 3e-4), (moon, 2e-3)] {
+        let signal = |grid_spacing| {
+            let sampling = Sampling {
+                grid_spacing: grid_spacing * DEG,
+                ..COARSE
+            };
+            let instrument = instrument(camera(), ideal(100.0), curve());
+            let instrument = instrument.with_sampling(sampling).unwrap();
+            instrument.evaluate(&query).unwrap().pixels
         };
-        let instrument = instrument(camera(), ideal(100.0), curve());
-        let instrument = instrument.with_sampling(sampling).unwrap();
-        instrument.evaluate(&query).unwrap().pixels
-    };
-    let default = signal(Sampling::default().grid_spacing.value());
-    for (default, fine) in default.iter().zip(&signal(0.25)) {
-        close(default.detected.value(), fine.detected.value(), 3e-4);
+        let default = signal(Sampling::default().grid_spacing.value());
+        for (default, fine) in default.iter().zip(&signal(0.25)) {
+            close(default.detected.value(), fine.detected.value(), tolerance);
+        }
     }
 }
 
@@ -216,21 +227,106 @@ fn instrument_axis(query: &PointQuery) -> f64 {
     radiance.integrated.value() * 1e13 * 100.0 * solid_angle
 }
 
+/// Everything in the sky, once the solar colour of the stars is accepted.
+fn whole_sky() -> NsbEvaluator {
+    let config = NsbModelConfig::generic_clear_sky();
+    NsbEvaluator::with_config(config.with_starlight_spectrum(StarlightSpectrum::SolarShape))
+        .unwrap()
+}
+
+/// Full Moon of 2023-09-29; it is up at Paranal.
+fn moonlit_query(alt: f64, az: f64) -> PointQuery {
+    let all = DARK | ComponentMask::STARLIGHT | ComponentMask::MOON;
+    query("2023-09-29T03:00:00Z", alt, az).with_components(all)
+}
+
+/// The whole sky at one point, against `nsb` alone.
+#[test]
+fn all_four_components_reach_a_small_pixel() {
+    let camera = Camera::square(Meters::new(28.0), 1, Meters::new(0.001)).unwrap();
+    let flat = Bandpass::flat(nm(300.0), nm(650.0), 0.25).unwrap();
+    let query = moonlit_query(60.0, 200.0);
+    let instrument = InstrumentEvaluator::new(whole_sky(), camera, ideal(100.0), flat).unwrap();
+    let signal = instrument.evaluate(&query).unwrap();
+    let point = whole_sky().evaluate(&query).unwrap();
+    let etendue = 1e4 * 100.0 * (0.001_f64 / 28.0).powi(2) * 1e9;
+    let pixel = &signal.pixels[0];
+    assert_eq!(pixel.components.len(), 4);
+    for (component, point) in pixel.components.iter().zip(&point.components) {
+        assert_eq!(component.name, point.name);
+        let expected = point.integrated.value() * etendue;
+        assert!(expected > 0.0, "{}", point.name);
+        close(component.incident.value(), expected, 1e-6);
+        close(component.detected.value(), expected / 4.0, 1e-6);
+    }
+    close(
+        pixel.incident.value(),
+        point.integrated.value() * etendue,
+        1e-6,
+    );
+}
+
+/// The coarse grid must not blur the star map: compare with one evaluation of
+/// `nsb` per ray, towards the Milky Way.
+#[test]
+fn starlight_follows_the_map_and_not_the_grid() {
+    let mut query = dark_query(60.0, 200.0).with_components(ComponentMask::STARLIGHT);
+    query.time = moment("2023-09-15T00:00:00Z");
+    query.target = Target::new(270.0 * DEG, -30.0 * DEG).into();
+    let flat = Bandpass::flat(nm(300.0), nm(650.0), 0.5).unwrap();
+    let camera = Camera::hexagonal(Meters::new(28.0), 3, Meters::new(0.3)).unwrap();
+    let instrument = InstrumentEvaluator::new(whole_sky(), camera, ideal(1.0), flat)
+        .and_then(|instrument| instrument.with_sampling(COARSE))
+        .unwrap();
+    let signal = instrument.evaluate(&query).unwrap();
+    let axis = [signal.pointing.alt(), signal.pointing.az()].map(|a| a.value().to_radians());
+    let sky = whole_sky();
+    let mut rates = Vec::new();
+    for (pixel, signal) in instrument.camera().pixels().iter().zip(&signal.pixels) {
+        let rays = ideal(1.0).rays(instrument.camera(), pixel).unwrap();
+        let expected: f64 = rays
+            .iter()
+            .map(|ray| {
+                let [x, y] = ray.direction;
+                let (sin, cos) = axis[0].sin_cos();
+                let (forward, up) = (cos - y * sin, sin + y * cos);
+                let alt = up.atan2(forward.hypot(x)).to_degrees();
+                let az = (axis[1] + x.atan2(forward)).to_degrees();
+                query.target = HorizontalTarget::new(alt * DEG, az * DEG).into();
+                let radiance = sky.evaluate(&query).unwrap().integrated.value();
+                radiance * ray.solid_angle.value() * 1e13
+            })
+            .sum();
+        close(signal.incident.value(), expected, 1e-4);
+        rates.push(expected);
+    }
+    // The field has structure, so a blurred map would have failed above.
+    let highest = rates.iter().copied().fold(0.0, f64::max);
+    let lowest = rates.iter().copied().fold(f64::INFINITY, f64::min);
+    assert!(highest > 1.3 * lowest, "{lowest} {highest}");
+}
+
 #[test]
 fn components_without_a_ground_spectrum_are_errors() {
-    let instrument = instrument(camera(), ideal(100.0), curve());
-    let unsupported = |query: PointQuery| {
+    let unsupported = |sky: NsbEvaluator, mask| {
+        let instrument = InstrumentEvaluator::new(sky, camera(), ideal(100.0), curve())
+            .and_then(|instrument| instrument.with_sampling(COARSE))
+            .unwrap();
         matches!(
-            instrument.evaluate(&query),
+            instrument.evaluate(&moonlit_query(60.0, 200.0).with_components(mask)),
             Err(InstrumentError::Sky(NsbError::Unsupported(_)))
         )
     };
-    let stars = dark_query(60.0, 200.0).with_components(DARK | ComponentMask::STARLIGHT);
-    assert!(unsupported(stars));
-    // Full Moon of 2023-09-29; it is up at Paranal.
-    let moon = query("2023-09-29T03:00:00Z", 60.0, 200.0);
-    assert!(unsupported(moon.with_components(ComponentMask::MOON)));
+    // The colour of the stars is not known until the caller accepts one.
+    let stars = DARK | ComponentMask::STARLIGHT;
+    assert!(unsupported(NsbEvaluator::new().unwrap(), stars));
+    assert!(!unsupported(whole_sky(), stars));
+    let v_band = NsbModelConfig::generic_clear_sky()
+        .with_moonlight_model(MoonlightModel::KrisciunasSchaefer1991);
+    let v_band = NsbEvaluator::with_config(v_band).unwrap();
+    assert!(unsupported(v_band, ComponentMask::MOON));
     // Below the horizon it gives no light, which is a result and not a gap.
+    let instrument = instrument(camera(), ideal(100.0), curve());
     let no_moon = dark_query(60.0, 200.0).with_components(ComponentMask::MOON);
     assert_eq!(total(&instrument.evaluate(&no_moon).unwrap()), 0.0);
 }

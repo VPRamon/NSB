@@ -2,16 +2,29 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Smooth sky radiance over the field of view.
 //!
-//! Zodiacal light and airglow change slowly over a few degrees, so the sky is
-//! evaluated on a coarse grid of the tangent plane and interpolated for each
-//! ray. A camera with thousands of pixels then needs tens of evaluations.
+//! Zodiacal light, airglow and moonlight change slowly over a few degrees, so
+//! the sky is evaluated on a coarse grid of the tangent plane and interpolated
+//! for each ray. A camera with thousands of pixels then needs tens of
+//! evaluations.
+//!
+//! Starlight changes from one map pixel to the next. Only the effect of the air
+//! on it is smooth, so that is interpolated and the map is read at every ray.
 
 use crate::{invalid, optics::Ray, Result};
 use nsb::units::area::SquareCentimeter;
+use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 /// Named components with their band radiance `[incident, detected]`.
 pub(crate) type Radiances = Vec<(&'static str, [f64; 2])>;
+
+/// Factors that turn a star map value into band radiance `[incident, detected]`:
+/// `direct · map + scattered`.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct StarAir {
+    pub(crate) direct: [f64; 2],
+    pub(crate) scattered: [f64; 2],
+}
 
 const MAX_NODES: usize = 20_000;
 
@@ -56,7 +69,7 @@ impl Field {
         let pixel = |rays: &Vec<Ray>| {
             let mut signal: Radiances = sky[0].iter().map(|(name, _)| (*name, [0.0; 2])).collect();
             for ray in rays {
-                let etendue = ray.area.to::<SquareCentimeter>().value() * ray.solid_angle.value();
+                let etendue = etendue(ray);
                 for (node, share) in self.grid.corners(ray.direction) {
                     let radiances = &sky[self.nodes[&node]];
                     for ((_, total), (_, radiance)) in signal.iter_mut().zip(radiances) {
@@ -70,6 +83,35 @@ impl Field {
         };
         self.pixels.iter().map(pixel).collect()
     }
+
+    /// Integrate starlight over each pixel, given the air per direction and the
+    /// star map as a function of the tangent-plane direction.
+    pub(crate) fn integrate_stars(
+        &self,
+        air: &[StarAir],
+        map: impl Fn([f64; 2]) -> Result<f64> + Sync,
+    ) -> Result<Vec<[f64; 2]>> {
+        let pixel = |rays: &Vec<Ray>| {
+            let mut signal = [0.0; 2];
+            for ray in rays {
+                let stars = map(ray.direction)?;
+                for (node, share) in self.grid.corners(ray.direction) {
+                    let air = &air[self.nodes[&node]];
+                    for (i, total) in signal.iter_mut().enumerate() {
+                        let radiance = air.direct[i] * stars + air.scattered[i];
+                        *total += share * etendue(ray) * radiance;
+                    }
+                }
+            }
+            Ok(signal)
+        };
+        self.pixels.par_iter().map(pixel).collect()
+    }
+}
+
+/// Area × solid angle, in cm² sr.
+fn etendue(ray: &Ray) -> f64 {
+    ray.area.to::<SquareCentimeter>().value() * ray.solid_angle.value()
 }
 
 struct Grid {

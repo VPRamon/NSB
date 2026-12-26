@@ -3,11 +3,14 @@
 //! Photon rates of every pixel for one pointing.
 
 use crate::bandpass::{Bandpass, Bin};
-use crate::field::{horizontal, Field, Radiances};
+use crate::field::{horizontal, Field, Radiances, StarAir};
 use crate::{invalid, optics::Optics, Camera, InstrumentError, Result};
 use nsb::units::angular::Degrees;
 use nsb::units::{length::Nanometers, qtty::Hertzs};
-use nsb::{HorizontalTarget, NsbComponentDescriptor, NsbEvaluator, PointQuery, TargetDirection};
+use nsb::{
+    ComponentMask, HorizontalTarget, NsbComponentDescriptor, NsbEvaluator, PointQuery,
+    StarlightExtinction, TargetDirection,
+};
 use rayon::prelude::*;
 use siderust::event::horizontal::star_horizontal;
 use tempoch::{JD, TT};
@@ -21,6 +24,7 @@ pub struct Sampling {
     pub bin_width: Nanometers,
     /// Distance between the sky directions that are evaluated. Radiance is
     /// interpolated between them. Each takes one evaluation per spectral bin.
+    /// The star map is not interpolated: it is read at every ray of the optics.
     pub grid_spacing: Degrees,
 }
 
@@ -69,6 +73,8 @@ pub struct CameraSignal {
 /// A telescope camera under the sky of an [`NsbEvaluator`].
 pub struct InstrumentEvaluator<O> {
     sky: NsbEvaluator,
+    /// The same sky without air over the stars, to read the map itself.
+    above: NsbEvaluator,
     camera: Camera,
     optics: O,
     bandpass: Bandpass,
@@ -85,7 +91,10 @@ impl<O: Optics> InstrumentEvaluator<O> {
         if !bandpass.inside_model() {
             return invalid("the bandpass leaves 300–650 nm; see Bandpass::clipped_to_model");
         }
+        let config = sky.config().clone();
+        let above = config.with_starlight_extinction(StarlightExtinction::None);
         Ok(Self {
+            above: NsbEvaluator::with_config(above)?,
             sky,
             camera,
             optics,
@@ -123,10 +132,9 @@ impl<O: Optics> InstrumentEvaluator<O> {
     ///
     /// # Errors
     /// Fails when the field of view reaches the horizon, give or take one grid
-    /// step, or when `nsb` has no
-    /// spectrum for a selected component: starlight, and the Moon unless it
-    /// gives no light. [`PointQuery::new`] selects both, so choose the
-    /// components explicitly.
+    /// step, or when `nsb` has no spectrum for a selected component. Starlight
+    /// needs [`nsb::NsbModelConfig::with_starlight_spectrum`], because its map
+    /// has no colour, and [`PointQuery::new`] selects it.
     pub fn evaluate(&self, query: &PointQuery) -> Result<CameraSignal> {
         let sky = self
             .sky
@@ -154,25 +162,72 @@ impl<O: Optics> InstrumentEvaluator<O> {
         if lowest <= 0.0 {
             return Err(InstrumentError::BelowHorizon(lowest));
         }
-        let model = &self.sky;
-        let radiances = directions
-            .into_par_iter()
-            .map(|[alt, az]| {
-                let mut query = query.clone();
-                query.target = HorizontalTarget::new(Degrees::new(alt), Degrees::new(az)).into();
-                radiances(model, &query, &bins)
-            })
+        let (model, above) = (&self.sky, &self.above);
+        let stars = query.components.contains(ComponentMask::STARLIGHT);
+        let air = directions
+            .par_iter()
+            .filter(|_| stars)
+            .map(|&[alt, _]| star_air(model, query, alt, &bins))
             .collect::<Result<Vec<_>>>()?;
+        let smooth = query
+            .clone()
+            .with_components(without_stars(query.components));
+        let radiances = directions
+            .par_iter()
+            .map(|&direction| radiances(model, &towards(&smooth, direction), &bins))
+            .collect::<Result<Vec<_>>>()?;
+        let mut signals = field.integrate(&radiances);
+        if stars {
+            let query = query.clone().with_components(ComponentMask::STARLIGHT);
+            let map = |direction| {
+                let direction = horizontal(axis_radians, direction).map(f64::to_degrees);
+                let sky = above.evaluate(&towards(&query, direction))?;
+                Ok(sky.integrated.value())
+            };
+            for (signal, stars) in signals.iter_mut().zip(field.integrate_stars(&air, map)?) {
+                // Same order as `nsb`: zodiacal light goes first.
+                let place = signal.iter().take_while(|(name, _)| *name == "zodiacal");
+                signal.insert(place.count(), ("starlight", stars));
+            }
+        }
         Ok(CameraSignal {
-            pixels: field
-                .integrate(&radiances)
-                .iter()
-                .map(pixel_signal)
-                .collect(),
+            pixels: signals.iter().map(pixel_signal).collect(),
             pointing: axis,
             sky,
         })
     }
+}
+
+fn without_stars(components: ComponentMask) -> ComponentMask {
+    [
+        ComponentMask::ZODIACAL,
+        ComponentMask::AIRGLOW,
+        ComponentMask::MOON,
+    ]
+    .into_iter()
+    .filter(|&component| components.contains(component))
+    .fold(ComponentMask::empty(), ComponentMask::union)
+}
+
+fn towards(query: &PointQuery, [alt, az]: [f64; 2]) -> PointQuery {
+    let mut query = query.clone();
+    query.target = HorizontalTarget::new(Degrees::new(alt), Degrees::new(az)).into();
+    query
+}
+
+/// What the air and the efficiency do to starlight seen at one altitude.
+fn star_air(sky: &NsbEvaluator, query: &PointQuery, alt: f64, bins: &[Bin]) -> Result<StarAir> {
+    let mut air = StarAir::default();
+    for bin in bins {
+        let altitude = Degrees::new(alt);
+        let band =
+            sky.starlight_band_propagation(query.observer, altitude, bin.lower, bin.upper)?;
+        for (i, efficiency) in [1.0, bin.efficiency].into_iter().enumerate() {
+            air.direct[i] += band.direct.value() * efficiency;
+            air.scattered[i] += band.scattered.value() * efficiency;
+        }
+    }
+    Ok(air)
 }
 
 /// Radiance of each component in one direction, before and after detection.

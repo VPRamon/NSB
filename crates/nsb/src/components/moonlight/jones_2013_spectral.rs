@@ -57,6 +57,31 @@ impl Jones2013Spectral {
         )
     }
 
+    /// Radiance between two wavelengths inside 300–650 nm.
+    ///
+    /// Uses the spectrum behind [`Self::compute`], so adjacent bands add up to
+    /// its integrated value.
+    pub(crate) fn compute_band(
+        &self,
+        time: Time<UTC>,
+        target: SphericalDirection<EquatorialMeanJ2000>,
+        lower: Nanometers,
+        upper: Nanometers,
+    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
+        let sky = MoonlightSky::at(time, self.location);
+        let geometry = sky.geometry(time.to::<TT>().to::<JD>(), self.location, target);
+        let spectrum = jones_2013_spectrum(
+            &geometry,
+            bundled_solar_spectrum(),
+            ScaleFactors::new(1.0),
+            self.atmosphere_profile(),
+        )?;
+        Ok(spectrum.map_or_else(
+            || zero_outputs().integrated,
+            |spectrum| spectrum.integrate_range(lower, upper).to(),
+        ))
+    }
+
     fn atmosphere_profile(&self) -> AtmosphereProfile {
         AtmosphereProfile {
             surface_pressure: self.conditions.surface_pressure,
@@ -73,6 +98,31 @@ fn compute_jones_2013_spectral(
     tau_scale: ScaleFactors,
     profile: AtmosphereProfile,
 ) -> Result<MoonOutputs> {
+    let Some(spectrum) = jones_2013_spectrum(inp, solar, tau_scale, profile)? else {
+        return Ok(zero_outputs());
+    };
+    let integrated = spectrum
+        .integrate_range(WL_LOW, WL_HIGH)
+        .to::<BandPhotonRadianceUnit>();
+    let b_density = spectrum.interp_at(B_FILTER);
+    let v_density = spectrum.interp_at(V_FILTER);
+
+    Ok(MoonOutputs {
+        integrated,
+        b_flux_s10: s10_for_spectral_photon_radiance(b_density, B_FILTER),
+        v_flux_s10: s10_for_spectral_photon_radiance(v_density, V_FILTER),
+    })
+}
+
+type MoonSpectrum = SampledSpectrum<Nanometer, SpectralBandPhotonRadianceUnit>;
+
+/// Scattered moonlight per wavelength, or `None` when the geometry gives none.
+fn jones_2013_spectrum(
+    inp: &MoonlightGeometry,
+    solar: &SolarSpectrum,
+    tau_scale: ScaleFactors,
+    profile: AtmosphereProfile,
+) -> Result<Option<MoonSpectrum>> {
     inp.validate()?;
     if !tau_scale.is_finite() {
         return Err(crate::NsbError::OutOfRange(
@@ -83,7 +133,7 @@ fn compute_jones_2013_spectral(
         || inp.source_zenith >= Degrees::new(90.0)
         || inp.separation <= Degrees::new(0.0)
     {
-        return Ok(zero_outputs());
+        return Ok(None);
     }
 
     let mie_params = profile.mie_params;
@@ -156,29 +206,19 @@ fn compute_jones_2013_spectral(
     }
 
     if lam.len() < 2 {
-        return Ok(zero_outputs());
+        return Ok(None);
     }
 
-    let spectrum = SampledSpectrum::<Nanometer, SpectralBandPhotonRadianceUnit>::from_raw(
+    MoonSpectrum::from_raw(
         lam,
         density,
         Interpolation::Linear,
         OutOfRange::ClampToEndpoints,
         None,
     )
+    .map(Some)
     .map_err(|error| {
         crate::error::NsbError::Interpolation(format!("Jones 2013 moonlight spectrum: {error}"))
-    })?;
-    let integrated = spectrum
-        .integrate_range(WL_LOW, WL_HIGH)
-        .to::<BandPhotonRadianceUnit>();
-    let b_density = spectrum.interp_at(B_FILTER);
-    let v_density = spectrum.interp_at(V_FILTER);
-
-    Ok(MoonOutputs {
-        integrated,
-        b_flux_s10: s10_for_spectral_photon_radiance(b_density, B_FILTER),
-        v_flux_s10: s10_for_spectral_photon_radiance(v_density, V_FILTER),
     })
 }
 

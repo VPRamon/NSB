@@ -13,6 +13,8 @@ use crate::components::zodiacal::{self, ZodiacalLight};
 use crate::components::{airglow, moonlight, starlight};
 use crate::error::{NsbError, Result};
 use crate::units::angular::Degrees;
+use crate::units::length::Nanometers;
+use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian;
 use std::sync::Arc;
 use tempoch::{Time, UTC};
 
@@ -172,6 +174,105 @@ impl NsbEvaluator {
             }
             starlight::StarlightExtinction::SolarShapeFirstOrder => {
                 model.propagation(self.config.site_profile().atmosphere_at(observer), altitude)
+            }
+        }
+    }
+
+    /// Like [`Self::starlight_propagation`], for the light between two wavelengths.
+    ///
+    /// `direct` multiplies the 300–650 nm map value, so it includes the fraction
+    /// of the source light that the band holds. Applied to the values of the same
+    /// configuration with [`crate::StarlightExtinction::None`], it gives the
+    /// Starlight of [`Self::integrate_band_components`].
+    ///
+    /// # Errors
+    /// Fails when the band leaves 300–650 nm, `altitude` is not finite, the
+    /// configured map is spectral or absent, or the configuration does not accept
+    /// an assumed spectrum; see [`NsbModelConfig::with_starlight_spectrum`].
+    pub fn starlight_band_propagation(
+        &self,
+        observer: Observer,
+        altitude: Degrees,
+        lower: Nanometers,
+        upper: Nanometers,
+    ) -> Result<starlight::StarlightPropagation> {
+        crate::band::validate_band(lower, upper)?;
+        if !altitude.is_finite() {
+            return Err(NsbError::OutOfRange("altitude must be finite".into()));
+        }
+        let model = self.starlight_with_sub_bands()?;
+        match self.config.starlight_extinction() {
+            starlight::StarlightExtinction::None => {
+                let mut air = starlight::StarlightPropagation::above_atmosphere();
+                air.direct *= starlight::source_fraction(lower, upper)?;
+                Ok(air)
+            }
+            starlight::StarlightExtinction::SolarShapeFirstOrder => model.band_propagation(
+                self.config.site_profile().atmosphere_at(observer),
+                altitude,
+                lower,
+                upper,
+            ),
+        }
+    }
+
+    /// The Starlight model, when its sub-bands have a declared spectral basis.
+    pub(crate) fn starlight_with_sub_bands(&self) -> Result<&starlight::Starlight> {
+        let model = self
+            .starlight
+            .as_ref()
+            .ok_or_else(|| NsbError::Unsupported("no starlight product is configured".into()))?;
+        if model.map().is_spectral() {
+            return Err(NsbError::Unsupported(
+                "sub-bands of spectral starlight need evaluate_spectral_starlight".into(),
+            ));
+        }
+        match self.config.starlight_spectrum() {
+            starlight::StarlightSpectrum::SolarShape => Ok(model),
+            starlight::StarlightSpectrum::Unknown => Err(NsbError::Unsupported(
+                "the starlight map has no spectrum; accept an assumed one with NsbModelConfig::with_starlight_spectrum".into(),
+            )),
+        }
+    }
+
+    /// Starlight at the ground between two wavelengths.
+    pub(crate) fn evaluate_starlight_band(
+        &self,
+        observer: Observer,
+        time: Time<UTC>,
+        target: Target,
+        lower: Nanometers,
+        upper: Nanometers,
+    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
+        let altitude = airglow::target_altitude(time, observer, target);
+        let air = self.starlight_band_propagation(observer, altitude, lower, upper)?;
+        let source = self.starlight_source(target)?.integrated;
+        Ok(source * air.direct.value() + air.scattered)
+    }
+
+    /// Moonlight between two wavelengths.
+    pub(crate) fn evaluate_moonlight_band(
+        &self,
+        observer: Observer,
+        time: Time<UTC>,
+        target: Target,
+        lower: Nanometers,
+        upper: Nanometers,
+    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
+        match self.config.moonlight_model() {
+            MoonlightModel::Jones2013Spectral => {
+                moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
+                    .compute_band(time, target, lower, upper)
+            }
+            MoonlightModel::KrisciunasSchaefer1991 => {
+                // Without light there is nothing to divide among wavelengths.
+                let full = self.evaluate_moonlight(observer, time, target)?.integrated;
+                if full.value() == 0.0 {
+                    return Ok(full);
+                }
+                Err(NsbError::Unsupported(
+                    "the Krisciunas & Schaefer moonlight model has no spectrum for a sub-band; use Jones2013Spectral".into(),
+                ))
             }
         }
     }
