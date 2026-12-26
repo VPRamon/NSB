@@ -143,7 +143,7 @@ entry point. Settings bound angular resolution, subcells, order count and three
 convergence criteria independently. `StarlightMultipleScattering` adds integrated
 components, original native-bin context, independent wavelength/boundary
 settings, accepted resolutions, changes and per-wavelength monochromatic results.
-Existing Python and CLI interfaces are unchanged.
+Python and the CLI do not offer multiple scattering.
 
 A monochromatic four-grid plan retains its 250 million work-unit cap. A complete
 native-bin plan has a separate **four billion** cap because it includes at least
@@ -172,6 +172,39 @@ grid criteria, a strict 1e-4 boundary criterion and independent wavelength
 criteria. Its matched independent error is below 1%; those tolerances do not
 establish arbitrary-source accuracy. Defaults are not silently changed to make
 an unsupported request pass.
+
+## Many directions of one sky
+
+The light inside the atmosphere does not depend on the viewing direction. Only the
+last step does: the phase between each internal direction and the observer, and the
+sum along the line of sight. These functions solve the field once and read it in
+every direction of a list:
+
+- `multiple_scattering_views`;
+- `starlight::projected_starlight_multiple_scattering_views`;
+- `NsbEvaluator::evaluate_spectral_starlight_views`, in its `Multiple` mode.
+
+This adds no approximation and no cache. Each direction keeps its own phase audit,
+stopping order, boundary level, wavelength order and convergence criteria. Its entry
+is the result of its own call, bit for bit, except `workspace_bytes`, which covers the
+directions solved together. An error that concerns one direction, such as a zenith
+distance above 80°, stays in its entry. The call fails for what the directions share:
+settings outside the plan, or a field without solution.
+
+The work limits do not change, because they cover the shared field. The directions
+that share a field use at most 64 MiB, besides the workspace of the field. A longer
+list is solved in groups. Long lists are read in several threads, and the results do
+not depend on their number.
+
+| Directions | Smooth sky, one wavelength | Starlight, one 30 nm bin |
+| ---: | ---: | ---: |
+| 1 | 14.6 ms | 0.69 s |
+| 16 | 16.6 ms | 0.72 s |
+| 256 | 34.0 ms | 1.09 s |
+
+Measured with `cargo bench -p nsb --bench multiple_scattering` on an Intel Core
+Ultra 5 325 with rustc 1.101.0. The settings are in the benchmark. They are relaxed,
+so these times are not those of a full map.
 
 ## Validation and scientific limitations
 

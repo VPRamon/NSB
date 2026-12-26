@@ -66,6 +66,29 @@ fn relaxed() -> MultipleScatteringSettings {
         ..MultipleScatteringSettings::default()
     }
 }
+/// One direction on one grid.
+fn solve(
+    atm: &LayeredAtmosphere,
+    phase: &AerosolPhase,
+    sky: &impl IncidentSky,
+    w: Nanometers,
+    view: Horizontal,
+    s: MultipleScatteringSettings,
+    resolution: (usize, usize, Option<&dyn IncidentBoundary>),
+) -> Result<Solution> {
+    only(super::solve(atm, phase, sky, w, &[view], s, resolution)?)
+}
+fn solution(
+    atm: &LayeredAtmosphere,
+    phase: &AerosolPhase,
+    sky: &impl IncidentSky,
+    w: Nanometers,
+    view: Horizontal,
+    s: MultipleScatteringSettings,
+    (a, z): (usize, usize),
+) -> Result<Solution> {
+    solve(atm, phase, sky, w, view, s, (a, z, None))
+}
 fn compute(atm: &LayeredAtmosphere) -> MultipleScattering {
     multiple_scattering(
         atm,
@@ -1005,4 +1028,113 @@ fn public_fourier_hg65_matches_independent_anisotropic_and_layered_references() 
         assert!(first.abs() < 0.01, "{name} first");
         assert!(higher.abs() < 0.01, "{name} higher");
     }
+}
+
+fn views<const N: usize>(altitudes: [f64; N]) -> [Horizontal; N] {
+    let mut azimuth = 23.0;
+    altitudes.map(|altitude| {
+        azimuth = (azimuth + 97.0) % 360.0;
+        Horizontal::new(Degrees::new(altitude), Degrees::new(azimuth))
+    })
+}
+
+#[test]
+fn a_list_gives_each_direction_what_its_own_call_gives() {
+    let w = Nanometers::new(450.0);
+    let sky = Sky {
+        scale: 0.025,
+        dipole: 0.2,
+        azimuthal: 0.3,
+    };
+    let settings = MultipleScatteringSettings {
+        cells_per_layer: 4,
+        max_orders: 24,
+        angular_tolerance: 0.02,
+        vertical_tolerance: 0.02,
+        order_tolerance: 5e-5,
+        ..MultipleScatteringSettings::default()
+    };
+    let views = views([90.0, 40.0, 41.0, 10.0, 9.9, 72.0, 72.0, -30.0, f64::NAN]);
+    let hg = |g| AerosolPhase::HenyeyGreenstein(HenyeyGreensteinPhaseFunction::try_new(g).unwrap());
+    // The second medium needs the weighted norm to bound its order tail.
+    for (atm, phase, orders, failures) in [
+        (atmosphere(0.08, 0.03, 0.9, 0.005), hg(0.2), vec![8, 9], 4),
+        (atmosphere(0.2, 0.05, 1.0, 0.0), hg(0.0), vec![10], 3),
+    ] {
+        let results = multiple_scattering_views(&atm, &phase, &sky, w, &views, settings).unwrap();
+        for (&view, result) in views.iter().zip(&results) {
+            let alone = multiple_scattering(&atm, &phase, &sky, w, view, settings);
+            assert_eq!(format!("{result:?}"), format!("{alone:?}"));
+        }
+        let mut found: Vec<_> = results
+            .iter()
+            .flatten()
+            .map(|r| r.convergence.orders)
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        assert_eq!(found, orders);
+        assert_eq!(results.iter().filter(|r| r.is_err()).count(), failures);
+    }
+}
+
+#[test]
+fn a_long_list_is_solved_in_groups_and_threads() {
+    let settings = MultipleScatteringSettings {
+        mu_nodes: 8,
+        azimuth_nodes: 32,
+        cells_per_layer: 2,
+        max_orders: 16,
+        ..relaxed()
+    };
+    let group = VIEW_MEMORY_LIMIT / view_bytes(1, settings).unwrap();
+    let directions = views([12.0, 35.0, 90.0]);
+    let list: Vec<_> = directions.into_iter().cycle().take(group + 5).collect();
+    let run = |views: &[Horizontal]| -> Vec<_> {
+        multiple_scattering_views(
+            &atmosphere(0.05, 0.02, 0.9, 0.0),
+            &aerosol(),
+            &sky(),
+            Nanometers::new(450.0),
+            views,
+            settings,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|result| format!("{:?}", result.unwrap()))
+        .collect()
+    };
+    // The short list is read in one thread and the long one in several.
+    let short = run(&directions);
+    let long = run(&list);
+    assert_eq!(long.len(), list.len());
+    for (i, result) in long.iter().enumerate() {
+        assert_eq!(result, &short[i % short.len()]);
+    }
+}
+
+#[test]
+fn only_shared_failures_reject_a_list() {
+    let run = |views: &[Horizontal], phase: &AerosolPhase, settings| {
+        multiple_scattering_views(
+            &atmosphere(0.0, 0.1, 1.0, 0.0),
+            phase,
+            &sky(),
+            Nanometers::new(450.0),
+            views,
+            settings,
+        )
+    };
+    let views = views([90.0, 45.0]);
+    assert!(run(&[], &aerosol(), relaxed()).unwrap().is_empty());
+    let invalid = MultipleScatteringSettings {
+        mu_nodes: 1,
+        ..relaxed()
+    };
+    assert!(run(&[], &aerosol(), invalid).is_err());
+    assert!(run(&views, &aerosol(), invalid).is_err());
+    let peaked =
+        AerosolPhase::HenyeyGreenstein(HenyeyGreensteinPhaseFunction::try_new(0.65).unwrap());
+    let error = run(&views, &peaked, relaxed()).unwrap_err();
+    assert!(error.to_string().contains("full-sphere"), "{error}");
 }

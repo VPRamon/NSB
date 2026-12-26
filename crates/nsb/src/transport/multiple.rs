@@ -16,6 +16,7 @@ use super::single::{self, AerosolPhase, IncidentSky, SkyCoverage};
 use crate::units::qtty::{Degrees, Nanometers, Radian, Radians};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradianNanometer as Radiance;
 use crate::{NsbError, Result};
+use rayon::prelude::*;
 use siderust::atmosphere::LayeredAtmosphere;
 use siderust::coordinates::spherical::direction::Horizontal;
 use siderust::optica::phase::{PhaseFunction, RayleighPhaseFunction};
@@ -27,6 +28,14 @@ pub mod starlight;
 
 const WORK_LIMIT: usize = 250_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
+/// Memory for the directions that share a solve, besides the workspace of its field.
+const VIEW_MEMORY_LIMIT: usize = 64 * 1024 * 1024;
+/// Products of an advance of the directions from which other threads are worth waking.
+const PARALLEL_WORK: usize = 500_000;
+/// Cost of a phase evaluation, in products.
+const PHASE_WORK: usize = 50;
+/// Angular and vertical refinement of the base, angular, vertical and joint grids.
+const GRIDS: [(usize, usize); 4] = [(1, 1), (2, 1), (1, 2), (2, 2)];
 
 /// Bounded four-resolution configuration for smooth-sky spectral transport.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,12 +161,11 @@ struct BoundaryProjection<'a> {
     dirs: &'a [Direction],
     w: Nanometers,
     phase: &'a AerosolPhase,
-    view: [f64; 3],
     sources: &'a mut [f64],
-    views: &'a mut [f64],
+    views: &'a mut [View],
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Solution {
     first: f64,
     higher: f64,
@@ -165,6 +173,116 @@ struct Solution {
     bound: f64,
     contraction: f64,
     flux_balance: f64,
+}
+
+/// One requested direction during a solve. The field inside the atmosphere does not
+/// depend on it, so a single field serves every direction.
+struct View {
+    /// Position in the list of requested directions.
+    index: usize,
+    /// Local unit vector towards the sky.
+    vector: [f64; 3],
+    /// Phase between the observer and each internal direction, times its weight.
+    ray: Vec<f64>,
+    aer: Vec<f64>,
+    /// Largest ground radiance of a field with unit norm, which scales the order tail.
+    gain: f64,
+    /// Source of the current order towards the observer in each cell.
+    sources: Vec<f64>,
+    first: f64,
+    higher: f64,
+    outcome: Option<Result<Solution>>,
+}
+impl View {
+    fn new(index: usize, direction: Horizontal, cells: usize) -> Self {
+        Self {
+            index,
+            vector: toward(direction),
+            ray: Vec::new(),
+            aer: Vec::new(),
+            gain: 0.0,
+            sources: vec![0.0; cells],
+            first: 0.0,
+            higher: 0.0,
+            outcome: None,
+        }
+    }
+
+    /// Samples the phase towards the observer. Returns its Rayleigh and aerosol norms.
+    fn sample_phase(
+        &mut self,
+        w: Nanometers,
+        phase: &AerosolPhase,
+        dirs: &[Direction],
+    ) -> Result<[f64; 2]> {
+        self.ray.reserve_exact(dirs.len());
+        self.aer.reserve_exact(dirs.len());
+        for d in dirs {
+            let p = phase_pair(w, phase, self.vector, d.vector)?;
+            self.ray.push(p[0] * d.weight);
+            self.aer.push(p[1] * d.weight);
+        }
+        Ok([self.ray.iter().sum(), self.aer.iter().sum()])
+    }
+
+    /// Scatters a field towards the observer in every cell.
+    fn scatter(&mut self, cells: &[Cell], field: &[f64]) {
+        let fields = field.chunks_exact(self.ray.len());
+        for ((source, cell), field) in self.sources.iter_mut().zip(cells).zip(fields) {
+            let mut ray = 0.0;
+            let mut aer = 0.0;
+            for ((r, a), x) in self.ray.iter().zip(&self.aer).zip(field) {
+                ray += r * x;
+                aer += a * x;
+            }
+            *source = cell.rayleigh * ray + cell.aerosol * aer;
+        }
+    }
+
+    /// Ground radiance of the current sources.
+    fn ground(&self, cells: &[Cell]) -> Result<f64> {
+        let mut ground = 0.0;
+        for (cell, &source) in cells.iter().zip(&self.sources).rev() {
+            let source = nonnegative(source, "ground-view source")?;
+            let distance = if cell.extinction > 0.0 {
+                cell.depth / cell.extinction / self.vector[2]
+            } else {
+                0.0
+            };
+            ground = nonnegative(
+                step(ground, source, *cell, distance),
+                "ground diffuse radiance",
+            )?;
+        }
+        Ok(ground)
+    }
+
+    /// Advances every direction without an outcome. `work` is the cost of each one, in
+    /// products. A short advance costs less in this thread than waking the others.
+    fn advance(
+        views: &mut [Self],
+        work: usize,
+        update: impl Fn(&mut Self) -> Result<Option<Solution>> + Sync,
+    ) {
+        let run = |view: &mut Self| {
+            if view.outcome.is_none() {
+                view.outcome = update(view).transpose();
+            }
+        };
+        if views.len().saturating_mul(work) < PARALLEL_WORK {
+            views.iter_mut().for_each(run);
+        } else {
+            views.par_iter_mut().for_each(run);
+        }
+    }
+}
+
+/// Local unit vector towards a direction of the sky.
+fn toward(direction: Horizontal) -> [f64; 3] {
+    let mu = direction.alt().to::<Radian>().sin();
+    let az = direction.az().to::<Radian>().value();
+    let transverse = (1.0 - mu * mu).sqrt();
+    [transverse * az.cos(), transverse * az.sin(), mu]
 }
 
 fn invalid(s: &str) -> NsbError {
@@ -204,6 +322,18 @@ fn workspace_bytes(directions: usize, cells: usize) -> Result<usize> {
             .ok_or_else(|| invalid("temporary workspace byte sum overflow"))
     })
 }
+/// Bytes that each direction adds to a solve on the finest grid.
+fn view_bytes(layers: usize, s: MultipleScatteringSettings) -> Result<usize> {
+    let rows = product(&[
+        2,
+        8,
+        s.mu_nodes,
+        s.azimuth_nodes,
+        std::mem::size_of::<f64>(),
+    ])?;
+    let sources = product(&[2, layers, s.cells_per_layer, std::mem::size_of::<f64>()])?;
+    Ok(rows + sources + std::mem::size_of::<View>())
+}
 fn preflight(layers: usize, s: MultipleScatteringSettings) -> Result<usize> {
     preflight_limit(layers, s, WORK_LIMIT)
 }
@@ -231,7 +361,7 @@ fn preflight_limit(layers: usize, s: MultipleScatteringSettings, limit: usize) -
         return Err(invalid("unsupported multiple-scattering configuration"));
     }
     let mut work = 0usize;
-    for (a, z) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
+    for (a, z) in GRIDS {
         let n = product(&[2, s.mu_nodes, s.azimuth_nodes, a, a])?;
         let cells = product(&[layers, s.cells_per_layer, z])?;
         work = work
@@ -392,34 +522,19 @@ fn boundary_flux(cells: &[Cell], boundary: &[Direction]) -> Result<(f64, f64, f6
     Ok((incident, ground, absorbed))
 }
 
-fn solution(
-    atm: &LayeredAtmosphere,
-    phase: &AerosolPhase,
-    sky: &impl IncidentSky,
-    w: Nanometers,
-    view: Horizontal,
-    s: MultipleScatteringSettings,
-    resolution: (usize, usize),
-) -> Result<Solution> {
-    solve(
-        atm,
-        phase,
-        sky,
-        w,
-        view,
-        s,
-        (resolution.0, resolution.1, None),
-    )
-}
+/// Solves one grid once and reads it in every requested direction.
+///
+/// The outer error means that the field has no solution. Each direction has its own phase
+/// audit and stopping order, so its result does not depend on the others.
 fn solve(
     atm: &LayeredAtmosphere,
     phase: &AerosolPhase,
     sky: &impl IncidentSky,
     w: Nanometers,
-    view: Horizontal,
+    directions: &[Horizontal],
     s: MultipleScatteringSettings,
     resolution: (usize, usize, Option<&dyn IncidentBoundary>),
-) -> Result<Solution> {
+) -> Result<Vec<Result<Solution>>> {
     let (a, z, boundary) = resolution;
     let cells = column(atm, w, s.cells_per_layer * z)?;
     let dirs = ordinates(
@@ -471,46 +586,37 @@ fn solve(
         let (weight, q) = angular::weighted_norm(&operator, &cells, &dirs)?;
         (Some(weight), q)
     };
-    let mu = view.alt().to::<Radian>().sin();
-    let az = view.az().to::<Radian>().value();
-    let transverse = (1.0 - mu * mu).sqrt();
-    let v = [transverse * az.cos(), transverse * az.sin(), mu];
-    let mut vr = Vec::with_capacity(n);
-    let mut va = Vec::with_capacity(n);
-    for d in &dirs {
-        let p = phase_pair(w, phase, v, d.vector)?;
-        vr.push(p[0] * d.weight);
-        va.push(p[1] * d.weight);
-    }
-    let view_rows = [vr.iter().sum::<f64>(), va.iter().sum::<f64>()];
-    let mut view_norm = 0.0_f64;
-    for (active, norm) in [(has_ray, view_rows[0]), (has_aer, view_rows[1])] {
-        if active {
-            if (norm - 1.0).abs() > phase_tolerance {
-                return Err(invalid(
-                    "ground-view scattering phase quadrature is under-resolved",
-                ));
+    let mut views: Vec<_> = directions
+        .iter()
+        .enumerate()
+        .map(|(index, &direction)| View::new(index, direction, m))
+        .collect();
+    View::advance(&mut views, n * PHASE_WORK, |view| {
+        let norms = view.sample_phase(w, phase, &dirs)?;
+        let mut view_norm = 0.0_f64;
+        for (active, norm) in [(has_ray, norms[0]), (has_aer, norms[1])] {
+            if active {
+                if (norm - 1.0).abs() > phase_tolerance {
+                    return Err(invalid(
+                        "ground-view scattering phase quadrature is under-resolved",
+                    ));
+                }
+                view_norm = view_norm.max(norm);
             }
-            view_norm = view_norm.max(norm);
         }
+        view.gain = if let Some(weight) = &norm_weight {
+            view.scatter(&cells, weight);
+            let gain = view.ground(&cells)?;
+            view.sources.fill(0.0);
+            gain
+        } else {
+            omega * view_norm * -(-tau / view.vector[2]).exp_m1()
+        };
+        Ok(None)
+    });
+    if views.iter().all(|view| view.outcome.is_some()) {
+        return Ok(outcomes(views));
     }
-    let view_gain = if let Some(weight) = &norm_weight {
-        let mut ground = 0.0;
-        for j in (0..m).rev() {
-            let source: f64 = (0..n)
-                .map(|k| (cells[j].rayleigh * vr[k] + cells[j].aerosol * va[k]) * weight[j * n + k])
-                .sum();
-            let distance = if cells[j].extinction > 0.0 {
-                cells[j].depth / cells[j].extinction / mu
-            } else {
-                0.0
-            };
-            ground = step(ground, source, cells[j], distance);
-        }
-        ground
-    } else {
-        omega * view_norm * -(-tau / mu).exp_m1()
-    };
     // Unscattered boundary field at finite-cell midpoints; upward order 0 = 0.
     let mut current = vec![0.0; m * n];
     for (i, d) in dirs.iter().enumerate() {
@@ -524,14 +630,12 @@ fn solve(
     }
     let mut next = vec![0.0; m * n];
     let mut sources = vec![0.0; m * n];
-    let mut views = vec![0.0; m];
     if let Some(boundary) = boundary {
         if let Some(flux) = boundary.project(BoundaryProjection {
             cells: &cells,
             dirs: &dirs,
             w,
             phase,
-            view: v,
             sources: &mut sources,
             views: &mut views,
         })? {
@@ -560,16 +664,17 @@ fn solve(
                             factors[j] * (cell.rayleigh * pair[0] + cell.aerosol * pair[1]);
                     }
                 }
-                let pair = phase_pair(w, phase, v, d.vector)?;
-                for (j, cell) in cells.iter().enumerate() {
-                    views[j] += factors[j] * (cell.rayleigh * pair[0] + cell.aerosol * pair[1]);
+                for view in &mut views {
+                    let pair = phase_pair(w, phase, view.vector, d.vector)?;
+                    for (j, cell) in cells.iter().enumerate() {
+                        view.sources[j] +=
+                            factors[j] * (cell.rayleigh * pair[0] + cell.aerosol * pair[1]);
+                    }
                 }
                 Ok(())
             })?;
         }
     }
-    let mut first = 0.0;
-    let mut higher = 0.0;
     for order in 1..=s.max_orders {
         if order != 1 || boundary.is_none() {
             for (j, cell) in cells.iter().enumerate() {
@@ -577,16 +682,6 @@ fn solve(
                     &current[j * n..(j + 1) * n],
                     &mut sources[j * n..(j + 1) * n],
                     *cell,
-                )?;
-                let mut ray = 0.0;
-                let mut aer = 0.0;
-                for k in 0..n {
-                    ray += vr[k] * current[j * n + k];
-                    aer += va[k] * current[j * n + k];
-                }
-                views[j] = nonnegative(
-                    cell.rayleigh * ray + cell.aerosol * aer,
-                    "ground-view source",
                 )?;
             }
         }
@@ -637,23 +732,6 @@ fn solve(
                 "outgoing diffuse flux",
             )?;
         }
-        let mut ground = 0.0;
-        for j in (0..m).rev() {
-            let distance = if cells[j].extinction > 0.0 {
-                cells[j].depth / cells[j].extinction / mu
-            } else {
-                0.0
-            };
-            ground = nonnegative(
-                step(ground, views[j], cells[j], distance),
-                "ground diffuse radiance",
-            )?;
-        }
-        if order == 1 {
-            first = ground;
-        } else {
-            higher = nonnegative(higher + ground, "higher-order radiance")?;
-        }
         let sup = if let Some(weight) = &norm_weight {
             next.iter()
                 .zip(weight)
@@ -662,34 +740,78 @@ fn solve(
         } else {
             next.iter().copied().fold(0.0f64, f64::max)
         };
-        // The positive discrete operator has norm at most contraction.
-        // Every omitted order is bounded by the geometric Neumann tail.
-        let tail = (view_gain / (1.0 - contraction)) * sup;
-        if !tail.is_finite() {
-            return Err(invalid("multiple-scattering residual overflow"));
-        }
-        if tail <= s.absolute_tolerance.value() + s.order_tolerance * (first + higher) {
-            return Ok(Solution {
-                first,
-                higher,
+        let flux_balance = if incident_flux > 0.0 {
+            (direct_flux + diffuse_flux + absorbed_flux - incident_flux) / incident_flux
+        } else {
+            0.0
+        };
+        let from_field = order != 1 || boundary.is_none();
+        View::advance(&mut views, n * m, |view| {
+            if from_field {
+                view.scatter(&cells, &current);
+            }
+            let ground = view.ground(&cells)?;
+            if order == 1 {
+                view.first = ground;
+            } else {
+                view.higher = nonnegative(view.higher + ground, "higher-order radiance")?;
+            }
+            // The positive discrete operator has norm at most contraction.
+            // Every omitted order is bounded by the geometric Neumann tail.
+            let tail = (view.gain / (1.0 - contraction)) * sup;
+            if !tail.is_finite() {
+                return Err(invalid("multiple-scattering residual overflow"));
+            }
+            let accepted = tail
+                <= s.absolute_tolerance.value() + s.order_tolerance * (view.first + view.higher);
+            Ok(accepted.then_some(Solution {
+                first: view.first,
+                higher: view.higher,
                 orders: order,
                 bound: tail,
                 contraction,
-                flux_balance: if incident_flux > 0.0 {
-                    (direct_flux + diffuse_flux + absorbed_flux - incident_flux) / incident_flux
-                } else {
-                    0.0
-                },
-            });
+                flux_balance,
+            }))
+        });
+        if views.iter().all(|view| view.outcome.is_some()) {
+            break;
         }
         std::mem::swap(&mut current, &mut next);
     }
-    Err(NsbError::Unsupported(
-        "multiple scattering did not converge within the order budget".into(),
-    ))
+    Ok(outcomes(views))
+}
+fn outcomes(views: Vec<View>) -> Vec<Result<Solution>> {
+    views
+        .into_iter()
+        .map(|view| {
+            view.outcome.unwrap_or_else(|| {
+                Err(NsbError::Unsupported(
+                    "multiple scattering did not converge within the order budget".into(),
+                ))
+            })
+        })
+        .collect()
 }
 fn agrees(a: f64, b: f64, rel: f64, absolute: f64) -> bool {
     (a - b).abs() <= absolute + rel * a.abs().max(b.abs())
+}
+
+/// Adds a result to what one direction has so far. Its first error is final.
+fn merge<T, U>(state: &mut Result<T>, next: Result<U>, add: impl FnOnce(&mut T, U)) {
+    if let Ok(total) = state {
+        match next {
+            Ok(next) => add(total, next),
+            Err(error) => *state = Err(error),
+        }
+    }
+}
+
+/// The result of a list with one direction.
+pub(crate) fn only<T>(results: Vec<Result<T>>) -> Result<T> {
+    results
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| Err(invalid("no direction was solved")))
 }
 
 /// Genuine successive-orders full-sphere scattering for a smooth spectral sky.
@@ -697,6 +819,8 @@ fn agrees(a: f64, b: f64, rel: f64, absolute: f64) -> bool {
 /// Computes four independent grid resolutions and fails unless angular,
 /// vertical and scattering-order criteria all hold. No correction factor and
 /// no double atmospheric extinction are introduced.
+///
+/// Use [`multiple_scattering_views`] for several directions of the same sky.
 ///
 /// # Errors
 ///
@@ -710,62 +834,132 @@ pub fn multiple_scattering(
     view: Horizontal,
     settings: MultipleScatteringSettings,
 ) -> Result<MultipleScattering> {
-    evaluate(atmosphere, phase, sky, wavelength, view, (settings, None))
+    only(multiple_scattering_views(
+        atmosphere,
+        phase,
+        sky,
+        wavelength,
+        &[view],
+        settings,
+    )?)
 }
+
+/// Multiple scattering in many directions of the same sky, atmosphere and wavelength.
+///
+/// The light inside the atmosphere does not depend on the viewing direction, so it is
+/// solved once and read in every direction. Entry `i` is what [`multiple_scattering`]
+/// returns for `views[i]`, bit for bit, or its error: each direction keeps its own phase
+/// audit, stopping order and convergence criteria.
+///
+/// The directions that share a field use at most 64 MiB. A longer list is solved in
+/// groups, without any effect on the results.
+///
+/// # Errors
+///
+/// The call fails for what the directions share: settings outside the supported plan, or
+/// a field without solution. An error that concerns one direction stays in its entry.
+pub fn multiple_scattering_views(
+    atmosphere: &LayeredAtmosphere,
+    phase: &AerosolPhase,
+    sky: &impl IncidentSky,
+    wavelength: Nanometers,
+    views: &[Horizontal],
+    settings: MultipleScatteringSettings,
+) -> Result<Vec<Result<MultipleScattering>>> {
+    let layers = atmosphere.edges().len().saturating_sub(1);
+    let planned_work = preflight(layers, settings)?;
+    let mut results = Vec::with_capacity(views.len());
+    for group in views.chunks((VIEW_MEMORY_LIMIT / view_bytes(layers, settings)?).max(1)) {
+        results.extend(evaluate(
+            atmosphere,
+            phase,
+            sky,
+            wavelength,
+            group,
+            (settings, None),
+            planned_work,
+        )?);
+    }
+    Ok(results)
+}
+
+/// Solves the four grids for a group of directions, and accepts each direction by itself.
 fn evaluate(
     atmosphere: &LayeredAtmosphere,
     phase: &AerosolPhase,
     sky: &impl IncidentSky,
     wavelength: Nanometers,
-    view: Horizontal,
+    views: &[Horizontal],
     configuration: (MultipleScatteringSettings, Option<&dyn IncidentBoundary>),
-) -> Result<MultipleScattering> {
-    evaluate_with_budget(
-        atmosphere,
-        phase,
-        sky,
-        wavelength,
-        view,
-        configuration,
-        false,
-    )
-}
-fn evaluate_with_budget(
-    atmosphere: &LayeredAtmosphere,
-    phase: &AerosolPhase,
-    sky: &impl IncidentSky,
-    wavelength: Nanometers,
-    view: Horizontal,
-    configuration: (MultipleScatteringSettings, Option<&dyn IncidentBoundary>),
-    projected: bool,
-) -> Result<MultipleScattering> {
+    planned_work: usize,
+) -> Result<Vec<Result<MultipleScattering>>> {
     let (settings, boundary) = configuration;
-    let layers = atmosphere.edges().len().saturating_sub(1);
-    let work = if projected {
-        projected_preflight(layers, settings)?
-    } else {
-        preflight(layers, settings)?
-    };
-    let (direct, source) = single::direct_illumination(atmosphere, phase, sky, wavelength, view)?;
-    let run = |a, z| {
-        if boundary.is_none() {
-            solution(atmosphere, phase, sky, wavelength, view, settings, (a, z))
-        } else {
-            solve(
-                atmosphere,
-                phase,
-                sky,
-                wavelength,
-                view,
-                settings,
-                (a, z, boundary),
-            )
+    let mut found: Vec<_> = views
+        .iter()
+        .map(|&view| {
+            let direct = single::direct_illumination(atmosphere, phase, sky, wavelength, view)?;
+            Ok((direct, [Solution::default(); GRIDS.len()]))
+        })
+        .collect();
+    for (k, (a, z)) in GRIDS.into_iter().enumerate() {
+        if found.iter().all(Result::is_err) {
+            break;
         }
+        let solutions = solve(
+            atmosphere,
+            phase,
+            sky,
+            wavelength,
+            views,
+            settings,
+            (a, z, boundary),
+        )?;
+        for (found, solution) in found.iter_mut().zip(solutions) {
+            merge(found, solution, |(_, grids), solution| grids[k] = solution);
+        }
+    }
+    let accept = |view, ((direct, source), grids): ((f64, SkyCoverage), _)| {
+        let (joint, [angular_change, vertical_change]) = converged(grids, settings)?;
+        let scattered = nonnegative(joint.first + joint.higher, "total scattering")?;
+        let total = nonnegative(direct + scattered, "total ground radiance")?;
+        Ok(MultipleScattering {
+            direct: Radiance::new(direct),
+            single: Radiance::new(joint.first),
+            higher_orders: Radiance::new(joint.higher),
+            total_scattered: Radiance::new(scattered),
+            total: Radiance::new(total),
+            uncertainty: None,
+            source,
+            atmosphere: atmosphere.clone(),
+            aerosol_phase: phase.clone(),
+            wavelength,
+            view,
+            settings,
+            convergence: MultipleScatteringConvergence {
+                angular_nodes: [settings.mu_nodes * 2, settings.azimuth_nodes * 2],
+                cells_per_layer: settings.cells_per_layer * 2,
+                orders: joint.orders,
+                angular_change: Radiance::new(angular_change),
+                vertical_change: Radiance::new(vertical_change),
+                order_tail_bound: Radiance::new(joint.bound),
+                contraction_bound: joint.contraction,
+                flux_balance_relative: joint.flux_balance,
+                planned_work,
+            },
+        })
     };
-    let base = run(1, 1)?;
-    let angular = run(2, 1)?;
-    let vertical = run(1, 2)?;
-    let joint = run(2, 2)?;
+    Ok(views
+        .iter()
+        .zip(found)
+        .map(|(&view, found)| accept(view, found?))
+        .collect())
+}
+
+/// The joint grid and its angular and vertical changes, if all the grids agree.
+fn converged(
+    [base, angular, vertical, joint]: [Solution; GRIDS.len()],
+    settings: MultipleScatteringSettings,
+) -> Result<(Solution, [f64; 2])> {
     let absolute = settings.absolute_tolerance.value();
     for (a, b, rel) in [
         (base.first, angular.first, settings.angular_tolerance),
@@ -783,39 +977,12 @@ fn evaluate_with_budget(
             ));
         }
     }
-    let scattered = nonnegative(joint.first + joint.higher, "total scattering")?;
-    let total = nonnegative(direct + scattered, "total ground radiance")?;
-    let angular_change = (joint.first - vertical.first)
-        .abs()
-        .max((joint.higher - vertical.higher).abs());
-    let vertical_change = (joint.first - angular.first)
-        .abs()
-        .max((joint.higher - angular.higher).abs());
-    Ok(MultipleScattering {
-        direct: Radiance::new(direct),
-        single: Radiance::new(joint.first),
-        higher_orders: Radiance::new(joint.higher),
-        total_scattered: Radiance::new(scattered),
-        total: Radiance::new(total),
-        uncertainty: None,
-        source,
-        atmosphere: atmosphere.clone(),
-        aerosol_phase: phase.clone(),
-        wavelength,
-        view,
-        settings,
-        convergence: MultipleScatteringConvergence {
-            angular_nodes: [settings.mu_nodes * 2, settings.azimuth_nodes * 2],
-            cells_per_layer: settings.cells_per_layer * 2,
-            orders: joint.orders,
-            angular_change: Radiance::new(angular_change),
-            vertical_change: Radiance::new(vertical_change),
-            order_tail_bound: Radiance::new(joint.bound),
-            contraction_bound: joint.contraction,
-            flux_balance_relative: joint.flux_balance,
-            planned_work: work,
-        },
-    })
+    let change = |a: Solution| {
+        (joint.first - a.first)
+            .abs()
+            .max((joint.higher - a.higher).abs())
+    };
+    Ok((joint, [change(vertical), change(angular)]))
 }
 
 #[cfg(test)]

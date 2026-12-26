@@ -21,3 +21,5 @@ jobs:
         run: cargo bench --locked -p nsb --bench threshold_window
       - name: Run Airglow geometry benchmarks
         run: cargo bench --locked -p nsb --bench airglow_geometry
+      - name: Run multiple-scattering benchmarks
+        run: cargo bench --locked -p nsb --bench multiple_scattering

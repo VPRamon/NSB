@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Smooth synthetic source, opt-in research reference only.
-use nsb::transport::multiple::{multiple_scattering, MultipleScatteringSettings};
+use nsb::transport::multiple::{
+    multiple_scattering, multiple_scattering_views, MultipleScatteringSettings,
+};
 use nsb::transport::single::{AerosolPhase, IncidentSky, SkyCoverage};
 use nsb::transport::RadianceOrigin;
 use nsb::units::qtty::{Albedos, Degrees, Meters, Nanometers, Quantity};
@@ -37,24 +39,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![optics],
     )?;
     let phase = AerosolPhase::HenyeyGreenstein(HenyeyGreensteinPhaseFunction::try_new(0.0)?);
+    let wavelength = Nanometers::new(450.0);
+    let settings = MultipleScatteringSettings {
+        azimuth_nodes: 16,
+        cells_per_layer: 4,
+        max_orders: 24,
+        angular_tolerance: 0.05,
+        vertical_tolerance: 0.05,
+        ..MultipleScatteringSettings::default()
+    };
     let result = multiple_scattering(
         &atmosphere,
         &phase,
         &SmoothSky,
-        Nanometers::new(450.0),
+        wavelength,
         Horizontal::new(Degrees::new(53.13010235415598), Degrees::new(23.0)),
-        MultipleScatteringSettings {
-            azimuth_nodes: 16,
-            cells_per_layer: 4,
-            max_orders: 24,
-            angular_tolerance: 0.05,
-            vertical_tolerance: 0.05,
-            ..MultipleScatteringSettings::default()
-        },
+        settings,
     )?;
     println!(
         "direct={}; first={}; higher={}; total={}; convergence={:?}",
         result.direct, result.single, result.higher_orders, result.total, result.convergence
     );
+    // Many directions share one solve. Each of them has its own result or error.
+    let views = [90.0, 70.0, 50.0, 30.0]
+        .map(|altitude| Horizontal::new(Degrees::new(altitude), Degrees::new(23.0)));
+    for result in multiple_scattering_views(
+        &atmosphere,
+        &phase,
+        &SmoothSky,
+        wavelength,
+        &views,
+        settings,
+    )? {
+        let result = result?;
+        println!("altitude={}; total={}", result.view.alt(), result.total);
+    }
     Ok(())
 }

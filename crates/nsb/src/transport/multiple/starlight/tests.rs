@@ -36,11 +36,14 @@ fn sky(map: &StarlightMap) -> StarlightSky<'_> {
     .unwrap()
 }
 fn medium(depth: f64) -> LayeredAtmosphere {
+    absorbing(depth, depth)
+}
+fn absorbing(rayleigh: f64, absorption: f64) -> LayeredAtmosphere {
     let c = AtmosphericOptics::from_extinction(
-        Quantity::new(depth / 1000.),
+        Quantity::new(rayleigh / 1000.),
         Quantity::new(0.),
         Albedos::new(0.),
-        Quantity::new(depth / 1000.),
+        Quantity::new(absorption / 1000.),
     )
     .unwrap();
     LayeredAtmosphere::try_new(
@@ -55,6 +58,18 @@ fn phase() -> AerosolPhase {
 }
 fn view() -> Horizontal {
     Horizontal::new(Degrees::new(53.13010235415598), Degrees::new(23.))
+}
+/// One direction on one grid.
+fn solve(
+    atm: &LayeredAtmosphere,
+    phase: &AerosolPhase,
+    sky: &impl IncidentSky,
+    w: Nanometers,
+    view: Horizontal,
+    s: MultipleScatteringSettings,
+    resolution: (usize, usize, Option<&dyn IncidentBoundary>),
+) -> Result<Solution> {
+    only(super::solve(atm, phase, sky, w, &[view], s, resolution)?)
 }
 fn settings() -> MultipleScatteringSettings {
     MultipleScatteringSettings {
@@ -1057,4 +1072,132 @@ fn projected_layer_partition_preserves_the_same_optical_cells() {
     ] {
         assert!((a.value() - b.value()).abs() < 1e-14);
     }
+}
+
+/// Compares a list with one call for each direction, value or error.
+fn assert_each_direction_alone(
+    atm: &LayeredAtmosphere,
+    phase: &AerosolPhase,
+    sky: &StarlightSky<'_>,
+    altitudes: &[f64],
+    settings: ProjectedSettings,
+) -> Vec<Result<ProjectedStarlightMultipleScattering>> {
+    let views: Vec<_> = altitudes
+        .iter()
+        .map(|&altitude| {
+            let azimuth = ((altitude - 10.0) * 73.0).rem_euclid(360.0);
+            Horizontal::new(Degrees::new(altitude), Degrees::new(azimuth))
+        })
+        .collect();
+    let results =
+        projected_starlight_multiple_scattering_views(atm, phase, sky, &views, settings).unwrap();
+    for (&view, result) in views.iter().zip(&results) {
+        let mut alone = projected_starlight_multiple_scattering(atm, phase, sky, view, settings);
+        if let (Ok(alone), Ok(result)) = (&mut alone, result) {
+            assert!(result.workspace_bytes > alone.workspace_bytes);
+            alone.workspace_bytes = result.workspace_bytes;
+        }
+        assert_eq!(format!("{result:?}"), format!("{alone:?}"));
+    }
+    results
+}
+
+#[test]
+fn directions_keep_their_own_boundary_level_and_error() {
+    let m = map(Some(4), "ring");
+    let settings = ProjectedSettings {
+        solver: MultipleScatteringSettings {
+            mu_nodes: 4,
+            azimuth_nodes: 8,
+            ..settings()
+        },
+        boundary: HealpixSettings {
+            subdivision: 16,
+            refinements: 4,
+            ..HealpixSettings::default()
+        },
+        wavelength: WavelengthSettings {
+            refinements: 1,
+            ..WavelengthSettings::default()
+        },
+        kernel_mu: 128,
+        kernel_azimuth: 64,
+    };
+    let results = assert_each_direction_alone(
+        &absorbing(0.08, 0.02),
+        &phase(),
+        &sky(&m),
+        &[37., 53., 14., 10., 5., f64::NAN],
+        settings,
+    );
+    let outcomes = results.iter().map(|result| match result {
+        Ok(result) => format!("NSIDE {}", result.transport.boundary_nside[0]),
+        Err(error) => error.to_string(),
+    });
+    for (outcome, expected) in outcomes.zip([
+        "NSIDE 256",
+        "NSIDE 128",
+        "projection axis 0",
+        "projection axis 1",
+        "zenith in 0–80",
+        "zenith in 0–80",
+    ]) {
+        assert!(outcome.contains(expected), "{outcome}");
+    }
+}
+
+#[test]
+fn a_phase_table_serves_many_directions() {
+    use siderust::atmosphere::NormalizedPhaseTable;
+    use siderust::optica::phase::ScatteringFactor;
+    // Isotropic, and evaluated again at each wavelength because it is a table.
+    let table = NormalizedPhaseTable::new(
+        &[Nanometers::new(360.), Nanometers::new(390.)],
+        &[Radians::new(0.), Radians::new(std::f64::consts::PI)],
+        &[Quantity::<ScatteringFactor>::new(1. / (2. * TAU)); 4],
+    )
+    .unwrap();
+    let m = map(None, "ring");
+    let settings = ProjectedSettings {
+        solver: MultipleScatteringSettings {
+            mu_nodes: 4,
+            azimuth_nodes: 8,
+            ..settings()
+        },
+        boundary: HealpixSettings {
+            subdivision: 32,
+            refinements: 2,
+            ..HealpixSettings::default()
+        },
+        wavelength: WavelengthSettings {
+            refinements: 1,
+            ..WavelengthSettings::default()
+        },
+        kernel_mu: 128,
+        kernel_azimuth: 16,
+    };
+    let results = assert_each_direction_alone(
+        &medium(0.08),
+        &AerosolPhase::Tabulated(Box::new(table)),
+        &sky(&m),
+        &[30., 90.],
+        settings,
+    );
+    assert!(results.iter().all(Result::is_ok), "{results:?}");
+}
+
+#[test]
+fn a_list_without_a_supported_direction_prepares_no_field() {
+    let m = map(None, "ring");
+    let sky = sky(&m);
+    let settings = ProjectedSettings {
+        solver: settings(),
+        boundary: HealpixSettings::default(),
+        wavelength: WavelengthSettings::default(),
+        kernel_mu: 8,
+        kernel_azimuth: 16,
+    };
+    assert!(assert_each_direction_alone(&medium(0.), &phase(), &sky, &[], settings).is_empty());
+    let results = assert_each_direction_alone(&medium(0.), &phase(), &sky, &[0., 9.9], settings);
+    assert!(results.iter().all(Result::is_err));
 }
