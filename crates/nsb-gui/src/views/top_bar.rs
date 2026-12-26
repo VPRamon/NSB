@@ -2,10 +2,11 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Site, night, instant, target and theme.
 
+use crate::clock::Zone;
 use crate::model::{Frame, Site};
 use crate::scenario::Scenario;
 use crate::text;
-use crate::theme::{self, palette};
+use crate::theme;
 use crate::widgets::{menu_button, segmented, step_button, text_edit, value_field};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use eframe::egui::{
@@ -240,21 +241,48 @@ fn calendar(ui: &mut Ui, selected: NaiveDate) -> Option<NaiveDate> {
 }
 
 fn time_controls(ui: &mut Ui, scenario: &mut Scenario) {
-    let shown = scenario.time().format("%H:%M").to_string();
+    let zone = scenario.zone;
+    let shown = zone.clock(scenario.time());
     let site = scenario.site.clone();
     let date = scenario.date();
     let (field, time) = value_field::<DateTime<Utc>>(ui, "time", &shown, 48.0, |input| {
-        text::parse_time(input, &site, date)
+        text::parse_time(input, &site, date, zone)
     });
     field.on_hover_ui(|ui| {
         ui.label("Type HH:MM, an ISO date and time, JD or MJD");
         ui.weak(text::format_julian_dates(scenario.time()));
         ui.weak("Left and right arrows step 5 minutes");
     });
-    ui.label(RichText::new("UTC").color(palette(ui).ink_secondary));
     if let Some(time) = time {
         scenario.set_time(time);
     }
+    zone_menu(ui, scenario);
+}
+
+fn zone_menu(ui: &mut Ui, scenario: &mut Scenario) {
+    let time = scenario.time();
+    let button = menu_button(ui, &scenario.zone.name(time))
+        .on_hover_text("Time zone of every time on screen");
+    Popup::menu(&button)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .width(230.0)
+        .show(|ui| {
+            let computer = format!("This computer ({})", Zone::Computer.name(time));
+            for (zone, label) in [(Zone::Utc, "UTC".into()), (Zone::Computer, computer)] {
+                if ui.selectable_label(scenario.zone == zone, label).clicked() {
+                    scenario.zone = zone;
+                    ui.close();
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.label("Offset from UTC");
+                let shown = scenario.zone.offset(time).to_string();
+                let (_, offset) = value_field(ui, "zone-offset", &shown, 58.0, text::parse_offset);
+                if let Some(offset) = offset {
+                    scenario.zone = Zone::Offset(offset);
+                }
+            });
+        });
 }
 
 fn target_controls(ui: &mut Ui, scenario: &mut Scenario) {

@@ -47,6 +47,7 @@ fn windows_request(pointing: Pointing, max_radiance: f64) -> WindowsKey {
         enabled: ComponentSet::all_available(),
         max_radiance,
         min_altitude: 0.0,
+        max_sun_altitude: ephemeris::ASTRONOMICAL_NIGHT,
     }
 }
 
@@ -336,6 +337,23 @@ fn windows_respect_the_airglow_limit_and_the_threshold() {
         let total =
             total_radiance(&series.at(inside).unwrap(), ComponentSet::all_available()).unwrap();
         assert!(total <= 0.4, "{total}");
+    }
+}
+
+#[test]
+fn windows_start_and_end_at_the_sun_limit() {
+    let mut request = windows_request(Pointing::Horizontal { alt: 90.0, az: 0.0 }, 5.0);
+    let worker = spawn_windows(silent());
+    for limit in [ephemeris::ASTRONOMICAL_NIGHT, -25.0] {
+        request.max_sun_altitude = limit;
+        worker.submit(request.clone());
+        let windows = worker.recv_timeout(PATIENCE).unwrap().unwrap();
+        let periods = windows.periods.as_ref().unwrap();
+        assert_eq!(periods.len(), 1);
+        for time in [periods[0].start, periods[0].end] {
+            let altitude = ephemeris::sun_alt_az(&site(), time).0;
+            assert!((altitude - limit).abs() < 0.01, "{altitude}, {limit}");
+        }
     }
 }
 

@@ -16,7 +16,15 @@ fn night() -> NaiveDate {
 }
 
 fn time(text: &str) -> Result<String, String> {
-    parse_time(text, &site(), night()).map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string())
+    time_in(Zone::Utc, text)
+}
+
+fn time_in(zone: Zone, text: &str) -> Result<String, String> {
+    parse_time(text, &site(), night(), zone).map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string())
+}
+
+fn hours(hours: i32) -> Zone {
+    Zone::Offset(FixedOffset::east_opt(hours * 3600).unwrap())
 }
 
 fn equatorial(text: &str) -> Result<(f64, f64), String> {
@@ -31,6 +39,66 @@ fn clock_times_fall_inside_the_selected_night() {
     assert_eq!(time("23:30").unwrap(), "2026-12-23T23:30:00");
     assert_eq!(time("02:40").unwrap(), "2026-12-24T02:40:00");
     assert_eq!(time(" 02:40:15 UTC ").unwrap(), "2026-12-24T02:40:15");
+}
+
+#[test]
+fn clock_times_belong_to_the_chosen_zone() {
+    // The night of the 23rd in Chile, from noon to noon.
+    assert_eq!(time_in(hours(-3), "23:30").unwrap(), "2026-12-24T02:30:00");
+    assert_eq!(time_in(hours(-3), "02:40").unwrap(), "2026-12-24T05:40:00");
+    // The same night in Japan and at the other side of the date line.
+    assert_eq!(time_in(hours(9), "11:40").unwrap(), "2026-12-24T02:40:00");
+    assert_eq!(time_in(hours(14), "05:00").unwrap(), "2026-12-24T15:00:00");
+    assert_eq!(
+        time_in(hours(-3), "2026-12-23 23:30").unwrap(),
+        "2026-12-24T02:30:00"
+    );
+    for text in ["02:40 UTC", "02:40Z", "2026-12-24T02:40Z"] {
+        assert_eq!(
+            time_in(hours(-3), text).unwrap(),
+            "2026-12-24T02:40:00",
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn every_clock_time_belongs_to_the_night() {
+    let noon = site().noon_before_night(night());
+    for offset in -12..=14 {
+        for minute in (0..24 * 60).step_by(37) {
+            let clock = format!("{:02}:{:02}", minute / 60, minute % 60);
+            let time = parse_time(&clock, &site(), night(), hours(offset)).unwrap();
+            assert!(noon <= time && time < noon + Duration::days(1));
+            assert_eq!(hours(offset).clock(time), clock);
+        }
+    }
+}
+
+#[test]
+fn offsets_are_read_in_every_usual_notation() {
+    let minutes = |text| parse_offset(text).map(|offset| offset.local_minus_utc() / 60);
+    for (text, expected) in [
+        ("+01:00", 60),
+        ("1", 60),
+        ("−3", -180),
+        ("-03:30", -210),
+        ("UTC+5:45", 345),
+        ("-0:30", -30),
+        ("+14", 840),
+        ("-12:00", -720),
+        ("0", 0),
+    ] {
+        assert_eq!(minutes(text), Ok(expected), "{text}");
+    }
+    for text in [
+        "", "+", "15", "+14:30", "-12:30", "3:60", "x", "+-3", "--3", "1:2:3",
+    ] {
+        assert!(minutes(text).is_err(), "accepted {text:?}");
+    }
+    // What the field shows can be typed back.
+    let shown = FixedOffset::west_opt(12_600).unwrap();
+    assert_eq!(parse_offset(&shown.to_string()), Ok(shown));
 }
 
 #[test]
@@ -52,9 +120,10 @@ fn iso_times_are_utc_unless_they_carry_an_offset() {
 
 #[test]
 fn julian_dates_agree_in_every_notation() {
-    let expected = parse_time("JD 2461321.25", &site(), night()).unwrap();
+    let expected = parse_time("JD 2461321.25", &site(), night(), Zone::Utc).unwrap();
     for text in ["2461321.25", "MJD 61320.75", "mjd61320.75", "61320.75"] {
-        let other = parse_time(text, &site(), night()).unwrap();
+        // The time zone does not apply to a day count.
+        let other = parse_time(text, &site(), night(), hours(9)).unwrap();
         assert!((other - expected).num_milliseconds().abs() <= 1, "{text}");
     }
     // 18:00 TT is 69.184 s earlier in UTC.
@@ -179,6 +248,8 @@ fn labels_read_naturally() {
 #[test]
 fn numeric_fields_accept_a_typographic_minus_and_check_limits() {
     assert_eq!(parse_number("−24.5", "Latitude", -90.0, 90.0), Ok(-24.5));
+    assert_eq!(format_number(-24.5), "−24.5");
+    assert_eq!(format_number(-18.0), "−18");
     assert!(parse_number("91", "Latitude", -90.0, 90.0).is_err());
     assert!(parse_number("NaN", "Latitude", -90.0, 90.0).is_err());
 }

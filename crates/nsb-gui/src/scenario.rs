@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! What the user has chosen, and the requests that follow from it.
 
+use crate::clock::Zone;
 use crate::engine::{SeriesKey, SkyRequest, WindowsKey};
-use crate::ephemeris::supported_nights;
+use crate::ephemeris::{supported_nights, ASTRONOMICAL_NIGHT};
 use crate::model::{Atmosphere, Component, ComponentSet, ModelChoice, Pointing, Site};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 
@@ -12,6 +13,7 @@ pub struct Scenario {
     pub site: Site,
     date: NaiveDate,
     time: DateTime<Utc>,
+    pub zone: Zone,
     pub pointing: Pointing,
     pub model: ModelChoice,
     pub enabled: ComponentSet,
@@ -19,6 +21,8 @@ pub struct Scenario {
     pub solo: Option<Component>,
     pub max_radiance: f64,
     pub min_altitude: f64,
+    /// Highest altitude of the Sun in an observing window.
+    pub max_sun_altitude: f64,
 }
 
 impl Scenario {
@@ -26,6 +30,7 @@ impl Scenario {
         let mut scenario = Self {
             date: site.night_containing(now),
             time: now,
+            zone: Zone::default(),
             site,
             pointing: Pointing::Horizontal { alt: 90.0, az: 0.0 },
             model: ModelChoice {
@@ -36,6 +41,7 @@ impl Scenario {
             solo: None,
             max_radiance: 0.25,
             min_altitude: 0.0,
+            max_sun_altitude: ASTRONOMICAL_NIGHT,
         };
         scenario.go_to_tonight(now);
         scenario
@@ -48,6 +54,15 @@ impl Scenario {
 
     pub fn time(&self) -> DateTime<Utc> {
         self.time
+    }
+
+    /// The selected instant with its time zone, such as `03:15 UTC`.
+    pub fn clock(&self) -> String {
+        format!(
+            "{} {}",
+            self.zone.clock(self.time),
+            self.zone.name(self.time)
+        )
     }
 
     /// Move to an instant, and to the night that contains it.
@@ -128,6 +143,7 @@ impl Scenario {
             enabled: self.shown(),
             max_radiance: self.max_radiance,
             min_altitude: self.min_altitude,
+            max_sun_altitude: self.max_sun_altitude,
         }
     }
 }

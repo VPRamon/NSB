@@ -19,11 +19,11 @@ never reach users of the `nsb` library.
 
 | Area | Shows | You can |
 | --- | --- | --- |
-| Top bar | Site, night, time, target, theme | Search observatories or edit coordinates, step through nights, type a time or a target |
+| Top bar | Site, night, time, target, theme | Search observatories or edit coordinates, step through nights, type a time or a target, choose the time zone |
 | Sky | Total over the whole sky at the selected time, north up and east left | Click to point there, hover to read a value, lock the colour scale |
 | Night | Components stacked through the night, towards the target | Drag the time, drag the limit, hover to read values |
 | Components | Contribution of each component at the selected time | Show, hide or isolate a component, change its model and parameters |
-| Observing windows | Periods with the total below the limit | Set the limit and the lowest altitude, click a period to go there |
+| Observing windows | Periods with the total below the limit | Set the limit, the lowest altitude of the target and the highest of the Sun, click a period to go there |
 
 There is no Calculate button: every change is applied at once, and older
 results are faded until the new ones arrive. Left and right arrow keys move the
@@ -31,9 +31,12 @@ time by five minutes.
 
 ### Accepted formats
 
-- **Time:** `03:15`, `2026-12-24T03:15:00Z`, `JD 2461398.6354` or
-  `MJD 61398.1354` (both TT). All civil times are UTC. `HH:MM` stays within the selected
-  night, which runs from noon to noon at the site.
+- **Time:** `03:15`, `2026-12-24 03:15`, `JD 2461398.6354` or
+  `MJD 61398.1354` (both TT). `HH:MM` stays within the selected night, which runs from
+  noon to noon at the site.
+- **Time zone:** UTC, the zone of this computer, or any offset such as `−03:00`. It
+  applies to every time on screen and to what you type. A time that ends in `UTC`, `Z` or
+  an offset keeps its own zone.
 - **Target:** two numbers, or sexagesimal such as `05h34m31s +22°00′52″`. *RA/Dec*
   is ICRS and follows the sky; *Alt/Az* is a fixed pointing.
 

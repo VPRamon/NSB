@@ -29,6 +29,18 @@ fn time_and_night_stay_consistent() {
 }
 
 #[test]
+fn the_time_zone_changes_what_is_read_and_not_the_instant() {
+    let mut scenario = scenario();
+    let before = scenario.clone();
+    assert_eq!(scenario.clock(), "04:00 UTC");
+    scenario.zone = Zone::Offset(chrono::FixedOffset::west_opt(3 * 3600).unwrap());
+    assert_eq!(scenario.clock(), "01:00 UTC-03:00");
+    assert_eq!(scenario.sky_request(), before.sky_request());
+    assert_eq!(scenario.series_key(), before.series_key());
+    assert_eq!(scenario.windows_key(), before.windows_key());
+}
+
+#[test]
 fn moving_the_site_keeps_the_night_and_the_local_hour() {
     let mut scenario = scenario();
     scenario.set_site(Site {

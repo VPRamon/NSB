@@ -238,6 +238,32 @@ fn typed_values_are_applied_and_mistakes_are_kept_for_correction() {
 }
 
 #[test]
+fn times_are_read_in_the_zone_of_the_menu() {
+    let mut window = Window::open();
+    let time = window.app.scenario().time();
+    let menu = window.rect(Id::unique("time")).right_center() + vec2(24.0, 0.0);
+    window.click(menu);
+    window.enter("zone-offset", "-3");
+    assert_eq!(window.app.scenario().clock(), "01:00 UTC-03:00");
+    assert_eq!(window.app.scenario().time(), time);
+    window.enter("time", "23:30");
+    assert_eq!(
+        window.app.scenario().time().to_rfc3339(),
+        "2026-12-24T02:30:00+00:00"
+    );
+}
+
+#[test]
+fn the_sun_limit_stays_within_astronomical_night() {
+    let mut window = Window::open();
+    assert_eq!(window.app.scenario().max_sun_altitude, -18.0);
+    window.enter("max-sun-altitude", "-20.5");
+    assert_eq!(window.app.scenario().max_sun_altitude, -20.5);
+    window.enter("max-sun-altitude", "-12");
+    assert_eq!(window.app.scenario().max_sun_altitude, -20.5);
+}
+
+#[test]
 fn the_time_fits_in_its_field() {
     let window = Window::open();
     let font = egui::TextStyle::Monospace.resolve(&window.ctx.global_style());

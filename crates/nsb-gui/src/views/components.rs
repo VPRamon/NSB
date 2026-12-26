@@ -59,8 +59,8 @@ pub fn show(ui: &mut Ui, scenario: &mut Scenario, results: &Results) {
 fn summary(ui: &mut Ui, scenario: &Scenario, results: &Results, reading: &Reading) {
     let colors = palette(ui);
     let title = match scenario.solo {
-        Some(component) => format!("{} only, {} UTC", component.label(), clock(scenario)),
-        None => format!("Total at {} UTC", clock(scenario)),
+        Some(component) => format!("{} only, {}", component.label(), scenario.clock()),
+        None => format!("Total at {}", scenario.clock()),
     };
     ui.label(RichText::new(title).font(theme::semibold(theme::BODY)));
     let (number, note) = match reading {
@@ -101,10 +101,6 @@ fn summary(ui: &mut Ui, scenario: &Scenario, results: &Results, reading: &Readin
         );
     });
     ui.set_opacity(1.0);
-}
-
-fn clock(scenario: &Scenario) -> String {
-    scenario.time().format("%H:%M").to_string()
 }
 
 /// The B/V line, or which components make it impossible.

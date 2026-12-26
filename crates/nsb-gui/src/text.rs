@@ -4,9 +4,10 @@
 //!
 //! Everything the interface prints in an editable field can be typed back.
 
+use crate::clock::Zone;
 use crate::ephemeris::{julian_date, supported_nights};
 use crate::model::{Frame, Pointing, Site};
-use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use siderust::qtty::Days;
 use siderust::time::{JulianDate, ModifiedJulianDate, TT};
 use tempoch::{Time, UTC};
@@ -14,12 +15,22 @@ use tempoch::{Time, UTC};
 /// Unit of every radiance shown by the application.
 pub const RADIANCE_UNIT: &str = "ph cm⁻² ns⁻¹ sr⁻¹";
 
-/// An instant from `HH:MM[:SS]` (UTC, within the night of `date`), an ISO
-/// date and time (UTC unless it carries an offset), or `JD`/`MJD` in TT.
+const TIME_FORMATS: &str = "Use HH:MM, an ISO date and time, JD or MJD";
+const SKIPPED_TIME: &str = "Clocks skip that time in this time zone";
+const NOT_IN_NIGHT: &str = "Clocks do not show that time in this night";
+
+/// An instant from `HH:MM[:SS]` within the night of `date`, an ISO date and
+/// time, or `JD`/`MJD` in TT.
 ///
-/// The night that contains it must be one that can be computed.
-pub fn parse_time(input: &str, site: &Site, date: NaiveDate) -> Result<DateTime<Utc>, String> {
-    let time = read_time(input, site, date)?;
+/// Clock times are those of `zone`, unless they end in `UTC`, `Z` or an offset.
+/// The night that contains the instant must be one that can be computed.
+pub fn parse_time(
+    input: &str,
+    site: &Site,
+    date: NaiveDate,
+    zone: Zone,
+) -> Result<DateTime<Utc>, String> {
+    let time = read_time(input, site, date, zone)?;
     let nights = supported_nights();
     if nights.contains(&site.night_containing(time)) {
         Ok(time)
@@ -32,11 +43,17 @@ pub fn parse_time(input: &str, site: &Site, date: NaiveDate) -> Result<DateTime<
     }
 }
 
-fn read_time(input: &str, site: &Site, date: NaiveDate) -> Result<DateTime<Utc>, String> {
+fn read_time(
+    input: &str,
+    site: &Site,
+    date: NaiveDate,
+    zone: Zone,
+) -> Result<DateTime<Utc>, String> {
     let text = input.trim();
-    let text = text
+    let explicit = text
         .strip_suffix("UTC")
-        .map_or(text, |without_scale| without_scale.trim_end());
+        .or_else(|| text.strip_suffix(['Z', 'z']));
+    let (text, zone) = explicit.map_or((text, zone), |text| (text.trim_end(), Zone::Utc));
     let upper = text.to_ascii_uppercase();
     if let Some(value) = upper.strip_prefix("MJD") {
         return modified_julian_date(parse_finite(value, "MJD")?);
@@ -51,38 +68,52 @@ fn read_time(input: &str, site: &Site, date: NaiveDate) -> Result<DateTime<Utc>,
         } else if (10_000.0..200_000.0).contains(&value) {
             modified_julian_date(value)
         } else {
-            Err("Use HH:MM, an ISO date and time, JD or MJD".into())
+            Err(TIME_FORMATS.into())
         };
     }
     if let Some(clock) = parse_clock(text) {
-        return Ok(clock_within_night(clock, site, date));
+        return zone
+            .instant_after(site.noon_before_night(date), clock)
+            .ok_or_else(|| NOT_IN_NIGHT.into());
     }
     if let Ok(time) = DateTime::parse_from_rfc3339(&text.replacen(' ', "T", 1)) {
         return Ok(time.with_timezone(&Utc));
     }
-    let plain = text.trim_end_matches(['Z', 'z']).replacen('T', " ", 1);
-    ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"]
+    let plain = text.replacen('T', " ", 1);
+    let local = ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"]
         .iter()
         .find_map(|format| NaiveDateTime::parse_from_str(&plain, format).ok())
-        .map(|time| time.and_utc())
-        .ok_or_else(|| "Use HH:MM, an ISO date and time, JD or MJD".into())
+        .ok_or(TIME_FORMATS)?;
+    zone.instant(local).ok_or_else(|| SKIPPED_TIME.into())
+}
+
+/// An offset from UTC, such as `+1`, `-03:00` or `+5:30`.
+pub fn parse_offset(input: &str) -> Result<FixedOffset, String> {
+    let text = input.trim().replace('−', "-");
+    let text = text.strip_prefix("UTC").unwrap_or(&text);
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(digits) => (-1, digits),
+        None => (1, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (hours, minutes) = digits.split_once(':').unwrap_or((digits, "0"));
+    let read = |field: &str, limit: i32| {
+        field
+            .parse()
+            .ok()
+            .filter(|value| (0..=limit).contains(value))
+    };
+    read(hours, 14)
+        .zip(read(minutes, 59))
+        .map(|(hours, minutes)| sign * (hours * 60 + minutes))
+        .filter(|minutes| (-12 * 60..=14 * 60).contains(minutes))
+        .and_then(|minutes| FixedOffset::east_opt(minutes * 60))
+        .ok_or_else(|| "Use an offset from −12:00 to +14:00, for example −03:00".into())
 }
 
 fn parse_clock(text: &str) -> Option<NaiveTime> {
     ["%H:%M:%S", "%H:%M"]
         .iter()
         .find_map(|format| NaiveTime::parse_from_str(text, format).ok())
-}
-
-/// The one occurrence of a UTC clock time inside the noon-to-noon night.
-fn clock_within_night(clock: NaiveTime, site: &Site, date: NaiveDate) -> DateTime<Utc> {
-    let noon = site.noon_before_night(date);
-    let same_day = noon.date_naive().and_time(clock).and_utc();
-    if same_day < noon {
-        same_day + Duration::days(1)
-    } else {
-        same_day
-    }
 }
 
 fn from_julian_date(value: f64) -> Result<DateTime<Utc>, String> {
@@ -247,6 +278,11 @@ pub fn format_dec(dec: f64) -> String {
         seconds / 60 % 60,
         seconds % 60
     )
+}
+
+/// The shortest text that reads back as `value`, with a typographic minus.
+pub fn format_number(value: f64) -> String {
+    value.to_string().replace('-', "−")
 }
 
 /// Degrees with a typographic minus, as in the rest of the interface.
