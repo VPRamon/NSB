@@ -20,11 +20,10 @@ uses experimental PALACE Oxygen with a zenith-distance limit of 60°.
 cargo add nsb@0.3.0
 ```
 
-The minimum supported Rust version is 1.89. This checkout prepares `0.3.0`;
-the installation commands target that version after publication. The dependency
-graph uses released Siderust 0.15.1, Tempoch 0.11.1 and Python bridges 0.5.
-Publication remains subject to maintainer approval. The corrected Siderust Python
-bridge/runtime 0.5.1 is required; affected 0.5.0 is excluded.
+The minimum supported Rust version is 1.89. The dependency graph uses Siderust
+0.15.1, Tempoch 0.11.1 and the Python bridges siderust-py 0.6.0 and tempoch-py
+0.5.0. [Siderust compatibility](https://github.com/VPRamon/NSB/blob/main/docs/specifications/siderust-compatibility.md)
+lists every provider.
 
 NSB deliberately uses domain types from Siderust and tempoch at public
 boundaries instead of duplicating coordinate, atmosphere, or time semantics.

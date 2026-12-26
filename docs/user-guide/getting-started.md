@@ -16,10 +16,14 @@ cargo build --workspace --locked
 cargo test --workspace --locked
 ```
 
-The workspace contains three crates:
+The workspace contains six crates. Only `nsb` is published on crates.io:
 
 - `nsb`: typed runtime library;
 - `nsb-cli`: operational command-line interface, installed as `nsb`;
+- `nsb-gui`: desktop explorer of the sky background;
+- `nsb-presets`: observatory catalog and planning profiles of the CLI and the
+  explorer;
+- `nsb-instrument`: photon rates per camera pixel;
 - `nsb-data-tools`: offline scientific data-product tooling for maintainers.
 
 ## Point evaluation

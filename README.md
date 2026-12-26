@@ -45,10 +45,10 @@ the status and validated domain of each component.
 
 ## Install
 
-This source checkout targets **NSB 0.3.0**. Registry installation of that
-version requires the corresponding release to be published; before publication,
-use a source checkout to test the candidate. For reproducible applications, pin
-the exact released version and record the scientific asset and model identities.
+The latest release is **NSB 0.3.0**, on crates.io and PyPI. This source tree also
+holds changes that are not released yet; the [changelog](CHANGELOG.md) lists
+them. For reproducible applications, pin the exact released version and record
+the scientific asset and model identities.
 
 Choose the interface that fits your workflow:
 
@@ -59,7 +59,7 @@ Choose the interface that fits your workflow:
 | **CLI** | Build from the repository (below) | Rust 1.89+ |
 | [**Desktop GUI**](#desktop-explorer) | Run `nsb-gui` from the repository | Rust 1.95+ and a graphical desktop |
 
-For reproducible applications after v0.3.0 publication, install
+To pin the current release, install
 `cargo add nsb@0.3.0` or `python -m pip install nsb-py==0.3.0`.
 For the Rust query-target and Python direction migrations since v0.2.0, see
 the [release notes](CHANGELOG.md#030) and [Python guide](docs/python.md).
