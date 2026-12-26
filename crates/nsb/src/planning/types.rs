@@ -99,8 +99,7 @@ pub struct SiteWindowContext {
     pub(crate) sun_altitude_ceiling: Option<Degrees>,
     pub(crate) tt_window: TimePeriod<ModifiedJulianDate>,
     pub(crate) sun_filter_periods: Arc<[TimePeriod<ModifiedJulianDate>]>,
-    pub(crate) astronomical_night_periods: Arc<[airglow::temporal::AstronomicalNightPeriod]>,
-    pub(crate) airglow_phase_periods: Arc<[airglow::temporal::AirglowPhasePeriod]>,
+    pub(crate) night_periods: Arc<[TimePeriod<ModifiedJulianDate>]>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
@@ -115,10 +114,7 @@ impl std::fmt::Debug for SiteWindowContext {
             .field("components", &self.components)
             .field("sun_altitude_ceiling", &self.sun_altitude_ceiling)
             .field("sun_filter_periods", &self.sun_filter_periods.len())
-            .field(
-                "astronomical_night_periods",
-                &self.astronomical_night_periods.len(),
-            )
+            .field("night_periods", &self.night_periods.len())
             .field(
                 "moon_visible_periods",
                 &self.moon_visible_periods.as_ref().map(|p| p.len()),
@@ -167,9 +163,8 @@ pub(crate) struct PreparedThresholdQuery {
     pub(crate) components: ComponentMask,
     pub(crate) starlight: PreparedStarlight,
     pub(crate) tt_window: TimePeriod<ModifiedJulianDate>,
-    pub(crate) astronomical_night_periods: Arc<[airglow::temporal::AstronomicalNightPeriod]>,
+    pub(crate) night_periods: Arc<[TimePeriod<ModifiedJulianDate>]>,
     pub(crate) candidate_windows: Vec<TimePeriod<ModifiedJulianDate>>,
-    pub(crate) airglow_phase_periods: Arc<[airglow::temporal::AirglowPhasePeriod]>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,

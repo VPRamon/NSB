@@ -64,21 +64,15 @@ pub(crate) fn prepare_site_context(
             )
         })
     };
-    let (astronomical_night_periods, moon_visible_periods) =
-        rayon::join(prepare_nights, prepare_moon);
+    let (night_periods, moon_visible_periods) = rayon::join(prepare_nights, prepare_moon);
     let sun_filter_periods = match query.sun_altitude_ceiling {
         Some(sun_max) if uses_airglow && airglow::temporal::is_astronomical_twilight(sun_max) => {
-            airglow::temporal::clipped_night_periods(&astronomical_night_periods, tt_window)
+            intersect_periods(&night_periods, &[tt_window])
         }
         Some(sun_max) => {
             airglow::temporal::sun_below_threshold_periods(tt_window, query.observer, sun_max)
         }
         None => vec![tt_window],
-    };
-    let airglow_phase_periods = if uses_airglow {
-        airglow::temporal::airglow_phase_periods_for_window(&astronomical_night_periods, tt_window)
-    } else {
-        Vec::new()
     };
     let airglow_model = uses_airglow.then(|| {
         let profile = evaluator
@@ -117,8 +111,7 @@ pub(crate) fn prepare_site_context(
         sun_altitude_ceiling: query.sun_altitude_ceiling,
         tt_window,
         sun_filter_periods: Arc::from(sun_filter_periods),
-        astronomical_night_periods: Arc::from(astronomical_night_periods),
-        airglow_phase_periods: Arc::from(airglow_phase_periods),
+        night_periods: Arc::from(night_periods),
         airglow_model,
         solar_activity_cache,
         moon_visible_periods: moon_visible_periods.map(Arc::from),
@@ -164,9 +157,8 @@ pub(crate) fn prepare_target_threshold(
         components: query.components,
         starlight,
         tt_window: context.tt_window,
-        astronomical_night_periods: Arc::clone(&context.astronomical_night_periods),
+        night_periods: Arc::clone(&context.night_periods),
         candidate_windows,
-        airglow_phase_periods: Arc::clone(&context.airglow_phase_periods),
         airglow_model: context.airglow_model.clone(),
         solar_activity_cache: context.solar_activity_cache.clone(),
         moon_visible_periods: context.moon_visible_periods.clone(),

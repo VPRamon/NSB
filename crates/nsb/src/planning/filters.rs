@@ -17,7 +17,7 @@ pub(crate) fn adaptive_threshold_windows(
     use super::intervals::{tt_mjd_to_utc_time, utc_time_to_tt_mjd};
     use siderust::coordinates::{spherical::direction, transform::TransformFrame};
     use siderust::event::altitude::{above_threshold, SearchOpts};
-    let mut windows = threshold_windows(prepared, false);
+    let mut windows = threshold_windows(prepared);
     if windows.is_empty() {
         return Ok(windows);
     }
@@ -312,26 +312,16 @@ pub(crate) fn contains_time(
 
 pub(super) fn threshold_windows(
     prepared: &PreparedThresholdQuery,
-    split_phase: bool,
 ) -> Vec<TimePeriod<ModifiedJulianDate>> {
     let mut out = Vec::new();
     for candidate in &prepared.candidate_windows {
         let mut boundaries = vec![candidate.start, candidate.end];
         if prepared.components.contains(ComponentMask::AIRGLOW) {
-            if split_phase {
-                for phase in prepared.airglow_phase_periods.iter() {
-                    collect_internal_boundaries(&mut boundaries, phase.period, *candidate);
-                }
-            } else {
-                // PALACE uses month/hour rows; the retained night-third identity
-                // is ignored by its radiance formula. Only night edges jump.
-                for night in prepared.astronomical_night_periods.iter() {
-                    collect_internal_boundaries(&mut boundaries, night.period, *candidate);
-                }
-            }
-            for night in prepared.astronomical_night_periods.iter() {
-                let start = candidate.start.max(night.period.start);
-                let end = candidate.end.min(night.period.end);
+            // Airglow jumps at the edges of a night and of a PALACE hour.
+            for night in prepared.night_periods.iter() {
+                collect_internal_boundaries(&mut boundaries, *night, *candidate);
+                let start = candidate.start.max(night.start);
+                let end = candidate.end.min(night.end);
                 if start < end {
                     boundaries.extend(airglow::temporal::palace_climatology_boundaries_for_window(
                         TimePeriod::new(start, end),
@@ -371,23 +361,15 @@ fn collect_internal_boundaries(
     }
 }
 
-pub(crate) fn airglow_night_phase(
-    prepared: &PreparedThresholdQuery,
-    time: ModifiedJulianDate,
-) -> Option<airglow::AirglowNightPhase> {
-    let phase =
-        airglow::temporal::night_phase_from_nights(time, &prepared.astronomical_night_periods);
-    #[cfg(debug_assertions)]
-    {
-        let precomputed_phase = airglow::temporal::night_phase_from_phase_periods(
-            time,
-            &prepared.airglow_phase_periods,
-        );
-        if let (Some(phase), Some(precomputed_phase)) = (phase, precomputed_phase) {
-            debug_assert_eq!(phase, precomputed_phase);
-        }
-    }
-    phase
+/// Whether airglow is evaluated at an instant of the search.
+///
+/// The edges of a night are outside it, as in
+/// [`airglow::temporal::is_astronomical_night`].
+pub(crate) fn is_night(prepared: &PreparedThresholdQuery, time: ModifiedJulianDate) -> bool {
+    prepared
+        .night_periods
+        .iter()
+        .any(|night| night.start < time && time < night.end)
 }
 
 #[cfg(test)]

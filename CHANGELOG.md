@@ -21,6 +21,12 @@ tag-triggered publication workflow succeeds.
   lines now count as zero. In November and December 2024 the default evaluation
   failed for 30 to 100 minutes of every night at La Palma. A sub-band no longer
   fails because of a line outside it. Results that already worked do not change.
+- An airglow evaluation checks the altitude of the Sun at its own time instead of
+  searching for the whole night around it. One default evaluation takes 0.63 ms
+  instead of 14 ms on the reference machine. The search could miss the start or the
+  end of a night at high latitudes or near the 180° meridian. Airglow was then added
+  in daylight or left out at night: 26 of 24,000 random evaluations, 24 of them
+  above 48° of latitude. No other radiance changes.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a

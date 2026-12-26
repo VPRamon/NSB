@@ -1,33 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::domain::AirglowNightPhase;
 use crate::units::angular::Degrees;
 use chrono::{Datelike, Timelike};
 use siderust::bodies::Sun as SunBody;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
-use siderust::event::altitude::{AltitudeEventsExt, SearchOpts};
-use siderust::qtty::Days;
+use siderust::event::altitude::{AltitudeEventsExt, AltitudeProvider, SearchOpts};
+use siderust::qtty::{Days, Radian};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
 use tempoch::{Time, MJD, UTC};
 
 pub(crate) const ASTRONOMICAL_TWILIGHT: Degrees = Degrees::new(-18.0);
-const INITIAL_NIGHT_SEARCH_RADIUS: Days = Days::new(2.0);
-const MAX_NIGHT_SEARCH_RADIUS: Days = Days::new(200.0);
-const NIGHT_SEARCH_EXPANSION_FACTOR: f64 = 4.0;
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct AstronomicalNightPeriod {
-    pub(crate) period: TimePeriod<ModifiedJulianDate>,
-    pub(crate) phase_bounded: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct AirglowPhasePeriod {
-    pub(crate) period: TimePeriod<ModifiedJulianDate>,
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
-    pub(crate) phase: AirglowNightPhase,
-}
+/// How far outside a window its nights are followed.
+///
+/// The edges of a night do not belong to it, but an edge of the window may.
+const NIGHT_MARGIN: Days = Days::new(1.0);
 
 /// PALACE month and one-hour local-mean-solar-time bin for the planning proxy.
 ///
@@ -57,8 +45,7 @@ pub(crate) fn palace_climatology_coordinates(
 ///
 /// PALACE selects a discrete climatology row from calendar month and local
 /// mean solar hour. Threshold scans must therefore treat these boundaries as
-/// potential discontinuities independently of the astronomical-night
-/// third boundaries.
+/// potential discontinuities.
 pub(crate) fn palace_climatology_boundaries_for_window(
     window: TimePeriod<ModifiedJulianDate>,
     location: Geodetic<ECEF>,
@@ -97,189 +84,33 @@ pub(crate) fn palace_climatology_boundaries_for_window(
     boundaries
 }
 
-/// Site-aware Airglow night phase based on astronomical-night thirds.
+/// Whether the Sun is low enough for airglow to be evaluated.
 ///
-/// Divide the full astronomical-night interval (`alt_sun < -18°`) into thirds
-/// for the retained phase identity. PALACE evaluation itself uses local mean
-/// solar hour bins, and threshold searches split those discontinuities separately.
-///
-/// The search expands adaptively so high-latitude winter nights are not
-/// mistaken for missing Airglow merely because the first local window is clipped.
-/// If the final expanded search still sees continuous night without both bounding
-/// crossings, [`AirglowNightPhase::FullNight`] is used explicitly.
-pub(crate) fn night_phase(time: Time<UTC>, location: Geodetic<ECEF>) -> Option<AirglowNightPhase> {
-    let time_tt = utc_time_to_tt_mjd(time);
-    let night = astronomical_night_containing(time_tt, location)?;
-    night_phase_from_night(time_tt, &night)
+/// Siderust's event search solves for the edges of a night with this same
+/// altitude.
+pub(crate) fn is_astronomical_night(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
+    SunBody.altitude_at(&location, utc_time_to_tt_mjd(time)) < ASTRONOMICAL_TWILIGHT.to::<Radian>()
 }
 
 pub(crate) fn is_astronomical_twilight(threshold: Degrees) -> bool {
     (threshold - ASTRONOMICAL_TWILIGHT).abs() <= Degrees::new(f64::EPSILON)
 }
 
+/// Astronomical nights that overlap a window, not clipped to it.
+///
+/// A night that is under way at an edge of the window extends beyond that edge.
 pub(crate) fn astronomical_nights_for_window(
     window: TimePeriod<ModifiedJulianDate>,
     location: Geodetic<ECEF>,
-) -> Vec<AstronomicalNightPeriod> {
+) -> Vec<TimePeriod<ModifiedJulianDate>> {
     if window.start >= window.end {
         return Vec::new();
     }
-
-    let mut radius = INITIAL_NIGHT_SEARCH_RADIUS;
-    loop {
-        let search_window = expand_window(window, radius);
-        let nights: Vec<_> =
-            sun_below_threshold_periods(search_window, location, ASTRONOMICAL_TWILIGHT)
-                .into_iter()
-                .filter(|night| night.end > window.start && night.start < window.end)
-                .map(|night| AstronomicalNightPeriod {
-                    phase_bounded: night.start > search_window.start
-                        && night.end < search_window.end,
-                    period: night,
-                })
-                .collect();
-
-        if nights.iter().all(|night| night.phase_bounded) || radius >= MAX_NIGHT_SEARCH_RADIUS {
-            return nights;
-        }
-        radius = (radius * NIGHT_SEARCH_EXPANSION_FACTOR).min(MAX_NIGHT_SEARCH_RADIUS);
-    }
-}
-
-pub(crate) fn clipped_night_periods(
-    nights: &[AstronomicalNightPeriod],
-    window: TimePeriod<ModifiedJulianDate>,
-) -> Vec<TimePeriod<ModifiedJulianDate>> {
-    nights
-        .iter()
-        .filter_map(|night| intersect_period(night.period, window))
+    let search = TimePeriod::new(window.start - NIGHT_MARGIN, window.end + NIGHT_MARGIN);
+    sun_below_threshold_periods(search, location, ASTRONOMICAL_TWILIGHT)
+        .into_iter()
+        .filter(|night| night.end > window.start && night.start < window.end)
         .collect()
-}
-
-pub(crate) fn airglow_phase_periods_for_window(
-    nights: &[AstronomicalNightPeriod],
-    window: TimePeriod<ModifiedJulianDate>,
-) -> Vec<AirglowPhasePeriod> {
-    let mut periods = Vec::new();
-    for night in nights {
-        if !night.phase_bounded {
-            if let Some(period) = intersect_period(night.period, window) {
-                periods.push(AirglowPhasePeriod {
-                    period,
-                    phase: AirglowNightPhase::FullNight,
-                });
-            }
-            continue;
-        }
-
-        let duration = night.period.length();
-        if !duration.is_finite() || duration <= Days::new(0.0) {
-            continue;
-        }
-
-        let first = night.period.start + duration / 3.0;
-        let second = night.period.start + duration * 2.0 / 3.0;
-        for (period, phase) in [
-            (
-                TimePeriod::new(night.period.start, first),
-                AirglowNightPhase::FirstThird,
-            ),
-            (
-                TimePeriod::new(first, second),
-                AirglowNightPhase::MiddleThird,
-            ),
-            (
-                TimePeriod::new(second, night.period.end),
-                AirglowNightPhase::LastThird,
-            ),
-        ] {
-            if let Some(period) = intersect_period(period, window) {
-                periods.push(AirglowPhasePeriod { period, phase });
-            }
-        }
-    }
-    periods
-}
-
-pub(crate) fn night_phase_from_nights(
-    time_tt: ModifiedJulianDate,
-    nights: &[AstronomicalNightPeriod],
-) -> Option<AirglowNightPhase> {
-    nights
-        .iter()
-        .find(|night| night.period.start < time_tt && time_tt < night.period.end)
-        .and_then(|night| night_phase_from_night(time_tt, night))
-}
-
-#[cfg_attr(not(debug_assertions), allow(dead_code))]
-pub(crate) fn night_phase_from_phase_periods(
-    time_tt: ModifiedJulianDate,
-    phases: &[AirglowPhasePeriod],
-) -> Option<AirglowNightPhase> {
-    phases
-        .iter()
-        .find(|phase| phase.period.start < time_tt && time_tt < phase.period.end)
-        .map(|phase| phase.phase)
-}
-
-fn night_phase_from_night(
-    time_tt: ModifiedJulianDate,
-    night: &AstronomicalNightPeriod,
-) -> Option<AirglowNightPhase> {
-    if !(night.period.start < time_tt && time_tt < night.period.end) {
-        return None;
-    }
-
-    if !night.phase_bounded {
-        return Some(AirglowNightPhase::FullNight);
-    }
-
-    let duration = night.period.length();
-    if !duration.is_finite() || duration <= Days::new(0.0) {
-        return None;
-    }
-
-    let first = night.period.start + duration / 3.0;
-    let second = night.period.start + duration * 2.0 / 3.0;
-
-    Some(if time_tt < first {
-        AirglowNightPhase::FirstThird
-    } else if time_tt < second {
-        AirglowNightPhase::MiddleThird
-    } else {
-        AirglowNightPhase::LastThird
-    })
-}
-
-fn astronomical_night_containing(
-    time_tt: ModifiedJulianDate,
-    location: Geodetic<ECEF>,
-) -> Option<AstronomicalNightPeriod> {
-    let mut radius = INITIAL_NIGHT_SEARCH_RADIUS;
-
-    loop {
-        let search_window = TimePeriod::new(time_tt - radius, time_tt + radius);
-
-        let night = sun_below_threshold_periods(search_window, location, ASTRONOMICAL_TWILIGHT)
-            .into_iter()
-            .find(|night| night.start < time_tt && time_tt < night.end)?;
-
-        if night.start > search_window.start && night.end < search_window.end {
-            return Some(AstronomicalNightPeriod {
-                period: night,
-                phase_bounded: true,
-            });
-        }
-
-        if radius >= MAX_NIGHT_SEARCH_RADIUS {
-            return Some(AstronomicalNightPeriod {
-                period: night,
-                phase_bounded: false,
-            });
-        }
-
-        radius = (radius * NIGHT_SEARCH_EXPANSION_FACTOR).min(MAX_NIGHT_SEARCH_RADIUS);
-    }
 }
 
 /// Delegate solar-event discovery, exact validation, and fallback to Siderust.
@@ -289,22 +120,6 @@ pub(crate) fn sun_below_threshold_periods(
     threshold: Degrees,
 ) -> Vec<TimePeriod<ModifiedJulianDate>> {
     SunBody.below_threshold(&location, window, threshold, SearchOpts::default())
-}
-
-fn expand_window(
-    window: TimePeriod<ModifiedJulianDate>,
-    radius: Days,
-) -> TimePeriod<ModifiedJulianDate> {
-    TimePeriod::new(window.start - radius, window.end + radius)
-}
-
-fn intersect_period(
-    lhs: TimePeriod<ModifiedJulianDate>,
-    rhs: TimePeriod<ModifiedJulianDate>,
-) -> Option<TimePeriod<ModifiedJulianDate>> {
-    let start = lhs.start.max(rhs.start);
-    let end = lhs.end.min(rhs.end);
-    (start < end).then(|| TimePeriod::new(start, end))
 }
 
 fn utc_time_to_tt_mjd(time: Time<UTC>) -> ModifiedJulianDate {
@@ -321,25 +136,6 @@ fn observer_local_mean_solar_datetime(
 ) -> Option<chrono::DateTime<chrono::Utc>> {
     let dt = time.to_chrono()?;
     Some(dt + chrono::Duration::seconds(local_mean_solar_offset_seconds(location)))
-}
-
-#[cfg(test)]
-pub(crate) mod test_support {
-    use super::*;
-
-    pub(crate) fn night_phase(
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-    ) -> Option<AirglowNightPhase> {
-        super::night_phase(time, location)
-    }
-
-    pub(crate) fn astronomical_night(
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-    ) -> Option<TimePeriod<ModifiedJulianDate>> {
-        astronomical_night_containing(utc_time_to_tt_mjd(time), location).map(|night| night.period)
-    }
 }
 
 #[cfg(test)]
@@ -378,33 +174,27 @@ mod tests {
         TimePeriod::new(utc_time_to_tt_mjd(start), utc_time_to_tt_mjd(end))
     }
 
-    fn assert_solar_periods_match_reference(
+    /// The Sun crosses the threshold within one second of each edge found.
+    fn assert_edges_match_the_solar_altitude(
         location: Geodetic<ECEF>,
         window: TimePeriod<ModifiedJulianDate>,
         threshold: Degrees,
     ) {
-        let reference =
-            SunBody.below_threshold(&location, window, threshold, SearchOpts::default());
-        let actual = sun_below_threshold_periods(window, location, threshold);
-        assert_eq!(
-            actual.len(),
-            reference.len(),
-            "actual={actual:?} reference={reference:?}"
-        );
-        for (actual, reference) in actual.iter().zip(reference) {
-            let start_error_seconds =
-                (actual.start.raw().value() - reference.start.raw().value()).abs() * 86_400.0;
-            let end_error_seconds =
-                (actual.end.raw().value() - reference.end.raw().value()).abs() * 86_400.0;
-            assert!(
-                start_error_seconds <= 1.0,
-                "solar start error {start_error_seconds}s"
-            );
-            assert!(
-                end_error_seconds <= 1.0,
-                "solar end error {end_error_seconds}s"
-            );
+        let second = Days::new(1.0 / 86_400.0);
+        let below = |time| SunBody.altitude_at(&location, time) < threshold.to::<Radian>();
+        let periods = sun_below_threshold_periods(window, location, threshold);
+        let mut edges = 0;
+        for period in &periods {
+            if period.start > window.start {
+                assert!(!below(period.start - second) && below(period.start + second));
+                edges += 1;
+            }
+            if period.end < window.end {
+                assert!(below(period.end - second) && !below(period.end + second));
+                edges += 1;
+            }
         }
+        assert!(edges > 0, "no edge of {threshold} to check");
     }
 
     #[test]
@@ -425,84 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn bounded_night_phase_uses_current_third_boundaries() {
-        let night = AstronomicalNightPeriod {
-            period: TimePeriod::new(ModifiedJulianDate::new(0.0), ModifiedJulianDate::new(3.0)),
-            phase_bounded: true,
-        };
-
-        assert_eq!(
-            night_phase_from_nights(ModifiedJulianDate::new(0.0), &[night]),
-            None
-        );
-
-        assert_eq!(
-            night_phase_from_night(ModifiedJulianDate::new(0.5), &night),
-            Some(AirglowNightPhase::FirstThird)
-        );
-        assert_eq!(
-            night_phase_from_night(ModifiedJulianDate::new(1.0), &night),
-            Some(AirglowNightPhase::MiddleThird)
-        );
-        assert_eq!(
-            night_phase_from_night(ModifiedJulianDate::new(1.5), &night),
-            Some(AirglowNightPhase::MiddleThird)
-        );
-        assert_eq!(
-            night_phase_from_night(ModifiedJulianDate::new(2.0), &night),
-            Some(AirglowNightPhase::LastThird)
-        );
-        assert_eq!(
-            night_phase_from_night(ModifiedJulianDate::new(2.5), &night),
-            Some(AirglowNightPhase::LastThird)
-        );
-        assert_eq!(
-            night_phase_from_nights(ModifiedJulianDate::new(3.0), &[night]),
-            None
-        );
-
-        for time in [0.5, 1.0, 1.5, 2.0, 2.5] {
-            let time = ModifiedJulianDate::new(time);
-            assert_eq!(
-                night_phase_from_nights(time, &[night]),
-                night_phase_from_night(time, &night),
-                "the threshold hot path must preserve canonical phase semantics"
-            );
-        }
-    }
-
-    #[test]
-    fn precomputed_strict_intervals_do_not_define_third_boundary_semantics() {
-        let night = AstronomicalNightPeriod {
-            period: TimePeriod::new(ModifiedJulianDate::new(0.0), ModifiedJulianDate::new(3.0)),
-            phase_bounded: true,
-        };
-        let phases = airglow_phase_periods_for_window(&[night], night.period);
-
-        for (time, canonical) in [
-            (1.0, AirglowNightPhase::MiddleThird),
-            (2.0, AirglowNightPhase::LastThird),
-        ] {
-            let time = ModifiedJulianDate::new(time);
-            assert_eq!(night_phase_from_nights(time, &[night]), Some(canonical));
-            assert_eq!(night_phase_from_phase_periods(time, &phases), None);
-        }
-    }
-
-    #[test]
-    fn unbounded_astronomical_night_uses_explicit_full_night_phase() {
-        let night = AstronomicalNightPeriod {
-            period: TimePeriod::new(ModifiedJulianDate::new(0.0), ModifiedJulianDate::new(3.0)),
-            phase_bounded: false,
-        };
-        assert_eq!(
-            night_phase_from_night(ModifiedJulianDate::new(1.5), &night),
-            Some(AirglowNightPhase::FullNight)
-        );
-    }
-
-    #[test]
-    fn delegated_siderust_solar_events_cover_sites_thresholds_and_year_boundary() {
+    fn edges_of_a_night_match_the_solar_altitude_at_one_instant() {
         for (location, window, threshold) in [
             (cta_south(), period((2026, 1, 1), 31), Degrees::new(-18.0)),
             (cta_south(), period((2026, 6, 1), 31), Degrees::new(0.0)),
@@ -514,11 +227,30 @@ mod tests {
                     Degrees::new(69.6492),
                     Meters::new(0.0),
                 ),
-                period((2026, 5, 10), 40),
+                // The last nights of the season.
+                period((2026, 3, 10), 40),
                 Degrees::new(-18.0),
             ),
         ] {
-            assert_solar_periods_match_reference(location, window, threshold);
+            assert_edges_match_the_solar_altitude(location, window, threshold);
         }
+    }
+
+    #[test]
+    fn nights_under_way_at_a_window_edge_extend_beyond_it() {
+        let pole = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(89.0), Meters::new(0.0));
+        let hours = |hours: f64| Days::new(hours / 24.0);
+        // Midnight at both sites: the first night has two edges, the second none.
+        for (location, day) in [(equator(), (2026, 3, 20)), (pole, (2026, 12, 21))] {
+            let midnight = period(day, 1).start + hours(12.0);
+            let window = TimePeriod::new(midnight - hours(1.0), midnight + hours(1.0));
+            let nights = astronomical_nights_for_window(window, location);
+            assert_eq!(nights.len(), 1);
+            assert!(nights[0].start < window.start && window.end < nights[0].end);
+        }
+        let noon = period((2026, 3, 20), 1).start;
+        let daylight = TimePeriod::new(noon - hours(1.0), noon + hours(1.0));
+        assert!(astronomical_nights_for_window(daylight, equator()).is_empty());
+        assert!(astronomical_nights_for_window(TimePeriod::new(noon, noon), equator()).is_empty());
     }
 }
