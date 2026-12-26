@@ -986,6 +986,42 @@ fn adaptive_query_budget_is_bounded_and_parallel_deterministic() {
 }
 
 #[test]
+fn a_hard_interval_may_use_its_own_limits_in_full() {
+    // Hours with thirty crossings need more fits than an equal share of the query would
+    // give them. The other hours are dark.
+    let search = |hours: usize, hard: usize| {
+        let hour = |i: usize| Mjd::new(60_000.0 + i as f64 / 24.0);
+        let windows: Vec<_> = (0..hours)
+            .map(|i| Interval::new(hour(i), hour(i + 1)))
+            .collect();
+        discovery::search_windows(
+            &windows,
+            Radiance::new(0.5),
+            None,
+            |t| {
+                let elapsed = (t.raw().value() - 60_000.0) * 24.0;
+                let wave = (30.0 * std::f64::consts::PI * elapsed).sin();
+                Ok(Radiance::new(if elapsed < hard as f64 {
+                    0.5 + 0.25 * wave
+                } else {
+                    0.25
+                }))
+            },
+            |_| Ok(BoundOutcome::Unsupported),
+            false,
+        )
+    };
+    let (periods, costs) = search(64, 1).unwrap();
+    assert_eq!(periods.len(), 15);
+    assert!(costs.fits > 64 + (4096 + 8 * 64) / 64, "{}", costs.fits);
+    // The limits of the query still hold when every hour is hard.
+    assert!(search(256, 256)
+        .unwrap_err()
+        .to_string()
+        .contains("polynomial fit budget"));
+}
+
+#[test]
 fn real_joint_band_all_masks_both_moon_models_have_no_sampled_false_positives() {
     for north in [false, true] {
         for moon in [

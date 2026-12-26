@@ -482,8 +482,10 @@ pub(super) fn search_band<E: Fn(Mjd) -> Result<Radiance>>(
     Ok((search.periods, search.costs))
 }
 
-/// Deterministic batches reclaim unused local work without racing a global
-/// atomic counter. Limits cover the whole query; no successful partial result.
+/// Deterministic batches avoid racing a global atomic counter. Most intervals need a few
+/// fits and some need a hundred, so each one may use its own limits in full. What a batch
+/// used counts against the limits of the query for the next one; no successful partial
+/// result.
 /// A batch has at most 64 pending physical intervals, plus bounded worker stacks.
 pub(super) fn search_windows<E, B>(
     windows: &[Interval<Mjd>],
@@ -515,8 +517,8 @@ where
     for batch in windows.chunks(64) {
         total.peak_pending = total.peak_pending.max(batch.len());
         let limits = Limits {
-            exact: Limits::default().exact.min(remaining_exact / batch.len()),
-            fits: Limits::default().fits.min(remaining_fits / batch.len()),
+            exact: Limits::default().exact.min(remaining_exact),
+            fits: Limits::default().fits.min(remaining_fits),
             ..Limits::default()
         };
         let parts = batch
@@ -557,8 +559,8 @@ where
             .collect::<Vec<_>>();
         for part in parts {
             let (part, c) = part?;
-            remaining_exact -= c.exact;
-            remaining_fits -= c.fits;
+            remaining_exact = remaining_exact.saturating_sub(c.exact);
+            remaining_fits = remaining_fits.saturating_sub(c.fits);
             total.exact += c.exact;
             total.bounds += c.bounds;
             total.fits += c.fits;

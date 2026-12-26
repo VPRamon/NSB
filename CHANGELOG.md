@@ -54,6 +54,10 @@ tag-triggered publication workflow succeeds.
 
 ### Fixed
 
+- Window search no longer stops with "polynomial fit budget" when the Moon passes
+  near the target. At the CTAO sites, 58 of 400 one-week searches with the Moon
+  within 5° of the target failed, and 14 of 120 of thirty days. Searches that
+  already worked do not change.
 - Times after the end of the built-in Earth-rotation predictions (2033-10-01) are
   now an out-of-range error. Rust and the CLI panicked, and Python raised
   `PanicException`. `nsb-gui` offers only the nights that it can compute. Airglow

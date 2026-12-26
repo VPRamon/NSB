@@ -379,6 +379,34 @@ fn exact_search_output_is_deterministic_across_rayon_parallelism() {
 }
 
 #[test]
+fn a_week_with_the_moon_near_the_target_equals_its_days() {
+    let evaluator = NsbEvaluator::new().unwrap();
+    let mut week = threshold_query(
+        observatories::ROQUE_DE_LOS_MUCHACHOS.geodetic(),
+        Target::new(Degrees::new(159.77), Degrees::new(7.01)),
+        "2026-11-27T15:00:00Z",
+        7 * 24,
+        ComponentMask::ALL,
+    )
+    .with_target_altitude_floor(Some(Degrees::new(31.0)));
+    week.threshold = BandPhotonRadiance::new(0.4);
+    let day = Second::new(86_400.0);
+    let days = (0..7).flat_map(|i| {
+        let mut query = week.clone();
+        query.window.start = week.window.start + day * f64::from(i);
+        query.window.end = query.window.start + day;
+        evaluator.periods_below_threshold(&query).unwrap().periods
+    });
+    let expected = ThresholdQueryResult {
+        threshold: week.threshold,
+        periods: days.collect(),
+    };
+    assert!(!expected.periods.is_empty());
+    let actual = evaluator.periods_below_threshold(&week).unwrap();
+    assert_periods_match_within_seconds(&actual, &expected, 0);
+}
+
+#[test]
 fn site_context_rejects_another_evaluator_or_incompatible_site_state() {
     let evaluator = continuum_default_evaluator();
     let other = continuum_default_evaluator();

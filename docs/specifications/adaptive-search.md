@@ -156,8 +156,9 @@ A query admits at most 25,000 physical windows. With
 `C = sum(max(1, ceil(window_days / 0.25)))`, query limits are
 `min(2,000,000, 64*C + 65,536)` exact probes and
 `min(250,000, 8*C + 4,096)` fits. Each initial window additionally limits work to
-4,096 probes, 256 fits and depth 32. Deterministic batches of at most 64 windows
-allocate remaining budgets equally and reclaim unused work between batches.
+4,096 probes, 256 fits and depth 32. Each window of a deterministic batch of at most
+64 may use its limits in full, up to what the query has left before the batch. The last
+batch can therefore exceed the query limits, by at most the limits of its windows.
 Indexed collection selects the first error in physical order. Exhaustion,
 non-finite radiance, unresolved fits or numerical uncertainty return an error;
 no partial schedule is exposed as complete.
