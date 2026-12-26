@@ -7,7 +7,7 @@ use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, Id, Key, Rect, Response, RichText, Sense, Shape, StrokeKind,
-    TextEdit, Ui,
+    TextEdit, Ui, Vec2,
 };
 use eframe::emath::GuiRounding;
 
@@ -16,6 +16,9 @@ struct Draft {
     text: String,
     error: Option<String>,
 }
+
+/// Space between the edge of a text field and its text.
+pub const FIELD_MARGIN: Vec2 = vec2(6.0, 3.0);
 
 /// Text field that commits a parsed value on Enter or when it loses focus.
 ///
@@ -28,7 +31,7 @@ pub fn value_field<T>(
     width: f32,
     parse: impl FnOnce(&str) -> Result<T, String>,
 ) -> (Response, Option<T>) {
-    let id = Id::new(id);
+    let id = Id::unique(id);
     let draft: Option<Draft> = ui.data(|data| data.get_temp(id));
     let mut text = draft
         .as_ref()
@@ -38,7 +41,7 @@ pub fn value_field<T>(
         TextEdit::singleline(&mut text)
             .id(id)
             .font(egui::TextStyle::Monospace)
-            .desired_width(width),
+            .desired_width(width + 2.0 * FIELD_MARGIN.x),
     );
     select_all_on_focus(ui, &response);
     let mut draft = if response.changed() {
@@ -66,9 +69,12 @@ pub fn value_field<T>(
             .rect_stroke(response.rect, 4.0, stroke(1.5, color), StrokeKind::Inside);
         response.show_tooltip_text(RichText::new(message).color(color));
     }
-    ui.data_mut(|data| match draft {
-        Some(draft) => data.insert_temp(id, draft),
-        None => data.remove_temp::<Draft>(id).map_or((), drop),
+    ui.data_mut(|data| {
+        if let Some(draft) = draft {
+            data.insert_temp(id, draft);
+        } else {
+            data.remove_temp::<Draft>(id);
+        }
     });
     (response, committed)
 }
@@ -108,7 +114,7 @@ fn select_all_on_focus(ui: &Ui, response: &Response) {
 pub fn text_edit(ui: &mut Ui, edit: TextEdit<'_>) -> Response {
     ui.scope(|ui| {
         ui.visuals_mut().selection.bg_fill = palette(ui).hatch;
-        ui.add(edit.margin(vec2(6.0, 3.0)))
+        ui.add(edit.margin(FIELD_MARGIN))
     })
     .inner
 }

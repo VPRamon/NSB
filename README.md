@@ -57,7 +57,7 @@ Choose the interface that fits your workflow:
 | **Python** | `python -m pip install nsb-py` | Python 3.10+ |
 | **Rust** | `cargo add nsb` | Rust 1.89+ |
 | **CLI** | Build from the repository (below) | Rust 1.89+ |
-| [**Desktop GUI**](#desktop-explorer) | Run `nsb-gui` from the repository | Rust 1.89+ and a graphical desktop |
+| [**Desktop GUI**](#desktop-explorer) | Run `nsb-gui` from the repository | Rust 1.95+ and a graphical desktop |
 
 For reproducible applications after v0.3.0 publication, install
 `cargo add nsb@0.3.0` or `python -m pip install nsb-py==0.3.0`.
@@ -179,7 +179,7 @@ options, follow the [CLI getting-started guide](docs/user-guide/getting-started.
 
 Use the native GUI to find dark intervals for a target and see which
 components contribute most to the sky brightness. Run it from the repository
-root with Rust 1.89 or later. The explorer runs offline once built and is
+root with Rust 1.95 or later. The explorer runs offline once built and is
 available only from source.
 
 ```bash

@@ -23,7 +23,7 @@ const RIM: f32 = 20.0;
 
 /// Id of the dome's interactive area.
 pub fn dome_id() -> Id {
-    Id::new("sky-dome")
+    Id::unique("sky-dome")
 }
 
 /// Colour scale limits, optionally held fixed to compare skies.

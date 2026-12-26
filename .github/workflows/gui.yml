@@ -80,7 +80,7 @@ jobs:
         with:
           lfs: false
       - name: Install MSRV
-        uses: dtolnay/rust-toolchain@1.89.0
+        uses: dtolnay/rust-toolchain@1.95.0
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
       - name: Check GUI on MSRV

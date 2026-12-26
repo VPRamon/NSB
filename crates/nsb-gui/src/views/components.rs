@@ -18,12 +18,12 @@ use nsb::{AirglowModel, MoonlightModel, StarlightExtinction, ZodiacalExtinction}
 
 /// Id of the switch that shows or hides a component.
 pub fn toggle_id(component: Component) -> Id {
-    Id::new(("component-toggle", component.index()))
+    Id::unique(("component-toggle", component.index()))
 }
 
 /// Id of the switch that shows a component alone.
 pub fn solo_id(component: Component) -> Id {
-    Id::new(("component-solo", component.index()))
+    Id::unique(("component-solo", component.index()))
 }
 
 pub fn show(ui: &mut Ui, scenario: &mut Scenario, results: &Results) {

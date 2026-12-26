@@ -14,7 +14,7 @@ use crate::views::dome::SkyPicture;
 use crate::views::top_bar::SiteEntry;
 use crate::views::{components, dome, night, top_bar, windows, Results};
 use chrono::Utc;
-use eframe::egui::{self, CentralPanel, Frame, Margin, SidePanel, TopBottomPanel};
+use eframe::egui::{self, CentralPanel, Frame, Margin, Panel, Ui};
 use nsb_presets::observatories;
 use std::sync::Arc;
 
@@ -99,33 +99,33 @@ impl NsbApp {
     }
 
     /// Draw one frame and exchange messages with the engine.
-    pub fn ui(&mut self, ctx: &egui::Context) {
+    pub fn draw(&mut self, ui: &mut Ui) {
         self.receive();
-        night::arrow_keys(ctx, &mut self.scenario);
-        let [sky_faded, night_faded] = self.faded(ctx);
+        night::arrow_keys(ui.ctx(), &mut self.scenario);
+        let [sky_faded, night_faded] = self.faded(ui.ctx());
 
         let bar = Frame::new()
-            .fill(ctx.style().visuals.panel_fill)
+            .fill(ui.visuals().panel_fill)
             .inner_margin(Margin::symmetric(12, 0));
-        TopBottomPanel::top("top-bar")
-            .exact_height(44.0)
+        Panel::top("top-bar")
+            .exact_size(44.0)
             .frame(bar)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 top_bar::show(ui, &mut self.scenario, &self.sites);
             });
         let errors = [&self.results.sky_error, &self.results.night_error];
         if let Some(message) = errors.into_iter().flatten().next().cloned() {
-            TopBottomPanel::top("error")
+            Panel::top("error")
                 .frame(bar.inner_margin(Margin::symmetric(12, 6)))
-                .show(ctx, |ui| {
+                .show(ui, |ui| {
                     ui.colored_label(ui.visuals().error_fg_color, message);
                 });
         }
-        SidePanel::right("components")
-            .exact_width(336.0)
+        Panel::right("components")
+            .exact_size(336.0)
             .resizable(false)
             .frame(bar.inner_margin(Margin::symmetric(14, 10)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 components::show(ui, &mut self.scenario, &self.results);
                 ui.separator();
                 windows::show(
@@ -135,16 +135,16 @@ impl NsbApp {
                     self.dragged_threshold,
                 );
             });
-        let night_height = (ctx.available_rect().height() * 0.44).clamp(250.0, 420.0);
-        TopBottomPanel::bottom("night")
-            .exact_height(night_height)
+        let night_height = (ui.available_height() * 0.44).clamp(250.0, 420.0);
+        Panel::bottom("night")
+            .exact_size(night_height)
             .frame(bar.inner_margin(Margin {
                 left: 12,
                 right: 4,
                 top: 8,
                 bottom: 4,
             }))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 night::show(
                     ui,
                     &mut self.scenario,
@@ -155,7 +155,7 @@ impl NsbApp {
             });
         CentralPanel::default()
             .frame(bar.inner_margin(Margin::symmetric(12, 6)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 dome::show(
                     ui,
                     &mut self.scenario,
@@ -252,8 +252,8 @@ impl NsbApp {
 }
 
 impl eframe::App for NsbApp {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.ui(ctx);
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.draw(ui);
     }
 }
 

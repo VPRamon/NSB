@@ -51,7 +51,7 @@ fn site_menu(ui: &mut Ui, scenario: &mut Scenario, sites: &[SiteEntry]) {
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .width(350.0)
         .show(|ui| {
-            let query_id = Id::new("site-search");
+            let query_id = Id::unique("site-search");
             let mut query: String = ui.data(|d| d.get_temp(query_id)).unwrap_or_default();
             let search = text_edit(
                 ui,
@@ -178,7 +178,7 @@ fn night_controls(ui: &mut Ui, scenario: &mut Scenario) {
 }
 
 fn month_id() -> Id {
-    Id::new("calendar-month")
+    Id::unique("calendar-month")
 }
 
 fn first_of_month(date: NaiveDate) -> NaiveDate {

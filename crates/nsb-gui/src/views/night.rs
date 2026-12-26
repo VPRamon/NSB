@@ -24,12 +24,12 @@ const GAP: f32 = 8.0;
 
 /// Id of the chart's interactive area.
 pub fn chart_id() -> Id {
-    Id::new("night-chart")
+    Id::unique("night-chart")
 }
 
 /// Id of the draggable threshold handle.
 pub fn threshold_id() -> Id {
-    Id::new("night-threshold")
+    Id::unique("night-threshold")
 }
 
 /// Screen positions for one night; also maps the pointer back.
