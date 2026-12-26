@@ -124,14 +124,21 @@ fn zodiacal_boundaries(
     windows: &[TimePeriod<ModifiedJulianDate>],
 ) -> crate::Result<Vec<ModifiedJulianDate>> {
     match prepared.target {
-        TargetDirection::Equatorial(target) => zodiacal_boundaries_fixed_ecliptic(prepared, target),
+        TargetDirection::Equatorial(target) => {
+            zodiacal_boundaries_fixed_ecliptic(evaluator, prepared, target)
+        }
         TargetDirection::Horizontal(_) => {
             zodiacal_boundaries_moving_target(evaluator, prepared, windows)
         }
     }
 }
 
+fn uses_noll_extinction(evaluator: &NsbEvaluator) -> bool {
+    evaluator.config().zodiacal_extinction() == crate::ZodiacalExtinction::Noll2012Approx
+}
+
 fn zodiacal_boundaries_fixed_ecliptic(
+    evaluator: &NsbEvaluator,
     prepared: &PreparedThresholdQuery,
     target: crate::Target,
 ) -> crate::Result<Vec<ModifiedJulianDate>> {
@@ -155,6 +162,14 @@ fn zodiacal_boundaries_fixed_ecliptic(
             (lon - delta).rem_euclid(360.0),
             (lon + delta).rem_euclid(360.0),
         ]);
+    }
+    if uses_noll_extinction(evaluator) {
+        for offset in noll_jump_offsets(ecl.lat().value())? {
+            edges.extend([
+                (lon - offset).rem_euclid(360.0),
+                (lon + offset).rem_euclid(360.0),
+            ]);
+        }
     }
     // Root coordinates are elapsed TT days, never a flattened absolute MJD.
     let origin = prepared.tt_window.start;
@@ -200,6 +215,37 @@ fn zodiacal_boundaries_fixed_ecliptic(
     Ok(out)
 }
 
+/// Longitudes from the Sun, in degrees between 0 and 180, where the Noll
+/// extinction of a target at ecliptic latitude `beta` changes branch.
+///
+/// The brightness grid is linear in longitude inside each 5-degree cell, so two
+/// interior points locate the crossing. Cell edges are partitioned separately.
+fn noll_jump_offsets(beta: f64) -> crate::Result<Vec<f64>> {
+    use crate::components::zodiacal::{extinction::noll_branch_limits, leinert::Leinert1998Grid};
+    use crate::units::angular::Radians;
+    let brightness = |offset: f64| {
+        Leinert1998Grid::lookup_s10(
+            Radians::new(beta.to_radians()),
+            Radians::new(offset.to_radians()),
+        )
+    };
+    let mut offsets = Vec::new();
+    for cell in 0..36 {
+        let left = f64::from(cell) * 5.0;
+        let (near, far) = (left + 1.25, left + 3.75);
+        let (at_near, at_far) = (brightness(near)?, brightness(far)?);
+        for limit in noll_branch_limits() {
+            // A flat cell gives a non-finite offset, which is in no cell.
+            let fraction = (limit - at_near).value() / (at_far - at_near).value();
+            let offset = near + fraction * (far - near);
+            if offset > left && offset < left + 5.0 {
+                offsets.push(offset);
+            }
+        }
+    }
+    Ok(offsets)
+}
+
 /// Partition the model's actual variables. Signed latitude and relative
 /// longitude retain the |beta| and 0/180-degree folding cusps. All rectangular
 /// corner-fill edges are already on the 5-degree grid. Reddening depends on
@@ -214,8 +260,7 @@ fn zodiacal_boundaries_moving_target(
     use siderust::coordinates::{
         frames::EclipticMeanJ2000, spherical::Direction, transform::TransformFrame,
     };
-    let noll =
-        evaluator.config().zodiacal_extinction() == crate::ZodiacalExtinction::Noll2012Approx;
+    let noll = uses_noll_extinction(evaluator);
     super::transitions::discover(windows, 30.0 / 86400.0, |mjd| {
         let time = tt_mjd_to_utc_time(mjd);
         let target = resolve_target_direction(prepared.target, prepared.observer, time)?;
@@ -227,7 +272,7 @@ fn zodiacal_boundaries_moving_target(
 }
 
 fn zodiacal_regime(beta: f64, relative: f64, noll: bool) -> crate::Result<[i32; 5]> {
-    use crate::components::zodiacal::leinert::Leinert1998Grid;
+    use crate::components::zodiacal::{extinction::noll_branch_limits, leinert::Leinert1998Grid};
     use crate::units::angular::Radians;
     let latitude = beta.to_radians();
     let delta = relative.abs().to_radians();
@@ -235,11 +280,11 @@ fn zodiacal_regime(beta: f64, relative: f64, noll: bool) -> crate::Result<[i32; 
         .clamp(-1.0, 1.0)
         .acos()
         .to_degrees();
-    let dex = if noll {
+    let [rayleigh_branch, mie_branch] = if noll {
         let s10 = Leinert1998Grid::lookup_s10(Radians::new(latitude), Radians::new(delta))?;
-        (s10.value() * crate::units::S10_TO_W_M2_SR_UM.value() / 1e-8).log10()
+        noll_branch_limits().map(|limit| i32::from(s10 > limit))
     } else {
-        0.0
+        [0; 2]
     };
     Ok([
         (beta / 5.0).floor() as i32,
@@ -251,8 +296,8 @@ fn zodiacal_regime(beta: f64, relative: f64, noll: bool) -> crate::Result<[i32; 
         } else {
             2
         },
-        i32::from(dex > 2.244),
-        i32::from(dex > 2.255),
+        rayleigh_branch,
+        mie_branch,
     ])
 }
 
@@ -396,6 +441,39 @@ mod zodiacal_partition_tests {
         .unwrap();
         assert_eq!(cuts.len(), 1);
         assert!(((cuts[0] - origin).value() * 86400.0 - 15.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn fixed_latitude_offsets_cover_every_noll_jump() {
+        use crate::components::zodiacal::leinert::test_support::reference_lookup_s10;
+        let mut jumps = 0;
+        for beta in [
+            -61.0_f64, -40.0, -33.3, -12.0, -0.4, 0.0, 8.0, 21.0, 35.0, 58.0,
+        ] {
+            // The historical scalar lookup is independent of the partition code.
+            let branches = |offset: f64| {
+                let s10 = reference_lookup_s10(beta.to_radians(), offset.to_radians()).unwrap();
+                [2.244, 2.255].map(|limit| (s10 * 1.28).log10() > limit)
+            };
+            let offsets = noll_jump_offsets(beta).unwrap();
+            let mut expected = 0;
+            let mut last = branches(0.0005);
+            for i in 1..180_000 {
+                let offset = (f64::from(i) + 0.5) * 0.001;
+                let next = branches(offset);
+                let changed = (0..2).filter(|&k| next[k] != last[k]).count();
+                let found = offsets
+                    .iter()
+                    .filter(|&&x| x > offset - 0.001 && x <= offset)
+                    .count();
+                assert_eq!(found, changed, "beta {beta}, offset {offset}");
+                expected += changed;
+                last = next;
+            }
+            assert_eq!(offsets.len(), expected, "beta {beta}");
+            jumps += expected;
+        }
+        assert!(jumps > 10);
     }
 
     #[test]

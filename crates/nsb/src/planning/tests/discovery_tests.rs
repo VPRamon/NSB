@@ -563,6 +563,42 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
     }
 }
 
+/// Noll extinction jumps by up to 0.5 % where the zodiacal light of a fixed
+/// target crosses two brightness limits. An uncut jump leaves the search
+/// unresolved, so seasons that contain one used to fail as a whole.
+#[test]
+fn adaptive_fixed_targets_cross_the_noll_extinction_jumps() {
+    let evaluator =
+        super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral);
+    for (ra, dec, start) in [
+        (326.187_448, -25.0, "2026-05-25T00:00:00Z"),
+        (241.202_976, -15.0, "2026-03-10T00:00:00Z"),
+    ] {
+        let mut q = query(ComponentMask::ZODIACAL.bits());
+        q.target = Target::new(ra * DEG, dec * DEG).into();
+        q.window.start =
+            Time::<UTC>::from_chrono(start.parse::<chrono::DateTime<chrono::Utc>>().unwrap());
+        q.window.end = q.window.start + Seconds::new(30.0 * 86400.0);
+        let context = evaluator.prepare_site_window_context(&q).unwrap();
+        let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
+        let middle = p.candidate_windows[p.candidate_windows.len() / 2];
+        q.threshold =
+            threshold::evaluate_integrated(&evaluator, &p, middle.start + middle.length() * 0.5)
+                .unwrap();
+        let actual: Vec<_> = evaluator
+            .periods_below_threshold_with_context(&context, &q)
+            .unwrap_or_else(|error| panic!("RA {ra}, dec {dec}: {error}"))
+            .periods
+            .into_iter()
+            .map(scan::utc_period_to_tt_mjd)
+            .collect();
+        let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
+        let fine = reference(&evaluator, &p, &q, 60.0);
+        assert!(!fine.is_empty());
+        assert_matches(&actual, &fine, "Noll jump");
+    }
+}
+
 #[test]
 fn adaptive_moon_horizons_near_and_far_targets_without_visibility_filters() {
     use siderust::{

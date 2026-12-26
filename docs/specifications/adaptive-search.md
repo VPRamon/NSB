@@ -58,6 +58,14 @@ sub-resolution intervals; the 1 ms open-interior inset covers their uncertainty.
 Excursions wholly between discovery probes can still be missed. This
 remains an empirical partition, not a geometric completeness guarantee.
 
+Fixed Zodiacal targets keep their ecliptic latitude, so their cuts are solar
+longitudes: the 5-degree grid, elongations of 30/90 degrees and the offsets where
+the interpolated brightness reaches a Noll brightness switch. The brightness is
+linear in longitude inside each grid cell, so those offsets are solved directly
+and need no discovery probes. The Rayleigh branches of the published fit differ by
+0.00228 at their switch. The zodiacal radiance jumps there by far more than the
+fit tolerance below, so an uncut switch leaves a search unresolved.
+
 Moving Zodiacal targets use signed ecliptic latitude and wrapped relative
 longitude to preserve the absolute-latitude and folded-longitude cusps. The
 5-degree grid includes all three constant-fill corner edges. Additional cuts

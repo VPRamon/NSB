@@ -36,6 +36,13 @@ tag-triggered publication workflow succeeds.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223).
 
+### Fixed
+
+- Window search no longer stops with "unresolved fit" when the zodiacal light of
+  a fixed target crosses a brightness limit of the Noll extinction fit. Searches
+  now cut at those times. In one-year searches of 100 test targets, 9 failed at
+  CTAO-South and 12 at CTAO-North. Radiances do not change.
+
 ## [0.3.0]
 
 Horizontal targets, scientific diagnostics and opt-in evaluation capabilities

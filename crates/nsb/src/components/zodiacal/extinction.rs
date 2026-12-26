@@ -44,9 +44,10 @@
 use crate::site::{atmosphere::rayleigh_optical_depth_local_pressure, AtmosphericConditions};
 use crate::units::angular::{Degrees, Radian};
 use crate::units::dimensionless::{OpticalDepths, Transmittance, Transmittances};
-use crate::units::radiometry::WattsPerSquareMeterSteradianNanometer;
+use crate::units::radiometry::{S10s, WattsPerSquareMeterSteradianNanometer};
 use crate::units::{
     MagnitudesPerAirmass, Quantity, ScaleFactors, WattPerSquareMeterSteradianMicrometer,
+    S10_TO_W_M2_SR_UM,
 };
 use siderust::atmosphere::{airmass, Young1994};
 use siderust::qtty::Nanometers;
@@ -103,6 +104,26 @@ impl ZodiacalExtinction {
     }
 }
 
+/// Radiance unit of the Noll et al. (2012) brightness fits.
+const NOLL_BRIGHTNESS_UNIT: Quantity<WattPerSquareMeterSteradianMicrometer> = Quantity::new(1.0e-8);
+
+/// Brightest source on the faint branch of the Rayleigh fit, in dex of
+/// `NOLL_BRIGHTNESS_UNIT`.
+const NOLL_RAYLEIGH_BRANCH_DEX: f64 = 2.244;
+
+/// Brightest source on the faint branch of the Mie fit.
+const NOLL_MIE_BRANCH_DEX: f64 = 2.255;
+
+/// Source brightness at 500 nm where each Noll fit changes branch: Rayleigh,
+/// then Mie.
+///
+/// The published branches do not meet, so the transmission jumps there.
+/// Searches in time must cut at these values.
+pub(crate) fn noll_branch_limits() -> [S10s; 2] {
+    [NOLL_RAYLEIGH_BRANCH_DEX, NOLL_MIE_BRANCH_DEX]
+        .map(|dex| S10s::new(NOLL_BRIGHTNESS_UNIT * 10.0_f64.powf(dex) / S10_TO_W_M2_SR_UM))
+}
+
 fn noll2012_transmission(
     reference_500: WattsPerSquareMeterSteradianNanometer,
     wavelength: Nanometers,
@@ -113,18 +134,16 @@ fn noll2012_transmission(
     if reference_500.value() == 0.0 {
         return Transmittances::new(1.0);
     }
-    const NOLL_BRIGHTNESS_UNIT: Quantity<WattPerSquareMeterSteradianMicrometer> =
-        Quantity::new(1.0e-8);
     // Same-unit division cancels radiance before taking the logarithm.
     let normalized_brightness =
         reference_500.to::<WattPerSquareMeterSteradianMicrometer>() / NOLL_BRIGHTNESS_UNIT;
     let dex = normalized_brightness.log10();
-    let fext_m = if dex <= 2.255 {
+    let fext_m = if dex <= NOLL_MIE_BRANCH_DEX {
         1.309 * dex - 2.598
     } else {
         0.468 * dex - 0.702
     };
-    let fext_r = if dex <= 2.244 {
+    let fext_r = if dex <= NOLL_RAYLEIGH_BRANCH_DEX {
         1.407 * dex - 2.692
     } else {
         0.527 * dex - 0.715
