@@ -74,6 +74,8 @@ tag-triggered publication workflow succeeds.
   exactly 30°. Without oxygen lines, 14 % of two-day searches down to the horizon
   failed. The evaluator read J2000 coordinates as ICRS ones, 0.023″ away, and the
   limits allowed no rounding. Radiances change by a few parts in a million at most.
+- A target exactly at the zenith or at a celestial pole has an altitude at every place
+  and time. Rounding could leave none, and the default model then failed.
 - Window search no longer stops with "unresolved fit" when the zodiacal light of
   a fixed target crosses a brightness limit of the Noll extinction fit. Searches
   now cut at those times. In one-year searches of 100 test targets, 9 failed at

@@ -162,7 +162,14 @@ pub(crate) fn horizontal_direction(
 ) -> HorizontalTarget {
     use siderust::coordinates::transform::TransformFrame;
     let star: direction::ICRS = TransformFrame::to_frame(&target);
-    star_horizontal(star.ra(), star.dec(), observer, time)
+    let seen_at = |dec: Degrees| star_horizontal(star.ra(), dec, observer, time);
+    let direction = seen_at(star.dec());
+    if direction.alt().is_finite() {
+        return direction;
+    }
+    // At the zenith, the nadir and the celestial poles, rounding can make a sine larger than
+    // one, and then Siderust 0.15 gives no number. It does 0.04″ away.
+    seen_at(star.dec() + Degrees::new(1.0e-5))
 }
 
 /// Resolve a frame-preserving target to mean equator/equinox J2000 at `time`.
@@ -195,6 +202,8 @@ mod tests {
     use super::*;
     use crate::DEG;
     use siderust::catalogs::observatories::{EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS};
+    use siderust::coordinates::frames::EquatorialTrueOfDate;
+    use siderust::qtty::Meters;
     use tempoch::Time;
 
     fn utc(s: &str) -> Time<UTC> {
@@ -258,7 +267,6 @@ mod tests {
             .resolve(observer, time)
             .unwrap();
         // Mean J2000 → true of date → horizontal.
-        use siderust::coordinates::frames::EquatorialTrueOfDate;
         let true_of_date: SphericalDirection<EquatorialTrueOfDate> = equatorial.to_frame(&jd_tt);
         let recovered = true_of_date.to_horizontal(&jd_tt, &observer);
         assert!((recovered.alt().value() - original.alt().value()).abs() < 1.0e-6);
@@ -285,6 +293,32 @@ mod tests {
                 let searched = star.altitude_at(&observer, time).to::<Degree>();
                 let evaluated = horizontal_direction(target, &observer, time.to::<JD>()).alt();
                 assert!((searched - evaluated).abs() < Degrees::new(1.0e-9));
+            }
+        }
+    }
+
+    #[test]
+    fn the_zenith_and_the_poles_have_an_altitude_everywhere() {
+        // Rounding decides which places fail, so this needs many of them.
+        for step in 0..4_000 {
+            let latitude = f64::from(step) * 0.044 - 88.0;
+            let observer = Observer::new_raw(
+                f64::from(step) * 0.09 * DEG,
+                latitude * DEG,
+                Meters::new(0.0),
+            );
+            let time = JulianDate::new(2_460_000.5 + 0.37 * f64::from(step));
+            let altitude = |target| horizontal_direction(target, &observer, time).alt().value();
+            for vertical in [90.0, -90.0] {
+                let local = HorizontalTarget::new(vertical * DEG, 0.0 * DEG);
+                let target = local.to_equatorial(&time, &observer).to_frame(&time);
+                assert!((altitude(target) - vertical).abs() < 2.0e-5, "{latitude}");
+            }
+            for pole in [90.0, -90.0] {
+                let of_date =
+                    SphericalDirection::<EquatorialTrueOfDate>::new(0.0 * DEG, pole * DEG);
+                let expected = latitude.copysign(latitude * pole);
+                assert!((altitude(of_date.to_frame(&time)) - expected).abs() < 2.0e-5);
             }
         }
     }
