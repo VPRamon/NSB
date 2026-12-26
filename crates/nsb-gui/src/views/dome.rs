@@ -9,7 +9,7 @@ use crate::model::{Component, ComponentSet, Pointing};
 use crate::scenario::Scenario;
 use crate::text::{self, format_radiance, RADIANCE_UNIT};
 use crate::theme::{self, palette, sky_color, stroke};
-use crate::widgets::{fact, hatch, plate};
+use crate::widgets::{fact, hatch, plate_beside};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, ColorImage, CursorIcon, Id, Mesh, Painter, Pos2, Rect,
     RichText, Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2,
@@ -373,13 +373,7 @@ fn paint_moon(ui: &Ui, painter: &Painter, projection: &Projection, scenario: &Sc
     let center = projection.project(alt, az);
     let color = palette(ui).component(Component::Moonlight);
     painter.circle(center, 7.0, color, stroke(1.5, Color32::BLACK));
-    // Beside the disc, on the side with more room.
-    let (side, anchor) = if center.x > projection.center.x {
-        (-11.0, Align2::RIGHT_CENTER)
-    } else {
-        (11.0, Align2::LEFT_CENTER)
-    };
-    plate(ui, painter, center + vec2(side, 0.0), anchor, "Moon");
+    plate_beside(ui, painter, center, 11.0, "Moon");
 }
 
 fn paint_target(painter: &Painter, projection: &Projection, scenario: &Scenario) {

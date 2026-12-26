@@ -19,7 +19,7 @@ never reach users of the `nsb` library.
 
 | Area | Shows | You can |
 | --- | --- | --- |
-| Top bar | Site, night, time, target, theme | Search observatories or edit coordinates, step through nights, type a time or a target, choose the time zone |
+| Top bar | Site, night, time, target, theme | Search observatories, click on a world map or edit coordinates, step through nights, type a time or a target, choose the time zone |
 | Sky | Total over the whole sky at the selected time, north up and east left | Click to point there, hover to read a value, lock the colour scale |
 | Night | Components stacked through the night, towards the target | Drag the time, drag the limit, hover to read values |
 | Components | Contribution of each component at the selected time | Show, hide or isolate a component, change its model and parameters |
@@ -80,9 +80,10 @@ separately, so hiding one or moving the limit in the plot is only a sum.
 
 ## Not included yet
 
-- A geographic map for choosing the site.
 - Comparison with reference curves, and data export.
 - User-supplied starlight maps and airglow calibrations.
 
 The interface uses IBM Plex under the SIL Open Font License 1.1; see
-[`assets/fonts/LICENSE-IBM-Plex.txt`](assets/fonts/LICENSE-IBM-Plex.txt).
+[`assets/fonts/LICENSE-IBM-Plex.txt`](assets/fonts/LICENSE-IBM-Plex.txt). The coastlines
+of the map are from [Natural Earth](https://www.naturalearthdata.com), in the public
+domain; [`assets/coastlines.py`](assets/coastlines.py) writes them.
