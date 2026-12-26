@@ -1270,8 +1270,9 @@ fn adaptive_rejects_eighty_seven_second_twilight_scan120_false_positive() {
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
     // The sky jumps up at the start of the night of January 14 and then fades. The
     // threshold is the radiance that it reaches after 87.6 s.
-    let night = filters::threshold_windows(&p, true)
-        .into_iter()
+    let night = p
+        .candidate_windows
+        .iter()
         .map(|w| w.start)
         .find(|t| t.raw().value() > 61054.0)
         .unwrap();
