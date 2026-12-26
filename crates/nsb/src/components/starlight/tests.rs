@@ -372,6 +372,47 @@ fn unsupported_csv_header_is_rejected() {
 }
 
 #[test]
+fn the_map_mean_averages_out_independent_errors_only() {
+    let grid = HealpixGrid::new(Nside::new(1).unwrap(), HealpixOrdering::Ring).unwrap();
+    let mean_of = |sigma: fn(usize) -> [f64; 3]| {
+        let pixels = (0..12)
+            .map(|i| {
+                let [statistical, systematic, total] = sigma(i).map(BandPhotonRadiance::new);
+                StarlightPixel::new(
+                    BandPhotonRadiance::new(10.0),
+                    S10s::new(0.0),
+                    S10s::new(0.0),
+                )
+                .with_uncertainties(statistical, systematic, total)
+            })
+            .collect();
+        let map = StarlightMap::from_healpix(grid, pixels, fixture_provenance()).unwrap();
+        let mean = map.mean();
+        [
+            mean.statistical_uncertainty,
+            mean.systematic_uncertainty,
+            mean.total_uncertainty,
+        ]
+        .map(|sigma| sigma.unwrap().value())
+    };
+    let close = |actual: [f64; 3], expected: [f64; 3]| {
+        for (actual, expected) in actual.into_iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-14, "{actual} {expected}");
+        }
+    };
+    // Twelve independent errors of 0.6 leave 0.6/√12; twelve shared ones, 0.6.
+    let alone = 0.6 / 12.0_f64.sqrt();
+    close(mean_of(|_| [0.6, 0.0, 0.6]), [alone, 0.0, alone]);
+    close(mean_of(|_| [0.0, 0.6, 0.6]), [0.0, 0.6, 0.6]);
+    close(mean_of(|_| [0.6, 0.8, 1.0]), [alone, 0.8, alone.hypot(0.8)]);
+    // One noisy pixel weighs 1/12, whatever the kind of error.
+    let one = |i| if i == 5 { [0.6, 0.8, 1.0] } else { [0.0; 3] };
+    close(mean_of(one), [0.05, 0.8 / 12.0, 1.0 / 12.0]);
+    // A total below what its parts add up to is accepted, but never reduced further.
+    close(mean_of(|_| [0.6, 0.8, 0.8]), [alone, 0.8, 0.8]);
+}
+
+#[test]
 fn mixed_uncertainty_schema_is_rejected() {
     let grid = HealpixGrid::new(Nside::new(1).unwrap(), HealpixOrdering::Ring).unwrap();
     let with_uncertainty =
