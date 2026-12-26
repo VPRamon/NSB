@@ -348,8 +348,8 @@ impl PropagationTable {
 
     /// Ground outputs of a pixel seen at `altitude`, given the map mean.
     ///
-    /// Uncertainties are added linearly: the pixel and the mean come from the
-    /// same map and share its systematics. They do not cover this model.
+    /// The uncertainties are those of the map and do not cover this model. The
+    /// pixel is also a small part of the mean, `1/N`, which they leave out.
     pub(crate) fn apply(
         &self,
         pixel: StarlightOutputs,
@@ -358,29 +358,21 @@ impl PropagationTable {
     ) -> StarlightOutputs {
         let factors = |channel: &Channel| channel.factors_at(altitude);
         let band = factors(&self.band);
-        let mix = |pixel, mean| pixel * band.direct + mean * band.scattered;
-        let mix_uncertainty = |pixel: Option<_>, mean: Option<_>| Some(mix(pixel?, mean?));
         // Placeholders of maps without B/V diagnostics stay exactly zero.
         let (b, v) = if pixel.s10_diagnostics_provided {
             (factors(&self.b), factors(&self.v))
         } else {
             (band, band)
         };
-        StarlightOutputs {
-            integrated: mix(pixel.integrated, mean.integrated),
-            b_flux_s10: pixel.b_flux_s10 * b.direct + mean.b_flux_s10 * b.scattered,
-            v_flux_s10: pixel.v_flux_s10 * v.direct + mean.v_flux_s10 * v.scattered,
-            statistical_uncertainty: mix_uncertainty(
-                pixel.statistical_uncertainty,
-                mean.statistical_uncertainty,
-            ),
-            systematic_uncertainty: mix_uncertainty(
-                pixel.systematic_uncertainty,
-                mean.systematic_uncertainty,
-            ),
-            total_uncertainty: mix_uncertainty(pixel.total_uncertainty, mean.total_uncertainty),
+        let ground = StarlightOutputs {
             s10_diagnostics_provided: pixel.s10_diagnostics_provided,
-        }
+            ..StarlightOutputs::new(
+                pixel.integrated * band.direct + mean.integrated * band.scattered,
+                pixel.b_flux_s10 * b.direct + mean.b_flux_s10 * b.scattered,
+                pixel.v_flux_s10 * v.direct + mean.v_flux_s10 * v.scattered,
+            )
+        };
+        ground.with_uncertainties_of_sum([(band.direct, pixel), (band.scattered, mean)])
     }
 }
 

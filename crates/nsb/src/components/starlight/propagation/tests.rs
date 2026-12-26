@@ -217,7 +217,20 @@ fn uncertainties_keep_a_valid_triplet_and_absent_values_stay_absent() {
         .with_uncertainties(radiance(0.01), radiance(0.02), radiance(0.03));
     let ground = propagation.apply(pixel, mean, Degrees::new(50.0));
     assert!(ground.is_finite_non_negative());
-    assert!(ground.total_uncertainty.unwrap() < radiance(0.04));
+    let factors = band(&propagation, 50.0);
+    let statistical = (factors.direct * 0.02).hypot(factors.scattered * 0.01);
+    let systematic = factors.direct * 0.03 + factors.scattered * 0.02;
+    // The totals exceed what the two parts explain, and the excess is kept.
+    let rest = |total: f64, statistical: f64| (total.powi(2) - statistical.powi(2)).sqrt();
+    let shared = factors.direct * rest(0.04, 0.02) + factors.scattered * rest(0.03, 0.01);
+    for (actual, expected) in [
+        (ground.statistical_uncertainty, statistical),
+        (ground.systematic_uncertainty, systematic),
+        (ground.total_uncertainty, statistical.hypot(shared)),
+    ] {
+        let actual = actual.unwrap().value();
+        assert!((actual - expected).abs() < 1e-15, "{actual} {expected}");
+    }
     // Redder light crosses the air more easily.
     assert!(ground.v_flux_s10 / pixel.v_flux_s10 > ground.b_flux_s10 / pixel.b_flux_s10);
 

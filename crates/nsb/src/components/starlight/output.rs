@@ -53,6 +53,42 @@ impl StarlightOutputs {
         self
     }
 
+    /// Attach the uncertainties of a sum, given its terms as weights and map values.
+    ///
+    /// Statistical errors add in quadrature: every source is in one pixel, so
+    /// those of different pixels are independent. A map does not say how much of
+    /// the other errors its pixels share. They add linearly, which is exact when
+    /// they share everything and too large otherwise, but never too small. A part
+    /// that is missing in one term is missing in the sum.
+    pub(super) fn with_uncertainties_of_sum(
+        mut self,
+        terms: impl IntoIterator<Item = (f64, Self)>,
+    ) -> Self {
+        let add = |sum: Option<f64>, term: Option<f64>| Some(sum? + term?);
+        let (mut variance, mut systematic, mut shared) = (Some(0.0), Some(0.0), Some(0.0));
+        for (weight, term) in terms {
+            let part = |sigma: Option<BandPhotonRadiance>| Some(weight * sigma?.value());
+            let statistical = part(term.statistical_uncertainty);
+            variance = add(variance, statistical.map(|sigma| sigma * sigma));
+            systematic = add(systematic, part(term.systematic_uncertainty));
+            // Maps may count more in their total than the systematic part.
+            let rest = |(total, sigma): (f64, f64)| (total * total - sigma * sigma).max(0.0).sqrt();
+            shared = add(
+                shared,
+                part(term.total_uncertainty).zip(statistical).map(rest),
+            );
+        }
+        let statistical = variance.map(f64::sqrt);
+        let total = statistical
+            .zip(shared)
+            .zip(systematic)
+            .map(|((sigma, shared), systematic)| sigma.hypot(shared).max(systematic));
+        self.statistical_uncertainty = statistical.map(BandPhotonRadiance::new);
+        self.systematic_uncertainty = systematic.map(BandPhotonRadiance::new);
+        self.total_uncertainty = total.map(BandPhotonRadiance::new);
+        self
+    }
+
     /// Relative total one-sigma uncertainty when it is mathematically defined.
     pub(crate) fn relative_uncertainty(self) -> Option<f64> {
         let total = self.total_uncertainty?.value();
