@@ -104,13 +104,11 @@ passing an unrelated string is therefore impossible through this API.
 
 See `crates/nsb/tests/atmospheric_transport.rs` for identity, Beer–Lambert,
 monotonicity, origin rejection, geometry/wavelength validation, airmass and
-ingredient coverage, and a labelled **cross-implementation validation** against
-the nsb2 plane-parallel Beer–Lambert extinction contract under matched
-assumptions.
+ingredient coverage, and a check of the direct path against the analytic
+plane-parallel Beer–Lambert law.
 
 ## References
 
 - Bodhaine et al. (1999), Rayleigh optical depth.
 - Patat et al. (2011), Paranal aerosol extinction.
 - Noll et al. (2012), Cerro Paranal ASM (component reference).
-- Roellinghoff et al. (2025), nsb2 architectural comparison (not a dependency).

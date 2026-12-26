@@ -5,7 +5,7 @@ Status: implemented on the local branch `feat/instrument-core`.
 ## Problem
 
 NSB stops at the radiance of the sky. Planning and simulation of a telescope need
-the photon rate of each pixel, which `nsb2` provides and NSB did not.
+the photon rate of each pixel, which NSB did not provide.
 
 ## What was done
 

@@ -22,7 +22,7 @@ over inequivalent total-sky versus Airglow-only quantities.
 | Continuum-subtracted O I excess vs NSB Oxygen-only | photons cm⁻² ns⁻¹ sr⁻¹ | Obs air (Morton 2000); model vacuum | Sideband continuum 3–5 nm; integrate excess ±2.5 nm (combined Or: multiplet) | Local excess (O I + blends + continuum-fit residual) | PALACE Oxygen delta lines only | **Conditional** |
 | Total-sky continuum-control bands vs NSB continuum Airglow | same | Obs air; model vacuum via Morton | Registered λ·I_E Simpson integral | Total sky | Continuum Airglow only | **Unsupported as Airglow residual** (descriptive means only) |
 | Full spectral MAE: total sky vs Airglow density | — | mixed | — | Total sky | Airglow only | **Unsupported** |
-| nsb2 isolated Oxygen groups | — | SkyCalc | — | — | Combined Airglow | **Unsupported** (no separable Oxygen channel) |
+| ESO SkyCalc isolated Oxygen groups | — | SkyCalc | — | — | Combined Airglow | **Unsupported** (no separable Oxygen channel) |
 
 ### Instrumental evidence (Patat / FORS1)
 
@@ -47,10 +47,11 @@ PALACE Oxygen lines are vacuum integrated delta fluxes at 557.8887, 630.2046,
 `integrate_band` includes a line fully when its vacuum wavelength lies in
 `[lower, upper)`. Continuum and Automatic configurations are unchanged.
 
-### nsb2
+### ESO SkyCalc
 
-Public nsb2 Airglow is combined SkyCalc emission. Continuum and Oxygen cannot be
-separated. Window-level nsb2 Oxygen residuals are therefore unsupported here.
+The public SkyCalc spectrum combines all Airglow emission. Continuum and Oxygen
+cannot be separated, so window-level Oxygen residuals of models built on it are
+unsupported here.
 
 ## Phase B — Frozen windows
 
@@ -144,8 +145,7 @@ Interpretation rules:
 ## Reproduction
 
 The runner is self-contained validation code: it does not read, compile or
-execute notebook cells, instantiate the notebook's `Models` class, or import
-nsb2. It freezes the small Patat FITS reader, sequential cuts, split and input
+execute notebook cells or instantiate the notebook's `Models` class. It freezes the small Patat FITS reader, sequential cuts, split and input
 identities from notebook revision `017eae0`. The exact broadband measurement
 operator is reused for the continuum-control bands. Focused tests compare the
 notebook's registration, cuts and measurement operator; a changed registration
@@ -189,6 +189,6 @@ archive.
 ## What this is not
 
 - Not a recalibration of Oxygen or continuum coefficients.
-- Not evidence that NSB is superior to nsb2.
+- Not evidence that NSB is superior to any other model.
 - Not CTAO site calibration.
 - Not a replacement for the registered 365–650 nm broadband evaluation.

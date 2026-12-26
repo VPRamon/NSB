@@ -217,7 +217,7 @@ def test_observation_alignment_rejects_length_mismatch():
 def test_comparability_matrix_rejects_full_spectral_mae():
     unsupported = [row for row in study.COMPARABILITY_MATRIX if row["status"] == "unsupported"]
     assert any("spectral MAE" in row["quantity"] for row in unsupported)
-    assert any("nsb2" in row["comparison"].lower() for row in unsupported)
+    assert any("SkyCalc" in row["comparison"] for row in unsupported)
 
 
 def test_continuum_control_windows_are_marked_unsupported():

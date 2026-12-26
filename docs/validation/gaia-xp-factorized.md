@@ -239,7 +239,7 @@ are separated, not falsely identified as equal physical models.
 
 The independently regenerated apparent-place historical total is −0.00001924%
 from the frozen pilot, well below its retained 128→256-stream .00601% change.
-Its layer-exact first is also consistent with historical nsb2 single
+Its layer-exact first is also consistent with the historical HEALPix-sum single
 .0025991471011773495. The older independent first used a finite GL-cell boundary
 and first-order extraction, so subtracting that older first gives a slightly
 different labelled higher-order contribution. That numerical-definition effect

@@ -3,7 +3,6 @@
 ## Scientific scope and immutable references
 
 Baseline NSB main: `1b2556727205694c7765ef0d254c5d1b301582ec`.
-Frozen nsb2 main: `bc9320db03fbff69997ce366c6e76a37339c5d00`.
 Historical benchmark: [nsb-validation PR #16](https://github.com/VPRamon/nsb-validation/pull/16).
 That result, its cohort, predictions and admission are preserved unchanged.
 Numerical implementation: `168e73dae89060423eebc344871b0084d217c305`.
@@ -27,7 +26,6 @@ Eqs. (1)–(3), oxygen discussion in Sect. 4.4 and climatologies in Sect. 6.
 | palace_var.fits | `e9c754802d7bd1c6fb1b2c1577b1d6c2b29b86b314e65acfbe482a7711c14234` |
 | Derived oxygen JSON | `7db1b18102eea3abbbef21ed602e681fbed454deb65cc7d0743b5c465a703fc5` |
 | Patat TAR | `1f615fccb6dd464ab95b91f34adb4ba8ba3f4beebe97559204483c1da2c9965c` |
-| nsb2 combined SkyCalc spectrum | `f3ac8d8260d3eafcf79ed80dc9cf2a04ecd852d30176ec44888764b491c4841e` |
 | NOAA-mirrored NRC observed daily F10.7 | `7240df111ea45f26057b89d3e9880a58856d7b6d040ad16247db41f5546dac96` |
 
 The PALACE README distinguishes **CC BY 4.0 FITS model data** from its GPLv3
@@ -100,8 +98,8 @@ cm^-2 ns^-1 sr^-1. The historical error partition has 94 spectra from 17 nights.
 | Oxygen + continuum, matched SUNFLUX | 0.14237 |
 | Continuum, centered 27-day measured F10.7 | 0.08446 |
 | Oxygen + continuum, centered 27-day F10.7 | 0.14507 |
-| NSB / nsb2 Zodiacal | 0.08386 / 0.08250 |
-| NSB / nsb2 Starlight | 0.03775 / 0.00340 |
+| NSB Zodiacal | 0.08386 |
+| NSB Starlight | 0.03775 |
 
 Independent local spectral diagnostics integrate the observed excess over a
 linear continuum fitted in sidebands 3–5 nm from each feature, with a central
@@ -124,17 +122,11 @@ or 0.06061 with matched measured F10.7, leaving a mean total deficit around
 the entire deficit cannot be assigned to lines. Missing other species and
 continuum normalization remain distinct questions.
 
-The nsb2 asset contains combined SkyCalc Airglow with no separately recoverable
-continuum channel; subtracting NSB would not recover one. Its source-level
-130-sfu oxygen-window excesses are 0.01713/0.01272/0.00345. These are different
-geometry/solar conditions from the observations; the report separately scales
-nsb2 using its frozen scalar solar law for matched comparisons.
-
 Continuum-sensitive **total observed** radiance in 400–430 and 450–500 nm is
 0.01982 and 0.03997; NSB matched-F10.7 continuum contributions are 0.00595 and
-0.01058, while complete nsb2 Airglow contributions are 0.01685 and 0.02497.
-These are different component quantities; other components and weak lines are
-still present. They do not uniquely identify an erroneous continuum scale.
+0.01058. These are different quantities; other components and weak lines are
+still present in the observations. They do not uniquely identify an erroneous
+continuum scale.
 The oxygen addition leaves these bands bit-identical.
 
 The measured solar reference is noontime **observed** NRC/Penticton flux,
@@ -149,16 +141,15 @@ Season/month/time dependence is retained from PALACE's independent data, never
 fitted to Patat. Its causal contribution cannot be separated from observational
 conditions with this cohort. Geometry changes are limited to the independently
 specified oxygen heights; atmospheric treatment stays fixed in the controlled
-before/after comparison. The benchmark's nsb2 source and NSB propagated
-radiances still differ in their propagation conventions. No causal error
-percentage is assigned to those unresolved effects.
+before/after comparison. No causal error percentage is assigned to unresolved
+effects.
 
-Starlight's mean source-population difference is 0.03435. Removing it from NSB
-would **increase** the observed deficit. The admitted map combines source
+Removing bright stars from NSB's Starlight would **increase** the observed
+deficit. The admitted map combines source
 populations; its integrated pixels cannot uniquely recover a G>=15 map or a
 slit masking operator. Generation inputs preserve bright-star supplement
-provenance, but excluding that supplement alone is not the same selection as
-nsb2's magnitude cut. A separate magnitude-selected product must be generated
+provenance, but excluding that supplement alone is not the same selection as a
+magnitude cut. A separate magnitude-selected product must be generated
 from catalog sources with its own admission and wavelength/transport validation.
 The existing production map and research-only solar band-fraction proxy are
 unchanged. No solar SED redistribution is admitted as a correction.
@@ -171,16 +162,12 @@ unchanged. No solar SED redistribution is admitted as a correction.
 | Oxygen NSB, native inputs | 0.23882 | 0.08146 | 0.09291 | 0.07423 |
 | Original NSB, measured F10.7 | 0.35027 | 0.11807 | 0.12827 | 0.10952 |
 | Oxygen NSB, measured F10.7 | 0.16573 | 0.05750 | 0.07229 | 0.04252 |
-| Frozen nsb2, native SUNFLUX | 0.17087 | 0.05395 | 0.06423 | 0.04652 |
-| Frozen nsb2, measured F10.7 | 0.17425 | 0.05500 | 0.06363 | 0.04968 |
 | Historical training-night median baseline | 0.15245 | 0.05201 | 0.07084 | 0.03642 |
 
 Night-cluster bootstrap, 2000 draws, seed 182: native relative MAE 95% intervals
 are [0.3322,0.3953] before and [0.2070,0.2789] after oxygen. With measured F10.7,
-oxygen NSB's interval is [0.1297,0.2261]. Paired oxygen NSB minus matched nsb2
-relative MAE is -0.00852, 95% interval [-0.05709,+0.05576]; absolute MAE changes
-in the opposite direction (+0.00250). **There is no demonstrated superiority.**
-The simple baseline remains better in both primary error means. Native oxygen
+oxygen NSB's interval is [0.1297,0.2261].
+**The simple baseline remains better in both primary error means.** Native oxygen
 worsens none of the historical 94 evaluation cases; all per-case results and
 condition splits remain available rather than selecting favorable conditions.
 Signed errors, bootstrap intervals and all paired comparisons are in metrics.json.

@@ -864,11 +864,11 @@ fn execute_starlight_diagnose(args: StarlightDiagnoseArgs) -> Result<()> {
             );
             if let Some(invalid_uv) = report.by_exclusion_reason.get("invalid_uv_predictors") {
                 println!(
-                    "invalid_uv_predictors: count={} weighted_336_650={:.6e} lost_over_admitted={:.4} lost_over_est_nsb2={:.4}",
+                    "invalid_uv_predictors: count={} weighted_336_650={:.6e} lost_over_admitted={:.4} lost_over_est_reference={:.4}",
                     invalid_uv.source_count,
                     invalid_uv.sum_selection_weighted_flux_336_650_ph_m2_s,
                     report.totals.invalid_uv_lost_flux_over_admitted_combined,
-                    report.totals.invalid_uv_lost_flux_over_estimated_nsb2_total
+                    report.totals.invalid_uv_lost_flux_over_estimated_reference_total
                 );
             }
             Ok(())

@@ -8,7 +8,7 @@ Status: experimental evidence; no redistribution approval.
 | BOSZ 2024 (corrected 2025-09-24 snapshot) | 50 nm–32 μm | 2800–16000 K, broad log(g), metallicity, alpha, carbon, microturbulence grid | Synthetic surface flux (MARCS/ATLAS9 + Synspec), not an absolute observed flux | MAST HLSP, predictable machine-readable files and wavelength grids | External checksum-pinned build input pending #103 review | Preferred template candidate inside its parameter domain |
 | Castelli–Kurucz 2004 | UV–IR model grid | Broad hot-star grid, interpolatable | Synthetic surface flux | STScI reference-atlas tarball | External checksum-pinned build input pending #103 review | Candidate for temperatures not covered by BOSZ; not yet selected |
 | PHOENIX | UV–IR, grid-dependent | Strong cool-star coverage | Synthetic surface flux | Large STScI/PHOENIX grids | Terms and exact snapshot need a separate audit | Not selected for v1 |
-| Pickles 1998 | Wide observed/composite spectral coverage | 131 spectral-type/luminosity templates | Relative flux-calibrated composites | STScI reference atlas | Exact redistribution terms/origin components need review | Comparison candidate only; not selected because nsb2 uses it |
+| Pickles 1998 | Wide observed/composite spectral coverage | 131 spectral-type/luminosity templates | Relative flux-calibrated composites | STScI reference atlas | Exact redistribution terms/origin components need review | Comparison candidate only |
 
 Authoritative technical routes:
 

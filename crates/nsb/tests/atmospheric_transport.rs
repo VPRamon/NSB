@@ -451,20 +451,18 @@ fn direct_transmission_accessors_and_defaults() {
     );
 }
 
-/// Cross-implementation validation against the nsb2 Beer–Lambert extinction
-/// contract for matched optical depth and plane-parallel airmass.
+/// The direct path reproduces the analytic plane-parallel Beer–Lambert law,
+/// `T = exp(-tau / cos z)`.
 ///
-/// This compares mathematical identity under shared assumptions. It is **not**
-/// independent astrophysical validation of either implementation.
+/// This is a mathematical identity. It says nothing about the real atmosphere.
 #[test]
-fn cross_implementation_validation_nsb2_beer_lambert_plane_parallel() {
+fn direct_path_matches_the_analytic_plane_parallel_law() {
     let tau_r = 0.1_f64;
     let tau_m = 0.05_f64;
     let tau_abs = 0.01_f64;
     let tau = tau_r + tau_m + tau_abs;
     let zenith_rad = 40.0_f64.to_radians();
-    let x_nsb2 = 1.0 / zenith_rad.cos();
-    let t_nsb2 = (-tau * x_nsb2).exp();
+    let expected = (-tau / zenith_rad.cos()).exp();
 
     let t_nsb = beer_lambert(
         OpticalDepths::new(tau),
@@ -472,8 +470,8 @@ fn cross_implementation_validation_nsb2_beer_lambert_plane_parallel() {
     )
     .value();
     assert!(
-        (t_nsb - t_nsb2).abs() < 1e-14,
-        "NSB Beer–Lambert via Siderust ({t_nsb}) must match nsb2 plane-parallel extinction ({t_nsb2})"
+        (t_nsb - expected).abs() < 1e-14,
+        "NSB Beer–Lambert via Siderust ({t_nsb}) must match the analytic law ({expected})"
     );
 }
 

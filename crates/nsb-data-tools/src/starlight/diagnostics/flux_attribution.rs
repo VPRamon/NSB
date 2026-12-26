@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Flux-weighted exclusion accounting for issue #182.
 //!
-//! Source counts alone cannot explain the Starlight vs nsb2 radiometric deficit.
+//! Source counts alone cannot explain the Starlight radiometric deficit of issue #182.
 //! This diagnostic re-evaluates Gaia/XP partitions with the production scientific
 //! policy and records both source counts and the measured 336–650 nm flux that is
 //! discarded for each exclusion reason.
@@ -113,8 +113,9 @@ pub struct FluxAttributionTotals {
     pub counterfactual_retain_invalid_uv_measured_only_flux_ph_m2_s: f64,
     /// Fraction of currently admitted combined flux that the discarded UV-failed measured flux represents.
     pub invalid_uv_lost_flux_over_admitted_combined: f64,
-    /// Approximate contribution to a −24.4% deficit if nsb2 ≈ admitted / 0.756.
-    pub invalid_uv_lost_flux_over_estimated_nsb2_total: f64,
+    /// Approximate contribution to the −24.4% deficit of issue #182, taking the
+    /// reference total as the admitted flux divided by 0.756.
+    pub invalid_uv_lost_flux_over_estimated_reference_total: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -289,8 +290,9 @@ pub fn run_flux_attribution(
     let counterfactual = admitted.sum_weighted_flux_300_650_ph_m2_s
         + invalid_uv.sum_selection_weighted_flux_336_650_ph_m2_s;
     let admitted_combined = admitted.sum_weighted_flux_300_650_ph_m2_s.max(1e-300);
-    // Issue #182 baseline integrated relative bias ≈ −24.4% ⇒ NSB/nsb2 ≈ 0.756.
-    let estimated_nsb2 = admitted_combined / 0.756;
+    // Issue #182: integrated relative bias ≈ −24.4%, so the map holds ≈ 0.756 of
+    // the reference total.
+    let estimated_reference = admitted_combined / 0.756;
     let totals = FluxAttributionTotals {
         admitted_weighted_flux_300_650_ph_m2_s: admitted.sum_weighted_flux_300_650_ph_m2_s,
         admitted_weighted_flux_336_650_ph_m2_s: admitted
@@ -304,9 +306,9 @@ pub fn run_flux_attribution(
         invalid_uv_lost_flux_over_admitted_combined: invalid_uv
             .sum_selection_weighted_flux_336_650_ph_m2_s
             / admitted_combined,
-        invalid_uv_lost_flux_over_estimated_nsb2_total: invalid_uv
+        invalid_uv_lost_flux_over_estimated_reference_total: invalid_uv
             .sum_selection_weighted_flux_336_650_ph_m2_s
-            / estimated_nsb2,
+            / estimated_reference,
     };
 
     let report = FluxAttributionReport {
@@ -328,7 +330,7 @@ pub fn run_flux_attribution(
             "selection-weighted 336-650 flux for invalid_uv_predictors is the measured Gaia contribution discarded by the production whole-source exclusion policy (sources lacking UV predictors are not admitted into the canonical 300-650 map)".to_string(),
             "counterfactual_retain_invalid_uv_measured_only adds that discarded measured flux without inventing a 300-336 nm correction; it is diagnostic only and is not a production admission path".to_string(),
             "XP calibration failures are recorded as calibration_failed and never fall through to photometric inference, matching production worker routing".to_string(),
-            "invalid_uv_lost_flux_over_estimated_nsb2_total uses the #182 baseline ratio NSB/nsb2≈0.756 applied to this sample's admitted combined flux".to_string(),
+            "invalid_uv_lost_flux_over_estimated_reference_total applies the #182 baseline ratio of 0.756 to this sample's admitted combined flux".to_string(),
             "UV predictors for the production artifact are bp_rp and phot_g_mean_mag; predictor_failure_detail separates missing colour vs magnitude".to_string(),
             "flux totals are accumulated with StableSum over partitions sorted by name and remaining Gaia sources sorted by source_id, so identical inputs yield byte-identical reports".to_string(),
         ],
@@ -1182,7 +1184,7 @@ mod tests {
                 invalid_uv_predictors_selection_weighted_flux_336_650_ph_m2_s: 10.0,
                 counterfactual_retain_invalid_uv_measured_only_flux_ph_m2_s: 11.2,
                 invalid_uv_lost_flux_over_admitted_combined: 10.0 / 1.2,
-                invalid_uv_lost_flux_over_estimated_nsb2_total: 10.0 / (1.2 / 0.756),
+                invalid_uv_lost_flux_over_estimated_reference_total: 10.0 / (1.2 / 0.756),
             },
             interpretation: vec!["deterministic".into()],
         };

@@ -39,13 +39,13 @@
       "units": "photons cm^-2 ns^-1 sr^-1 / nm or similar"
     },
     {
-      "comparison": "nsb2 isolated Oxygen emission groups",
+      "comparison": "ESO SkyCalc isolated Oxygen emission groups",
       "included_components_model": "Combined SkyCalc Airglow (continuum+lines)",
       "included_components_observation": "n/a",
       "instrumental_operator": "n/a",
       "missing_components": "Separable Oxygen channel",
       "quantity": "Oxygen-only spectral windows",
-      "rationale": "nsb2 exposes combined SkyCalc Airglow; Oxygen cannot be isolated without an admitted continuum channel.",
+      "rationale": "SkyCalc combines all Airglow emission; Oxygen cannot be isolated without an admitted continuum channel.",
       "spectral_frame": "SkyCalc combined Airglow",
       "status": "unsupported",
       "units": "photons cm^-2 ns^-1 sr^-1"
@@ -70,7 +70,7 @@
     "Patat spectra informed Oxygen architecture; development-cohort diagnostics only.",
     "Local excess is not a pure species measurement; blends and continuum-fit residuals remain.",
     "Starlight lacks an admitted arbitrary-band spectral decomposition.",
-    "nsb2 cannot isolate Oxygen from combined SkyCalc Airglow.",
+    "Oxygen cannot be isolated from combined SkyCalc Airglow.",
     "F10.7 matched scenario is retrospective (#295); most Patat nights are outside PALACE 67\u2013166 sfu.",
     "No model coefficients, defaults or broadband predictions were altered."
   ],
@@ -550,7 +550,7 @@
   "unit": "photons cm^-2 ns^-1 sr^-1",
   "unsupported_comparisons": [
     "Observed total sky vs NSB Automatic Airglow spectral density",
-    "nsb2 isolated Oxygen emission groups"
+    "ESO SkyCalc isolated Oxygen emission groups"
   ],
   "wavelength_conversion": {
     "conditions": "dry air, 15 C, 760 Torr",

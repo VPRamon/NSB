@@ -106,10 +106,9 @@ unchanged.
   air/vacuum wavelength conventions and integrated line-flux operators; retain
   the frozen cohort and distinguish developmental from independent evidence
   (#310).
-- Verify matched NSB–nsb2 Starlight operators to floating-point accuracy in
-  synthetic controlled cases, while documenting differences in real catalog
-  populations and angular sampling. This does not demonstrate astrophysical
-  superiority or full-sky accuracy (#311).
+- Verify the Starlight band operators against an independent implementation to
+  floating-point accuracy in synthetic controlled cases. This does not
+  demonstrate full-sky accuracy (#311).
 
 ### Fixed and clarified
 
