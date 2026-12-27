@@ -22,6 +22,7 @@ pub struct WindowsKey {
     pub enabled: ComponentSet,
     pub max_radiance: f64,
     pub min_altitude: f64,
+    pub max_sun_altitude: f64,
 }
 
 impl WindowsKey {
@@ -58,6 +59,7 @@ struct SearchContext {
     date: NaiveDate,
     model: ModelChoice,
     enabled: ComponentSet,
+    max_sun_altitude: f64,
     evaluator: NsbEvaluator,
     context: SiteWindowContext,
 }
@@ -92,6 +94,7 @@ impl WindowsState {
             BandPhotonRadiance::new(key.max_radiance),
         )
         .with_components(key.enabled.mask())
+        .with_sun_altitude_ceiling(Some(Degrees::new(key.max_sun_altitude)))
         .with_target_altitude_floor(Some(Degrees::new(key.effective_min_altitude())));
 
         let reusable = self.context.as_ref().is_some_and(|search| {
@@ -99,6 +102,7 @@ impl WindowsState {
                 && search.date == *date
                 && search.model == *model
                 && search.enabled == key.enabled
+                && search.max_sun_altitude == key.max_sun_altitude
         });
         if !reusable {
             let evaluator =
@@ -111,6 +115,7 @@ impl WindowsState {
                 date: *date,
                 model: *model,
                 enabled: key.enabled,
+                max_sun_altitude: key.max_sun_altitude,
                 evaluator,
                 context,
             });

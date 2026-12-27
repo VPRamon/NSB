@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Site, night, instant, target and theme.
 
+use super::site_map;
+use crate::clock::Zone;
 use crate::model::{Frame, Site};
 use crate::scenario::Scenario;
 use crate::text;
-use crate::theme::{self, palette};
+use crate::theme;
 use crate::widgets::{menu_button, segmented, step_button, text_edit, value_field};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use eframe::egui::{
@@ -34,6 +36,14 @@ pub fn show(ui: &mut Ui, scenario: &mut Scenario, sites: &[SiteEntry]) {
     });
 }
 
+/// How the site menu offers places.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum SitePicker {
+    #[default]
+    List,
+    Map,
+}
+
 fn site_menu(ui: &mut Ui, scenario: &mut Scenario, sites: &[SiteEntry]) {
     let button = ui
         .scope(|ui| {
@@ -47,60 +57,95 @@ fn site_menu(ui: &mut Ui, scenario: &mut Scenario, sites: &[SiteEntry]) {
                 scenario.site.longitude, scenario.site.latitude, scenario.site.height_m
             ));
         });
+    let picker_id = Id::unique("site-picker");
+    let picker = ui.data(|d| d.get_temp(picker_id)).unwrap_or_default();
     Popup::menu(&button)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .width(350.0)
         .show(|ui| {
-            let query_id = Id::unique("site-search");
-            let mut query: String = ui.data(|d| d.get_temp(query_id)).unwrap_or_default();
-            let search = text_edit(
-                ui,
-                TextEdit::singleline(&mut query)
-                    .hint_text("Search observatories")
-                    .desired_width(f32::INFINITY),
-            );
-            if button.clicked() {
-                search.request_focus();
+            ui.set_width(match picker {
+                SitePicker::List => 334.0,
+                SitePicker::Map => 640.0,
+            });
+            let choices = [
+                (SitePicker::List, "Observatories"),
+                (SitePicker::Map, "Map"),
+            ];
+            let other = ui.horizontal(|ui| segmented(ui, picker, &choices)).inner;
+            if let Some(picker) = other {
+                ui.data_mut(|d| d.insert_temp(picker_id, picker));
             }
-            let needle = query.trim().to_lowercase();
-            ui.data_mut(|d| d.insert_temp(query_id, query));
-
-            let matches: Vec<_> = sites
-                .iter()
-                .filter(|entry| entry.search.contains(&needle))
-                .collect();
-            let confirmed = search.lost_focus()
-                && !needle.is_empty()
-                && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            let mut chosen = confirmed.then(|| matches.first().copied()).flatten();
-            ScrollArea::vertical()
-                .max_height(280.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        for entry in &matches {
-                            let selected = entry.site == scenario.site;
-                            if ui
-                                .selectable_label(selected, entry.site.name.as_str())
-                                .clicked()
-                            {
-                                chosen = Some(entry);
-                            }
-                        }
-                        if matches.is_empty() {
-                            ui.weak("No observatory matches. Enter coordinates below.");
-                        }
-                    });
-                });
-            if let Some(entry) = chosen {
-                scenario.set_site(entry.site.clone());
-                ui.data_mut(|d| d.remove_temp::<String>(query_id));
-                ui.close();
+            match picker {
+                SitePicker::List => {
+                    if let Some(site) = site_list(ui, scenario, sites, button.clicked()) {
+                        scenario.set_site(site);
+                        ui.close();
+                    }
+                }
+                SitePicker::Map => {
+                    if let Some(site) = site_map::show(ui, &scenario.site, sites) {
+                        scenario.set_site(site);
+                    }
+                    ui.weak("Scroll to zoom, drag to move. A new place is at sea level until you type its height.");
+                }
             }
             ui.separator();
             custom_site(ui, scenario);
         });
+}
+
+/// Observatories by name; returns the one that was chosen.
+fn site_list(
+    ui: &mut Ui,
+    scenario: &Scenario,
+    sites: &[SiteEntry],
+    just_opened: bool,
+) -> Option<Site> {
+    let query_id = Id::unique("site-search");
+    let mut query: String = ui.data(|d| d.get_temp(query_id)).unwrap_or_default();
+    let search = text_edit(
+        ui,
+        TextEdit::singleline(&mut query)
+            .hint_text("Search observatories")
+            .desired_width(f32::INFINITY),
+    );
+    if just_opened {
+        search.request_focus();
+    }
+    let needle = query.trim().to_lowercase();
+    ui.data_mut(|d| d.insert_temp(query_id, query));
+
+    let matches: Vec<_> = sites
+        .iter()
+        .filter(|entry| entry.search.contains(&needle))
+        .collect();
+    let confirmed = search.lost_focus()
+        && !needle.is_empty()
+        && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    let mut chosen = confirmed.then(|| matches.first().copied()).flatten();
+    ScrollArea::vertical()
+        .max_height(280.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for entry in &matches {
+                    let selected = entry.site == scenario.site;
+                    if ui
+                        .selectable_label(selected, entry.site.name.as_str())
+                        .clicked()
+                    {
+                        chosen = Some(entry);
+                    }
+                }
+                if matches.is_empty() {
+                    ui.weak("No observatory matches. Enter coordinates below.");
+                }
+            });
+        });
+    chosen.map(|entry| {
+        ui.data_mut(|d| d.remove_temp::<String>(query_id));
+        entry.site.clone()
+    })
 }
 
 fn custom_site(ui: &mut Ui, scenario: &mut Scenario) {
@@ -240,21 +285,48 @@ fn calendar(ui: &mut Ui, selected: NaiveDate) -> Option<NaiveDate> {
 }
 
 fn time_controls(ui: &mut Ui, scenario: &mut Scenario) {
-    let shown = scenario.time().format("%H:%M").to_string();
+    let zone = scenario.zone;
+    let shown = zone.clock(scenario.time());
     let site = scenario.site.clone();
     let date = scenario.date();
     let (field, time) = value_field::<DateTime<Utc>>(ui, "time", &shown, 48.0, |input| {
-        text::parse_time(input, &site, date)
+        text::parse_time(input, &site, date, zone)
     });
     field.on_hover_ui(|ui| {
         ui.label("Type HH:MM, an ISO date and time, JD or MJD");
         ui.weak(text::format_julian_dates(scenario.time()));
         ui.weak("Left and right arrows step 5 minutes");
     });
-    ui.label(RichText::new("UTC").color(palette(ui).ink_secondary));
     if let Some(time) = time {
         scenario.set_time(time);
     }
+    zone_menu(ui, scenario);
+}
+
+fn zone_menu(ui: &mut Ui, scenario: &mut Scenario) {
+    let time = scenario.time();
+    let button = menu_button(ui, &scenario.zone.name(time))
+        .on_hover_text("Time zone of every time on screen");
+    Popup::menu(&button)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .width(230.0)
+        .show(|ui| {
+            let computer = format!("This computer ({})", Zone::Computer.name(time));
+            for (zone, label) in [(Zone::Utc, "UTC".into()), (Zone::Computer, computer)] {
+                if ui.selectable_label(scenario.zone == zone, label).clicked() {
+                    scenario.zone = zone;
+                    ui.close();
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.label("Offset from UTC");
+                let shown = scenario.zone.offset(time).to_string();
+                let (_, offset) = value_field(ui, "zone-offset", &shown, 58.0, text::parse_offset);
+                if let Some(offset) = offset {
+                    scenario.zone = Zone::Offset(offset);
+                }
+            });
+        });
 }
 
 fn target_controls(ui: &mut Ui, scenario: &mut Scenario) {

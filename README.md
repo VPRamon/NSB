@@ -181,13 +181,14 @@ cargo run --locked --release -p nsb-gui
 1. Choose an observatory and a night. Select **RA/Dec** and enter
    `05h34m31s +22°00′52″` to track the Crab Nebula (ICRS). For a pointing
    fixed relative to the horizon, choose **Alt/Az** instead.
-2. Drag the time marker in **Night** to see the sky map at that UTC time.
-   Isolate a component to inspect its contribution. Turn all components
-   back on before searching for windows with the full model.
-3. In **Observing windows**, set the maximum total radiance and minimum
-   target altitude. Click a UTC interval to jump to its midpoint. The
-   explorer uses the same search as `nsb window`, independent of the chart
-   sampling.
+2. Drag the time marker in **Night** to see the sky map at that time. Times
+   are in UTC unless you choose another time zone. Isolate a component to
+   inspect its contribution. Turn all components back on before searching for
+   windows with the full model.
+3. In **Observing windows**, set the maximum total radiance, the minimum
+   target altitude and the maximum Sun altitude. Click an interval to jump to
+   its midpoint. The explorer uses the same search as `nsb window`,
+   independent of the chart sampling.
 
 **Hatching marks undefined values.** The explorer evaluates astronomical
 night only (Sun below −18°). With the default Oxygen airglow enabled, the

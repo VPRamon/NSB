@@ -8,6 +8,7 @@
 pub mod components;
 pub mod dome;
 pub mod night;
+pub mod site_map;
 pub mod top_bar;
 pub mod windows;
 

@@ -3,6 +3,7 @@
 //! Native desktop interface for the NSB scientific library.
 
 pub mod app;
+pub mod clock;
 pub mod engine;
 pub mod ephemeris;
 pub mod model;

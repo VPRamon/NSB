@@ -206,6 +206,16 @@ pub fn plate(ui: &Ui, painter: &egui::Painter, at: egui::Pos2, anchor: Align2, t
     rect
 }
 
+/// A [`plate`] next to a mark, on the side of the drawing with more room.
+pub fn plate_beside(ui: &Ui, painter: &egui::Painter, mark: egui::Pos2, gap: f32, text: &str) {
+    let (side, anchor) = if mark.x > painter.clip_rect().center().x {
+        (-gap, Align2::RIGHT_CENTER)
+    } else {
+        (gap, Align2::LEFT_CENTER)
+    };
+    plate(ui, painter, mark + vec2(side, 0.0), anchor, text);
+}
+
 /// Left-aligned secondary name with a right-aligned value in the same row.
 pub fn fact(ui: &mut Ui, name: &str, value: &str) {
     ui.horizontal(|ui| {

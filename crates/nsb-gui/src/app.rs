@@ -8,12 +8,11 @@ use crate::engine::{
 };
 use crate::model::Site;
 use crate::scenario::Scenario;
-use crate::text;
 use crate::theme;
 use crate::views::dome::SkyPicture;
 use crate::views::top_bar::SiteEntry;
 use crate::views::{components, dome, night, top_bar, windows, Results};
-use chrono::Utc;
+use chrono::{DurationRound, TimeDelta, Utc};
 use eframe::egui::{self, CentralPanel, Frame, Margin, Panel, Ui};
 use nsb_presets::observatories;
 use std::sync::Arc;
@@ -185,10 +184,7 @@ impl NsbApp {
                         && self.scenario.date() == frame.date
                         && !frame.is_astronomical_night(self.scenario.time())
                     {
-                        let middle = frame.middle().format("%H:%M").to_string();
-                        if let Ok(time) =
-                            text::parse_time(&middle, &self.scenario.site, self.scenario.date())
-                        {
+                        if let Ok(time) = frame.middle().duration_trunc(TimeDelta::minutes(1)) {
                             self.scenario.set_time(time);
                         }
                     }

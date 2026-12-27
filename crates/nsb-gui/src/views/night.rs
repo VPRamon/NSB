@@ -3,6 +3,7 @@
 //! The whole night: stacked components, threshold, windows and altitudes.
 
 use super::{active_airglow_limit, shown_total, Results};
+use crate::clock::Zone;
 use crate::engine::{NightFrame, NightSeries, Span, TrackPoint};
 use crate::model::Component;
 use crate::scenario::Scenario;
@@ -128,7 +129,7 @@ pub fn show(
 
     let painter = ui.painter_at(area.expand(2.0));
     paint_night(ui, &painter, &layout, frame);
-    paint_axes(ui, &painter, &layout);
+    paint_axes(ui, &painter, &layout, scenario.zone);
     paint_twilight_labels(ui, &painter, &layout, frame);
     let mut reasons = Vec::new();
     if let Some(series) = series {
@@ -503,7 +504,7 @@ fn paint_windows(
     }
 }
 
-fn paint_axes(ui: &Ui, painter: &Painter, layout: &Layout) {
+fn paint_axes(ui: &Ui, painter: &Painter, layout: &Layout, zone: Zone) {
     let colors = palette(ui);
     let hairline = stroke(1.0, colors.hairline);
     let step = tick_step(layout.maximum);
@@ -547,7 +548,9 @@ fn paint_axes(ui: &Ui, painter: &Painter, layout: &Layout) {
         .find(|every| layout.radiance.width() / hours * *every as f32 >= 48.0)
         .unwrap_or(6);
     let step = every * 3600;
-    let mut next = layout.span.start.timestamp().div_euclid(step) * step + step;
+    let start = layout.span.start;
+    let ahead = i64::from(zone.offset(start).local_minus_utc());
+    let mut next = (start.timestamp() + ahead).div_euclid(step) * step + step - ahead;
     while let Some(time) = DateTime::from_timestamp(next, 0).filter(|t| *t < layout.span.end) {
         let x = layout.x(time);
         painter.vline(
@@ -558,7 +561,7 @@ fn paint_axes(ui: &Ui, painter: &Painter, layout: &Layout) {
         painter.text(
             pos2(x, layout.altitude.bottom() + 5.0),
             Align2::CENTER_TOP,
-            time.format("%H:%M").to_string(),
+            zone.clock(time),
             theme::small_mono(),
             colors.ink_secondary,
         );
@@ -641,9 +644,9 @@ fn tooltip(
 ) {
     ui.set_width(190.0);
     ui.spacing_mut().item_spacing.y = 1.0;
-    ui.label(
-        RichText::new(format!("{} UTC", time.format("%H:%M"))).font(theme::semibold(theme::BODY)),
-    );
+    let zone = scenario.zone;
+    let clock = format!("{} {}", zone.clock(time), zone.name(time));
+    ui.label(RichText::new(clock).font(theme::semibold(theme::BODY)));
     let altitude = scenario.pointing.alt_az(&scenario.site, time).0;
     if let Some(values) = series.at(time) {
         // Same order as the stack, top first.
