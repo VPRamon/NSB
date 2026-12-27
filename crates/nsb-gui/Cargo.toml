@@ -15,6 +15,10 @@ doc = false
 [dependencies]
 nsb = { version = "=0.3.0", path = "../nsb" }
 nsb-presets = { version = "=0.3.0", path = "../nsb-presets" }
+nsb-instrument = { version = "=0.3.0", path = "../nsb-instrument" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
 
 eframe = { version = "=0.38.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 chrono = "0.4"

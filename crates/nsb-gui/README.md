@@ -21,6 +21,7 @@ never reach users of the `nsb` library.
 | --- | --- | --- |
 | Top bar | Site, night, time, target, theme | Search observatories, click on a world map or edit coordinates, step through nights, type a time or a target, choose the time zone |
 | Sky | Total over the whole sky at the selected time, north up and east left | Click to point there, hover to read a value, lock the colour scale |
+| Instruments | Incident photons at the mirror and a camera map | Create, edit, duplicate and delete telescopes, inspect pixels and lock the colour scale |
 | Night | Components stacked through the night, towards the target | Drag the time, drag the limit, hover to read values |
 | Components | Contribution of each component at the selected time | Show, hide or isolate a component, change its model and parameters |
 | Observing windows | Periods with the total below the limit | Set the limit, the lowest altitude of the target and the highest of the Sun, click a period to go there |
@@ -28,6 +29,47 @@ never reach users of the `nsb` library.
 There is no Calculate button: every change is applied at once, and older
 results are faded until the new ones arrive. Left and right arrow keys move the
 time by five minutes.
+
+### Try an instrument
+
+Open **Instruments** and select **Synthetic telescope**. To reproduce the
+[standalone example](../nsb-instrument/examples/synthetic_telescope.rs), use
+El Paranal, 2023-09-22 03:00 UTC, **Alt/Az** `70 180`, the generic clear sky
+and all four default components. The central pixel (1) detects about 818 MHz.
+The template uses the example's efficiency interpolated at 300 and 650 nm.
+
+- Select **Incident** or **Detected** to colour the camera. One MHz is one
+  million photons per second. Hover to inspect both rates and the component
+  breakdown. Each mode has an independent logarithmic scale. **Lock** keeps
+  it fixed across instruments and times.
+- The mirror disc shows the mean incident photon rate per effective m² on
+  a fixed logarithmic scale (10⁶–10¹² photons/s/m²). The total sums the
+  incident rates over the field accepted by the camera in the selected band.
+  The ideal aperture is uniform. Spatial variations on the camera refer to
+  different directions in the sky. Individual mirror facets, shadows and
+  vignetting are outside this model.
+- On **Sky**, **Field of view** traces the camera outline in turquoise at
+  the current target. Click the sky to repoint. The night chart, component
+  sidebar and observing-window thresholds still use sky radiance.
+- The whole field and interpolation grid must be in the model domain.
+  Starlight assumes a solar spectrum and spreads bright stars over about
+  0.46°. These synthetic predictions have numerical tests only. See the
+  [instrument guide](../nsb-instrument/README.md) for sampling limits.
+
+**+ New** starts from the template. **Duplicate** starts from the selection.
+Enter a unique name, effective mirror area (m²), focal length (m), pixel
+width (mm), rotation (degrees) and layout. Choose 0–57 hexagonal rings or
+1–100 pixels per side for square cameras. Positive rotation turns the
+increasing-azimuth axis towards the zenith. The preview updates as you edit.
+Set a constant efficiency or edit a piecewise linear curve in increasing
+wavelength order within 300–650 nm. Efficiencies are fractions from 0 to 1.
+Include all losses exactly once across effective area and efficiency.
+
+**Save** applies the changes and **Cancel** discards the draft. The desktop
+app stores definitions in versioned JSON at `nsb/instruments.json` under
+the user configuration directory (`$XDG_CONFIG_HOME` or `~/.config` on
+Linux, `~/Library/Application Support` on macOS, `%APPDATA%` on Windows).
+An unreadable library is preserved and changes stay in memory with a warning.
 
 ### Accepted formats
 
@@ -66,10 +108,10 @@ as `nsb window`, not from the plotted samples.
 
 ## How it works
 
-Three background threads keep the window responsive: one for the sky at the
-selected time, one for the night series, and one for the window search. Each
-works only on the newest request. Components are evaluated and cached
-separately, so hiding one or moving the limit in the plot is only a sum.
+Four background threads handle the sky, night series, window search and
+camera. Each works on the newest request. The camera runs only on demand
+and reuses the prepared instrument and sky model across changes in pointing
+and time. The sky and night views cache components separately.
 
 | Module | Role |
 | --- | --- |

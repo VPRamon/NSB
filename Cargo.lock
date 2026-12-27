@@ -2108,9 +2108,13 @@ dependencies = [
  "chrono",
  "eframe",
  "nsb",
+ "nsb-instrument",
  "nsb-presets",
  "rayon",
+ "serde",
+ "serde_json",
  "siderust",
+ "tempfile",
  "tempoch",
 ]
 

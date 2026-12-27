@@ -47,7 +47,7 @@ impl Default for SkyScale {
 impl SkyScale {
     /// Fit to the defined values of a picture, leaving out the darkest and the
     /// brightest 1%: a few extreme pixels would flatten the rest of the sky.
-    fn follow(&mut self, picture: &[f32]) {
+    pub(super) fn follow(&mut self, picture: &[f32]) {
         if self.locked {
             return;
         }
@@ -67,7 +67,7 @@ impl SkyScale {
         self.low = round_out(low.max(high / 1000.0), false).min(self.high * 0.9);
     }
 
-    fn position(&self, value: f64) -> f32 {
+    pub(super) fn position(&self, value: f64) -> f32 {
         if value <= self.low {
             return 0.0;
         }
@@ -84,6 +84,7 @@ impl SkyScale {
 pub struct SkyPicture {
     scale: SkyScale,
     drawn: Option<Drawn>,
+    pub(crate) footprint: Vec<super::instrument::Edge>,
 }
 
 struct Drawn {
@@ -231,6 +232,17 @@ pub fn show(
     paint_target_track(ui, &painter, &projection, scenario, results);
     paint_moon(ui, &painter, &projection, scenario);
     paint_target(&painter, &projection, scenario);
+    if !picture.footprint.is_empty() {
+        let (alt, az) = scenario.pointing.alt_az(&scenario.site, scenario.time());
+        let axis = nsb::HorizontalTarget::new(alt * nsb::DEG, az * nsb::DEG);
+        for edge in &picture.footprint {
+            let pair = edge.map(|p| nsb_instrument::sky_direction(axis, p));
+            if pair.iter().all(|p| p.alt().value() >= 0.) {
+                let points = pair.map(|p| projection.project(p.alt().value(), p.az().value()));
+                painter.line_segment(points, stroke(1.6, Color32::from_rgb(82, 231, 220)));
+            }
+        }
+    }
     if let Some(reason) = &reason {
         paint_message(ui, &painter, &projection, reason);
     }
@@ -243,7 +255,13 @@ pub fn show(
     if dome.is_some() {
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(scale_area.shrink2(vec2(0.0, RIM))),
-            |ui| scale_bar(ui, &mut picture.scale),
+            |ui| {
+                scale_bar(
+                    ui,
+                    &mut picture.scale,
+                    &format!("Total radiance, {RADIANCE_UNIT}"),
+                )
+            },
         );
     }
     ui.advance_cursor_after_rect(area);
@@ -488,7 +506,7 @@ fn facts(
     }
 }
 
-fn scale_bar(ui: &mut Ui, scale: &mut SkyScale) {
+pub(super) fn scale_bar(ui: &mut Ui, scale: &mut SkyScale, unit: &str) {
     const STEPS: usize = 32;
     let colors = palette(ui);
     let height = (ui.available_height() - 40.0).clamp(60.0, 260.0);
@@ -533,7 +551,7 @@ fn scale_bar(ui: &mut Ui, scale: &mut SkyScale) {
         );
     }
     response.on_hover_text(format!(
-        "Total radiance, {RADIANCE_UNIT}\nLogarithmic scale; the darkest and brightest 1% saturate."
+        "{unit}\nLogarithmic scale; the darkest and brightest 1% saturate."
     ));
     ui.horizontal(|ui| {
         ui.add_space(4.0);

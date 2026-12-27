@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Background evaluation of the night and of the whole sky.
 //!
-//! Three workers keep the interface responsive: the *sky* worker answers for
+//! Four workers keep the interface responsive: the *sky* worker answers for
 //! one instant and must keep up with a dragged time cursor, the *night* worker
 //! computes the component series, and the *windows* worker runs the slow
-//! observing-window search.
+//! observing-window search. The instrument worker evaluates a camera on demand.
 
 mod dome;
 mod evaluate;
+pub(crate) mod instrument;
 mod night;
 mod stars;
 mod windows;
