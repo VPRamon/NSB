@@ -210,10 +210,10 @@ impl SiteProfileConfig {
             profile.request().definition.measurement_provenance
         );
         self.airglow.scale = profile.scale();
-        self.airglow.provenance = format!("registered-fit-not-independently-validated; calibration {} sha256 {}; base {} sha256 {}; training observations {}; method weighted-origin-scale-night-sandwich-v1; continuum scale {} variance {}; {}",
+        self.airglow.provenance = format!("registered-fit-not-independently-validated; calibration {} sha256 {}; base {} sha256 {}; training observations {}; method {}; continuum scale {} variance {}; {}",
             self.name, profile.checksum_sha256(), profile.request().definition.base_model,
             profile.request().definition.base_asset_sha256, profile.request().observations.len(),
-            profile.scale().value(), profile.variance(), profile.request().definition.software_provenance);
+            airglow_profile::METHOD, profile.scale().value(), profile.variance(), profile.request().definition.software_provenance);
         self.airglow.assumptions = "Independent continuum input required; no physical correction for missing lines; fixed PALACE temporal/solar response; no trusted scientific admission; scale covariance excludes model discrepancy".into();
         self.airglow_profile = Some(std::sync::Arc::new(profile));
         Ok(self)

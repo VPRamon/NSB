@@ -66,9 +66,9 @@ pub struct AtmosphericSiteCalibration {
     pub aerosol_optical_depth_550_nm: f64,
     /// One-sigma uncertainty of the aerosol optical depth at 550 nm.
     pub aerosol_optical_depth_uncertainty_550_nm: f64,
-    /// Angstrom exponent used for aerosol wavelength scaling.
+    /// Ångström exponent α of the aerosol: its optical depth goes as (λ / 550 nm)^−α.
     pub angstrom_exponent: f64,
-    /// One-sigma uncertainty of the Angstrom exponent.
+    /// One-sigma uncertainty of the Ångström exponent.
     pub angstrom_exponent_uncertainty: f64,
 }
 

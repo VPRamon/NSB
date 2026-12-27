@@ -32,10 +32,11 @@ all synthetic measurements, identities and provenance with your own. Supply:
   identity, WGS84 geodetic east longitude/latitude and ellipsoidal altitude in m.
   The wrapper's explicit ellipsoid convention governs its altitude field;
   an orthometric/MSL measurement needs an independently documented conversion.
-- Fixed pressure, Rayleigh scale height, aerosol optical depth at 550 nm and
-  Angstrom exponent, with uncertainty and assumptions. These are inputs, not
-  jointly fitted parameters. Atmospheric uncertainties are recorded but are not
-  automatically marginalized into the fitted covariance.
+- Fixed pressure, Rayleigh scale height, aerosol optical depth τ at 550 nm and
+  Ångström exponent α, with uncertainty and assumptions. The exponent is positive
+  when the aerosol dims the blue more than the red: τ(λ) = τ(550 nm) · (λ / 550 nm)^−α.
+  These are inputs, not jointly fitted parameters. Atmospheric uncertainties are
+  recorded but are not automatically marginalized into the fitted covariance.
 - Exact base model/asset checksum, observation/reference file checksums, source
   identities, licenses, measurement procedure and software/source version.
 - Applicability dates, wavelength interval, F10.7 range and zenith limit at most
@@ -111,12 +112,14 @@ systematics and model discrepancy can dominate the reported covariance.
 TOML serialization is deterministic. Loading denies unknown fields, validates
 all domains/provenance, verifies the exact bundled base asset, replays the fit,
 and rejects inconsistent statistics, bounds or maturity labels. Compatibility is
-schema version 1, method `weighted-origin-scale-night-sandwich-v1`, the exact
+schema version 1, method `weighted-origin-scale-night-sandwich-v2`, the exact
 `paranal-palace-v1` base asset, and registered physical assumptions. The versioned
 method covers prediction and fitting semantics; incompatible changes require a
-new method/schema identifier. `fitter_software` records the nonempty original
-producer identity, not an execution-version requirement. Compatible patch/minor
-releases preserve that identity on load/export, with no package-version whitelist.
+new method/schema identifier. Files of method version 1 used the Ångström exponent
+with the opposite sign and are rejected: fit their request again. `fitter_software`
+records the nonempty original producer identity, not an execution-version
+requirement. Compatible patch/minor releases preserve that identity on load/export,
+with no package-version whitelist.
 The replayed scale must agree with the file within a thousandth of its uncertainty,
 and the variance and chi-square within a thousandth of themselves (of `1 + chi-square`
 for the latter). A file therefore survives small corrections of the model, and a larger

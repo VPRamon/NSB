@@ -92,6 +92,11 @@ tag-triggered publication workflow succeeds.
   the map pixels were added as if they were one shared error, which made that of the
   sky mean 61 times too large: 1.03 % instead of 0.017 %. Systematic uncertainties
   and radiances do not change (#299).
+- An airglow calibration file uses its Ångström exponent with the right sign. A
+  positive exponent made the aerosol dim the red more than the blue. With a typical
+  optical depth of 0.03, moonlight 30° above the horizon was 2 to 3 % too bright.
+  Files written by earlier versions are rejected: fit their request again with
+  `nsb-airglow-calibrate`.
 
 ## [0.3.0]
 

@@ -124,6 +124,10 @@ pub struct AirglowCalibrationProfile {
 /// frame bias, move a fit by some millionths of its uncertainty.
 const REPLAY_TOLERANCE: f64 = 1.0e-3;
 
+/// Identity of the prediction and of the fit. In version 1 the aerosol optical depth grew
+/// with the wavelength for a positive Ångström exponent.
+pub(super) const METHOD: &str = "weighted-origin-scale-night-sandwich-v2";
+
 fn invalid(message: impl Into<String>) -> NsbError {
     NsbError::OutOfRange(message.into())
 }
@@ -193,7 +197,8 @@ impl AirglowCalibrationDefinition {
         ))?;
         atmosphere.rayleigh_scale_height = Kilometers::new(a.rayleigh_scale_height_km);
         atmosphere.mie_params.tau0 = OpticalDepths::new(a.aerosol_optical_depth_550_nm);
-        atmosphere.mie_params.alpha = a.angstrom_exponent;
+        // Siderust raises λ / λ_ref to `alpha`; the Ångström law has the opposite sign.
+        atmosphere.mie_params.alpha = -a.angstrom_exponent;
         atmosphere.mie_params.lambda_ref = Nanometers::new(550.);
         atmosphere.validate()?;
         Ok(atmosphere)
@@ -338,7 +343,7 @@ impl AirglowCalibrationProfile {
         let degrees_of_freedom = request.observations.len() - 1;
         let artifact = Artifact {
             request,
-            method: "weighted-origin-scale-night-sandwich-v1".into(),
+            method: METHOD.into(),
             parameter_unit: "dimensionless".into(),
             parameter_bounds: [0., 100.],
             lower_bound_exclusive: true,
@@ -369,10 +374,13 @@ impl AirglowCalibrationProfile {
         if artifact.fitter_software.trim().is_empty() {
             return Err(invalid("missing fitter software provenance"));
         }
-        let mut replay = Self::fit(artifact.request.clone())?.artifact;
-        if artifact.method != replay.method {
-            return Err(invalid("unsupported calibration algorithm version"));
+        if artifact.method != METHOD {
+            return Err(invalid(format!(
+                "calibration method {:?} is not {METHOD:?}: fit the request of the file again",
+                artifact.method
+            )));
         }
+        let mut replay = Self::fit(artifact.request.clone())?.artifact;
         replay.fitter_software.clone_from(&artifact.fitter_software);
         let close = |a: f64, b: f64, unit: f64| (a - b).abs() <= REPLAY_TOLERANCE * unit;
         let sigma = replay.variance.sqrt();

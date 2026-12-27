@@ -9,7 +9,7 @@
       650.0
     ],
     "solar_flux_sfu": 100.0,
-    "continuum_radiance": 0.13138138648445594,
+    "continuum_radiance": 0.13163232103620975,
     "uncertainty": 0.001
   },
   {
@@ -22,7 +22,7 @@
       650.0
     ],
     "solar_flux_sfu": 110.0,
-    "continuum_radiance": 0.14262947878159601,
+    "continuum_radiance": 0.1427690464014355,
     "uncertainty": 0.001
   },
   {
@@ -35,7 +35,7 @@
       650.0
     ],
     "solar_flux_sfu": 120.0,
-    "continuum_radiance": 0.13625561129904717,
+    "continuum_radiance": 0.13652842756453762,
     "uncertainty": 0.001
   }
 ]

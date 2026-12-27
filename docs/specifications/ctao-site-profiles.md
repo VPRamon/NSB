@@ -131,7 +131,7 @@ calibrated site profiles (including CTAO-N and CTAO-S). A valid asset records:
 - one stable calibration identifier and explicit site string;
 - an inclusive date interval and wavelength domain;
 - representative altitude, surface pressure, Rayleigh scale height, aerosol
-  optical depth at 550 nm, and Angstrom exponent with one-sigma uncertainties;
+  optical depth at 550 nm, and Ångström exponent with one-sigma uncertainties;
 - an airglow continuum scale and uncertainty, plus an explicit declaration of
   whether a temporal or seasonal correction is applied;
 - one or more repository-relative immutable references with source, license and
