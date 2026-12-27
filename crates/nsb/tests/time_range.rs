@@ -103,8 +103,8 @@ fn airglow_refuses_instants_without_a_utc_calendar_date() {
 fn both_ends_of_the_supported_range_can_be_evaluated() {
     let evaluator = evaluator();
     let last_night = end_of_predictions() - Duration::hours(3 * 24 + 20);
-    // The night of the South Pole lasts more than two months, so looking for its
-    // end from the last June would leave the data.
+    // The night of the South Pole lasts more than two months. One instant of the
+    // last June must not need its end.
     let south_pole = Observer::new(0.0 * DEG, -90.0 * DEG, Meters::new(2835.0));
     let june = civil((last_night - Duration::days(171)).year(), 6, 21, 4);
     for (observer, civil) in [

@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::calibration::load_builtin_standard;
-use super::domain::AirglowNightPhase;
 use super::extinction::{effective_airglow_airmass, noll_scattering_factors};
 use super::units::DEFAULT_SOLAR_RADIO_FLUX;
 use super::*;
-use crate::site::{
-    AtmosphericConditions, GenericClearSky, SiteProfile, SiteProfileConfig, SiteProfileTag,
-};
+use crate::site::{AtmosphericConditions, SiteProfile, SiteProfileConfig, SiteProfileTag};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::SolarFluxUnits;
 use chrono::{DateTime, Utc};
@@ -16,7 +13,6 @@ use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
 use siderust::coordinates::spherical::Direction as SphericalDirection;
 use siderust::qtty::{Degrees, Hectopascals, Kilometers, Meters, Nanometers};
-use siderust::time::{ModifiedJulianDate, TT};
 use tempoch::{Time, UTC};
 
 fn t(input: &str) -> Time<UTC> {
@@ -118,22 +114,6 @@ fn synthetic_vertical_profile() -> VerticalEmissionProfile {
         },
     })
     .unwrap()
-}
-
-fn tt_mjd_to_utc(time: ModifiedJulianDate) -> Time<UTC> {
-    Time::<TT>::from(time).to::<UTC>()
-}
-
-fn night_phase_time(seed: Time<UTC>, location: Geodetic<ECEF>, phase: f64) -> Time<UTC> {
-    let night = super::temporal::test_support::astronomical_night(seed, location)
-        .expect("complete astronomical night");
-    let start = night.start.raw().value();
-    let end = night.end.raw().value();
-    tt_mjd_to_utc(ModifiedJulianDate::new(start + (end - start) * phase))
-}
-
-fn phase_at(seed: Time<UTC>, location: Geodetic<ECEF>, phase: f64) -> Option<AirglowNightPhase> {
-    super::temporal::test_support::night_phase(night_phase_time(seed, location, phase), location)
 }
 
 #[test]
@@ -253,9 +233,9 @@ fn geometry_selection_changes_only_the_geometry_multiplier() {
     let vertical_factor = vertical.geometry_factor(location, zenith).unwrap().value();
 
     let evaluate = |geometry: AirglowGeometryModel| {
-        super::continuum::test_support::evaluate_continuum_with_night_phase(
+        super::continuum::evaluate_continuum(
             &continuum,
-            t("2023-09-04T01:48:00Z"),
+            t("2023-09-03T22:00:00Z"),
             altitude,
             super::continuum::AirglowEvaluationContext {
                 location,
@@ -264,7 +244,6 @@ fn geometry_selection_changes_only_the_geometry_multiplier() {
                 solar_radio_flux: DEFAULT_SOLAR_RADIO_FLUX,
                 user_scale: crate::units::ScaleFactors::new(1.0),
             },
-            AirglowNightPhase::FirstThird,
         )
         .unwrap()
     };
@@ -315,7 +294,7 @@ fn below_horizon_contract_clamps_to_horizon_for_both_geometry_models() {
         AirglowGeometryModel::VerticalProfile(synthetic_vertical_profile()),
     ] {
         let evaluate = |altitude| {
-            super::continuum::test_support::evaluate_continuum_with_night_phase(
+            super::continuum::evaluate_continuum(
                 &continuum,
                 t("2023-09-04T04:00:00Z"),
                 Degrees::new(altitude),
@@ -326,7 +305,6 @@ fn below_horizon_contract_clamps_to_horizon_for_both_geometry_models() {
                     solar_radio_flux: DEFAULT_SOLAR_RADIO_FLUX,
                     user_scale: crate::units::ScaleFactors::new(1.0),
                 },
-                AirglowNightPhase::FirstThird,
             )
             .unwrap()
         };
@@ -340,88 +318,13 @@ fn below_horizon_contract_clamps_to_horizon_for_both_geometry_models() {
 }
 
 #[test]
-fn night_phases_follow_cta_s_astronomical_night_phase() {
-    let location = cta_s();
-    let seed = t("2023-09-04T04:00:00Z");
-
-    assert_eq!(
-        phase_at(seed, location, 1.0 / 6.0),
-        Some(AirglowNightPhase::FirstThird)
-    );
-    assert_eq!(
-        phase_at(seed, location, 0.5),
-        Some(AirglowNightPhase::MiddleThird)
-    );
-    assert_eq!(
-        phase_at(seed, location, 5.0 / 6.0),
-        Some(AirglowNightPhase::LastThird)
-    );
-}
-
-#[test]
-fn night_phases_follow_cta_n_astronomical_night_phase() {
-    let location = cta_n();
-    let seed = t("2023-09-04T02:00:00Z");
-
-    assert_eq!(
-        phase_at(seed, location, 1.0 / 6.0),
-        Some(AirglowNightPhase::FirstThird)
-    );
-    assert_eq!(
-        phase_at(seed, location, 0.5),
-        Some(AirglowNightPhase::MiddleThird)
-    );
-    assert_eq!(
-        phase_at(seed, location, 5.0 / 6.0),
-        Some(AirglowNightPhase::LastThird)
-    );
-}
-
-#[test]
-fn twilight_edges_are_outside_airglow_calibration_domain() {
-    let location = cta_s();
-    let seed = t("2023-09-04T04:00:00Z");
-    let night = super::temporal::test_support::astronomical_night(seed, location)
-        .expect("complete astronomical night");
-    let one_minute_days = 1.0 / 1440.0;
-
-    let before_dusk = tt_mjd_to_utc(ModifiedJulianDate::new(
-        night.start.raw().value() - one_minute_days,
-    ));
-    let after_dusk = tt_mjd_to_utc(ModifiedJulianDate::new(
-        night.start.raw().value() + one_minute_days,
-    ));
-    let before_dawn = tt_mjd_to_utc(ModifiedJulianDate::new(
-        night.end.raw().value() - one_minute_days,
-    ));
-    let after_dawn = tt_mjd_to_utc(ModifiedJulianDate::new(
-        night.end.raw().value() + one_minute_days,
-    ));
-
-    assert_eq!(
-        super::temporal::test_support::night_phase(before_dusk, location),
-        None
-    );
-    assert_eq!(
-        super::temporal::test_support::night_phase(after_dusk, location),
-        Some(AirglowNightPhase::FirstThird)
-    );
-    assert_eq!(
-        super::temporal::test_support::night_phase(before_dawn, location),
-        Some(AirglowNightPhase::LastThird)
-    );
-    assert_eq!(
-        super::temporal::test_support::night_phase(after_dawn, location),
-        None
-    );
-}
-
-#[test]
-fn polar_summer_without_astronomical_night_has_no_phase() {
-    assert_eq!(
-        super::temporal::test_support::night_phase(t("2023-06-21T12:00:00Z"), high_arctic(78.0)),
-        None
-    );
+fn polar_summer_has_no_astronomical_night() {
+    for hour in 0..24 {
+        assert!(!super::temporal::is_astronomical_night(
+            t(&format!("2023-06-21T{hour:02}:00:00Z")),
+            high_arctic(78.0)
+        ));
+    }
 }
 
 fn airglow_ctx(
@@ -456,7 +359,7 @@ fn polar_winter_astronomical_night_preserves_airglow() {
     let location = high_arctic(89.0);
     let time = t("2023-12-21T12:00:00Z");
 
-    assert!(super::temporal::test_support::night_phase(time, location).is_some());
+    assert!(super::temporal::is_astronomical_night(time, location));
 
     let continuum = load_builtin_standard().unwrap();
     let out = super::continuum::evaluate_continuum(
@@ -735,62 +638,4 @@ fn regression_paranal_integrated_values_at_representative_zeniths() {
         "30° zenith reference changed: {}",
         low.integrated.value()
     );
-}
-
-#[test]
-fn integrated_only_matches_full_path_across_profiles_seasons_phases_and_fluxes() {
-    let continuum = load_builtin_standard().unwrap();
-    for (location, profile_config) in [
-        (
-            cta_s(),
-            SiteProfile::<GenericClearSky>::generic_clear_sky().erase(),
-        ),
-        (cta_s(), ctao_south_planning()),
-        (cta_n(), ctao_north_planning()),
-    ] {
-        let profile_id = profile_config.name();
-        let profile = profile_config.resolve(location);
-        for time in [t("2023-01-15T05:00:00Z"), t("2023-07-15T05:00:00Z")] {
-            for phase in [
-                AirglowNightPhase::FirstThird,
-                AirglowNightPhase::MiddleThird,
-                AirglowNightPhase::LastThird,
-            ] {
-                for altitude in [0.0, 30.0, 60.0, 90.0] {
-                    for flux in [50.0, 130.0, 250.0] {
-                        let context = || super::continuum::AirglowEvaluationContext {
-                            location,
-                            atmosphere: profile.atmosphere,
-                            geometry: AirglowGeometryModel::default(),
-                            solar_radio_flux: SolarFluxUnits::new(flux),
-                            user_scale: profile.airglow.scale,
-                        };
-                        let full =
-                            super::continuum::test_support::evaluate_continuum_with_night_phase(
-                                &continuum,
-                                time,
-                                Degrees::new(altitude),
-                                context(),
-                                phase,
-                            )
-                            .unwrap()
-                            .integrated;
-                        let integrated =
-                            super::continuum::evaluate_integrated_continuum_with_night_phase(
-                                &continuum,
-                                time,
-                                Degrees::new(altitude),
-                                context(),
-                                phase,
-                            )
-                            .unwrap();
-                        assert!(
-                            (full.value() - integrated.value()).abs() <= 1.0e-12,
-                            "integrated mismatch: profile={profile_id}, time={time:?}, phase={phase:?}, altitude={altitude}, flux={flux}, full={full:?}, integrated={integrated:?}"
-                        );
-                    }
-                }
-            }
-        }
-    }
 }

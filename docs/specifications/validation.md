@@ -34,20 +34,20 @@ Threshold-window search uses prepared physical intervals to reduce repeated
 event work:
 
 - Sun-altitude and target-visible periods define candidate windows;
-- astronomical-night periods define airglow time-of-night bins during threshold
-  sampling;
+- astronomical-night periods decide when airglow is evaluated;
 - Moon-up periods skip moonlight evaluation only when the Moon is below the
   horizon by the same Siderust event machinery used elsewhere.
 
 These intervals are search acceleration, not replacement science. When a sample
 or crossing is evaluated inside a relevant interval, NSB calls the exact
-component evaluator. Candidate windows are further split at airglow phase and
-Moon-visibility boundaries before adaptive search, so no smoothness assumption
-crosses a physical regime boundary. An interval that the adaptive search cannot
-resolve is an error; there is no scan fallback (see the
-[adaptive search contract](adaptive-search.md)). Boundary refinements remain
-bounded by the documented event/crossing tolerance; changes larger than that are treated as implementation
-defects unless a reviewed upstream event-refinement change explains them.
+component evaluator. Candidate windows are further split at the edges of a
+night, at PALACE hour changes and at Moon-visibility boundaries before adaptive
+search, so no smoothness assumption crosses a physical regime boundary. An
+interval that the adaptive search cannot resolve is an error; there is no scan
+fallback (see the [adaptive search contract](adaptive-search.md)). Boundary
+refinements remain bounded by the documented event/crossing tolerance; changes
+larger than that are treated as implementation defects unless a reviewed
+upstream event-refinement change explains them.
 
 ## Independent reference fixture
 

@@ -61,22 +61,21 @@ Window evaluation prepares a threshold context for the whole query:
 UTC query window
   -> TT/MJD search window
   -> Sun-altitude periods
-  -> astronomical-night periods and airglow phase bins
+  -> astronomical-night periods when airglow is selected
   -> target-visible periods
   -> Moon-up periods when moonlight is selected
   -> candidate windows
-  -> smooth subwindows split at phase and visibility boundaries
+  -> smooth subwindows split where a component changes regime
   -> adaptive exact-sample search with bracketed crossing refinement
 ```
 
 This context avoids recomputing the same solar and lunar event information for
 every sampled time. It does not replace the physical component models: accepted
 threshold crossings are still evaluated against the exact zodiacal, airglow,
-moonlight, and starlight component functions. Point evaluation keeps the
-standalone component paths because it has no query-wide interval context to
-reuse. If a subwindow is short or the sampled curve is too close to the
-threshold for adaptive acceptance, the threshold search falls back locally to
-the bounded scan path.
+moonlight, and starlight component functions. Point evaluation needs no
+interval: airglow checks the altitude of the Sun at the time of the query.
+The [adaptive search contract](adaptive-search.md) describes the subwindows and
+what happens when one cannot be resolved.
 
 ## Scientific interpretation
 

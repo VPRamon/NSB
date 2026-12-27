@@ -50,7 +50,6 @@
 
 pub(crate) mod calibration;
 mod continuum;
-mod domain;
 mod extinction;
 mod geometry;
 mod model;
@@ -62,7 +61,6 @@ pub(crate) mod temporal;
 pub(crate) mod units;
 
 pub(crate) use calibration::AirglowContinuum;
-pub(crate) use domain::AirglowNightPhase;
 pub(crate) use extinction::NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG;
 pub(crate) use geometry::target_altitude;
 pub use geometry::{
