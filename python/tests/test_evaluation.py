@@ -26,9 +26,9 @@ def test_point_fixture_matches_rust_public_contract(observer, direction, evaluat
     # The Airglow reference is the PALACE v1 runtime contract for this query.
     # Noll propagation now uses the independently tested 500 nm normalization,
     # positive species optical depths and the local-pressure molecular column.
-    # The former (incorrect transport) zodiacal value was 0.07321785379305516.
+    # The Earth is 1.0087 au from the Sun on this date.
     assert result.components[0].integrated_photons_cm2_ns_sr == pytest.approx(
-        0.13935338058080152, abs=1.0e-12
+        0.1367308073215402, abs=1.0e-12
     )
     assert result.components[1].integrated_photons_cm2_ns_sr == pytest.approx(
         0.17883481585812575, abs=1.0e-12

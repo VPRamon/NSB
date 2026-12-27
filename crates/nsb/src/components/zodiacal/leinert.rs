@@ -35,7 +35,18 @@
 //! | `λ−λ_sun < 25°, β < 20°` | 2300 |
 //! | `λ−λ_sun < 30°, β < 15°` | 3700 |
 //!
+//! # Distance to the Sun
+//!
+//! The table holds for an observer at 1 au (Leinert et al. 1998, Eq. 14). At a
+//! distance `r` the brightness is `(r / 1 au)^-2.3` times higher in every direction.
+//! The Helios probes measured the exponent, −2.3 ± 0.05, between 0.3 and 1 au and
+//! from 16° to 160° from the Sun (Leinert et al. 1981). On the Earth the factor goes
+//! from 0.963 in July to 1.040 in January.
+//!
 //! # Reference
+//!
+//! Ch. Leinert et al., "The zodiacal light from 1.0 to 0.3 A.U. as observed by the
+//! HELIOS space probes", *A&A* 103 (1981) 177–188.
 //!
 //! Ch. Leinert et al., "The 1997 reference of diffuse night sky brightness",
 //! *A&AS* 127 (1998) 1–99. The table constants follow the published 500 nm
@@ -52,6 +63,7 @@ use crate::units::angular::{Degree, Degrees, Radians};
 use crate::units::radiometry::{S10s as S10, S10 as S10Unit};
 use siderust::optica::data::Provenance;
 use siderust::optica::grid::{ConstantRegion, Grid2D};
+use siderust::qtty::AstronomicalUnits;
 
 // ─── Raw table ────────────────────────────────────────────────────────────────
 
@@ -225,17 +237,30 @@ type LeinertGrid = Grid2D<Degree, Degree, S10Unit>;
 pub(crate) struct Leinert1998Grid;
 
 impl Leinert1998Grid {
+    /// S10 brightness at 500 nm for an observer at `sun_distance` from the Sun.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::lookup_s10`].
+    pub(crate) fn brightness(
+        beta: Radians,
+        delta_lambda: Radians,
+        sun_distance: AstronomicalUnits,
+    ) -> Result<S10> {
+        Ok(Self::lookup_s10(beta, delta_lambda)? * distance_factor(sun_distance))
+    }
+
     /// Bilinear interpolation in the Leinert (1998) table at
     /// `(β [rad], (λ−λ_sun) [rad])`.
     ///
-    /// Returns the S10 brightness at 500 nm. Inputs are in radians; the
+    /// Returns the S10 brightness at 500 nm and 1 au. Inputs are in radians; the
     /// function converts them to degrees internally before querying the grid.
     ///
     /// # Errors
     ///
     /// Returns [`NsbError::OutOfRange`] if `beta` or `delta_lambda` is not
     /// finite, or if `|β| > 90°`.
-    pub(crate) fn lookup_s10(beta: Radians, delta_lambda: Radians) -> Result<S10> {
+    pub(super) fn lookup_s10(beta: Radians, delta_lambda: Radians) -> Result<S10> {
         if !beta.is_finite() {
             return Err(NsbError::OutOfRange(format!(
                 "β={} rad is not finite",
@@ -258,6 +283,11 @@ impl Leinert1998Grid {
         }
         Ok(grid().interp_at(beta_abs, dl_abs))
     }
+}
+
+/// Brightness at a distance from the Sun, relative to the table.
+pub(super) fn distance_factor(sun_distance: AstronomicalUnits) -> f64 {
+    sun_distance.value().powf(-2.3)
 }
 
 fn grid() -> &'static LeinertGrid {

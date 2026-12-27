@@ -3,15 +3,16 @@
 //! Tests for the zodiacal-light module.
 
 use super::extinction::ZodiacalExtinction;
-use super::leinert::{test_support::reference_lookup_s10, Leinert1998Grid};
+use super::geometry::ZodiacalGeometry;
+use super::leinert::{distance_factor, test_support::reference_lookup_s10, Leinert1998Grid};
 use super::model::ZodiacalLight;
+use super::spectrum::{compute_band, compute_outputs};
 use crate::error::{NsbError, Result};
 use crate::evaluator::Target;
 use crate::units::angular::{Degrees, Radians};
 use crate::units::radiometry::{S10s, S10s as S10};
 use siderust::catalogs::observatories;
-use siderust::qtty::Nanometers;
-use siderust::qtty::DEG;
+use siderust::qtty::{AstronomicalUnits, Nanometers, DEG};
 use tempoch::{Time, UTC};
 
 #[derive(Debug, Clone)]
@@ -196,38 +197,43 @@ fn leinert_lookup_rejects_non_finite_inputs() {
     );
 }
 
+/// Noll 2012 Eqs. 1, 4 and 18–20 at the zenith, for a source of `i0` at 500 nm in units
+/// of 1e-8 W m^-2 sr^-1 um^-1.
+///
+/// The molecular depth comes from the Bodhaine rational law, rather than from the
+/// production atmospheric helper.
+fn published_noll_transmission(i0: f64, wavelength: f64) -> f64 {
+    let dex = i0.log10();
+    let fr = if dex <= 2.244 {
+        1.407 * dex - 2.692
+    } else {
+        0.527 * dex - 0.715
+    };
+    let fm = if dex <= 2.255 {
+        1.309 * dex - 2.598
+    } else {
+        0.468 * dex - 0.702
+    };
+    let lam = wavelength / 1000.0;
+    let l2 = lam * lam;
+    let tr = 744.0 / 1013.25 * 0.0021520 * (1.0455996 - 341.29061 / l2 - 0.90230850 * l2)
+        / (1.0 + 0.0027059889 / l2 - 85.968563 * l2);
+    let k = if wavelength < 400.0 {
+        0.05
+    } else {
+        0.013 * lam.powf(-1.38)
+    };
+    let tm = (10_f64.powf(0.4 * k)).ln();
+    let x0 = (1.002432 + 0.148386 + 0.0096467) / (1.0 + 0.149864 + 0.0102963 + 0.000303978);
+    (-(fr * tr + fm * tm) * x0).exp()
+}
+
 #[test]
 fn noll2012_extinction_matches_published_equations() {
-    // Noll 2012 Eqs. 1, 4, 18–20. Reference intensity is always at 500 nm.
-    // Independently compute molecular depth from the Bodhaine rational law,
-    // rather than calling the production atmospheric helper in this oracle.
-    for (i0, fr, fm) in [
-        (100.0, 1.407 * 2.0 - 2.692, 1.309 * 2.0 - 2.598),
-        (
-            10_f64.powf(2.25),
-            0.527 * 2.25 - 0.715,
-            1.309 * 2.25 - 2.598,
-        ),
-        (10_f64.powf(2.5), 0.527 * 2.5 - 0.715, 0.468 * 2.5 - 0.702),
-        (
-            60.0,
-            1.407 * 60_f64.log10() - 2.692,
-            1.309 * 60_f64.log10() - 2.598,
-        ),
-    ] {
+    // Reference intensity is always at 500 nm.
+    for i0 in [100.0, 10_f64.powf(2.25), 10_f64.powf(2.5), 60.0] {
         for wave in [350.0, 500.0, 650.0] {
-            let lam: f64 = wave / 1000.0;
-            let l2 = lam * lam;
-            let tr = 744.0 / 1013.25 * 0.0021520 * (1.0455996 - 341.29061 / l2 - 0.90230850 * l2)
-                / (1.0 + 0.0027059889 / l2 - 85.968563 * l2);
-            let k = if wave < 400.0 {
-                0.05
-            } else {
-                0.013 * lam.powf(-1.38)
-            };
-            let tm = (10_f64.powf(0.4 * k)).ln();
-            let x0 = (1.002432 + 0.148386 + 0.0096467) / (1.0 + 0.149864 + 0.0102963 + 0.000303978);
-            let expected = (-(fr * tr + fm * tm) * x0).exp();
+            let expected = published_noll_transmission(i0, wave);
             let input =
                 crate::units::Quantity::<crate::units::WattPerSquareMeterSteradianMicrometer>::new(
                     i0 * 1e-8,
@@ -267,6 +273,122 @@ fn noll2012_extinction_matches_published_equations() {
             );
         }
     }
+}
+
+/// Zodiacal light at the zenith, as seen from a distance to the Sun.
+fn at_the_zenith(beta: f64, delta_lambda: f64, sun_distance: f64) -> ZodiacalGeometry {
+    ZodiacalGeometry {
+        beta: Radians::new(beta.to_radians()),
+        delta_lambda: Radians::new(delta_lambda.to_radians()),
+        sun_distance: AstronomicalUnits::new(sun_distance),
+        zenith: Some(Degrees::new(0.0)),
+    }
+}
+
+/// Integrated radiance, B and V diagnostics, and radiance from 400 to 500 nm.
+fn outputs(geometry: &ZodiacalGeometry, extinction: ZodiacalExtinction) -> [f64; 4] {
+    let solar = crate::spectra::solar::load().unwrap();
+    let out = compute_outputs(geometry, &solar, extinction).unwrap();
+    let [lower, upper] = [400.0, 500.0].map(Nanometers::new);
+    let band = compute_band(geometry, &solar, extinction, lower, upper).unwrap();
+    [
+        out.integrated.value(),
+        out.b_flux_s10.value(),
+        out.v_flux_s10.value(),
+        band.value(),
+    ]
+}
+
+#[test]
+fn brightness_follows_the_distance_to_the_sun() {
+    assert_eq!(distance_factor(AstronomicalUnits::new(1.0)), 1.0);
+    // Perihelion and aphelion of the Earth.
+    let near = distance_factor(AstronomicalUnits::new(0.983_29));
+    let far = distance_factor(AstronomicalUnits::new(1.016_71));
+    assert!((near - 1.0395).abs() < 1.0e-4, "{near}");
+    assert!((far - 0.9626).abs() < 1.0e-4, "{far}");
+    // Leinert et al. (1998), Sect. 8.7: about 8 % from July to January.
+    assert!((near / far - 1.08).abs() < 0.001);
+}
+
+#[test]
+fn distance_scales_every_output_once_without_atmosphere() {
+    let unit = outputs(&at_the_zenith(18.8, 90.0, 1.0), ZodiacalExtinction::None);
+    for distance in [0.9833, 1.0167] {
+        let scaled = outputs(
+            &at_the_zenith(18.8, 90.0, distance),
+            ZodiacalExtinction::None,
+        );
+        for (scaled, unit) in scaled.into_iter().zip(unit) {
+            let error = scaled / (unit * distance.powf(-2.3)) - 1.0;
+            assert!(error.abs() < 1.0e-12, "{distance} au: {error}");
+        }
+    }
+}
+
+#[test]
+fn noll_extinction_uses_the_brightness_at_the_distance_of_the_earth() {
+    // 135 S10 at 1 au. The brightness of January is on the other branch of the Rayleigh fit.
+    let (beta, delta_lambda) = (18.8_f64, 90.0_f64);
+    let table = reference_lookup_s10(beta.to_radians(), delta_lambda.to_radians()).unwrap();
+    let noll = |distance| {
+        let geometry = at_the_zenith(beta, delta_lambda, distance);
+        outputs(&geometry, ZodiacalExtinction::Noll2012Approx)
+    };
+    let source = |distance: f64| table * 1.28 * distance.powf(-2.3);
+    assert!(source(1.0).log10() < 2.244 && source(0.9833).log10() > 2.244);
+    let unit = noll(1.0);
+    for distance in [0.9833, 1.0167] {
+        let scaled = noll(distance);
+        for (output, wavelength) in [(1, 445.0), (2, 551.0)] {
+            let transmission = published_noll_transmission(source(distance), wavelength)
+                / published_noll_transmission(source(1.0), wavelength);
+            let ratio = scaled[output] / unit[output];
+            let error = ratio / (distance.powf(-2.3) * transmission) - 1.0;
+            assert!(
+                error.abs() < 1.0e-9,
+                "{distance} au, {wavelength} nm: {error}"
+            );
+            // Scaling the result at the ground would leave this factor out.
+            assert!((transmission - 1.0).abs() > 1.0e-3);
+        }
+    }
+}
+
+#[test]
+fn the_same_direction_from_the_sun_is_brighter_in_january_than_in_july() {
+    let observer = observatories::EL_PARANAL.geodetic();
+    let model = ZodiacalLight::leinert1998()
+        .unwrap()
+        .with_extinction(ZodiacalExtinction::None);
+    // 120° ahead of the Sun and 40° south of the ecliptic, near local midnight.
+    let radiance = |time: &str, sun_longitude: f64| {
+        let time = parse_utc(time);
+        let (l, b) = ((sun_longitude + 120.0).to_radians(), -40.0_f64.to_radians());
+        let (sin, cos) = 23.439_291_1_f64.to_radians().sin_cos();
+        let [x, y, z] = [b.cos() * l.cos(), b.cos() * l.sin(), b.sin()];
+        let (y, z) = (y * cos - z * sin, y * sin + z * cos);
+        let target = Target::new(
+            y.atan2(x).to_degrees().rem_euclid(360.0) * DEG,
+            z.asin().to_degrees() * DEG,
+        );
+        let all = model.compute(time, observer, target).unwrap();
+        let [lower, upper] = [300.0, 650.0].map(Nanometers::new);
+        let band = model
+            .compute_band(time, observer, target, lower, upper)
+            .unwrap();
+        assert_eq!(all.integrated, band);
+        all.integrated.value()
+    };
+    // Almanac longitudes, equinox of J2000.0, and distances: 0.98330 and 1.01664 au.
+    let january = radiance("2026-01-03T04:00:00Z", 282.55);
+    let july = radiance("2026-07-06T04:00:00Z", 103.79);
+    let expected = (0.983_30_f64 / 1.016_64).powf(-2.3);
+    assert!(
+        (january / july / expected - 1.0).abs() < 2.0e-3,
+        "{}",
+        january / july
+    );
 }
 
 #[test]
@@ -348,8 +470,6 @@ fn below_horizon_observed_returns_zero() {
 
 #[test]
 fn b_and_v_diagnostics_follow_spectrally_resolved_solar_shape() {
-    use super::geometry::ZodiacalGeometry;
-    use super::spectrum::compute_outputs;
     use crate::spectra::solar::SolarSpectrum;
     use siderust::optica::data::Provenance;
     use siderust::optica::grid::OutOfRange;
@@ -374,6 +494,7 @@ fn b_and_v_diagnostics_follow_spectrally_resolved_solar_shape() {
     let geom = ZodiacalGeometry {
         beta: Radians::new(0.3),
         delta_lambda: Radians::new(1.5),
+        sun_distance: AstronomicalUnits::new(1.0),
         zenith: Some(Degrees::new(30.0)),
     };
 
@@ -440,20 +561,20 @@ fn regression_known_case_sgr_a_star_paranal() {
         .compute(time, observer, target)
         .expect("regression compute");
 
-    // Regenerated after correcting Noll units, sign, species depths and the
-    // fixed 500 nm fit argument. See noll-equation-correction.md for old values.
+    // The Earth is 1.0087 au from the Sun, so the source is 2.0 % fainter than at
+    // 1 au. The values without this factor are in noll-equation-correction.md.
     let integrated = out.integrated.value();
     assert!(
-        (integrated - 0.139_361_113_314_295_3).abs() <= 1.0e-12,
+        (integrated - 0.136_738_329_313_592_03).abs() <= 1.0e-12,
         "integrated={integrated:.17}"
     );
     assert!(
-        (out.b_flux_s10.value() - 132.444_534_871_442_9).abs() <= 1.0e-10,
+        (out.b_flux_s10.value() - 129.979_160_597_116_7).abs() <= 1.0e-10,
         "b={:.17}",
         out.b_flux_s10.value()
     );
     assert!(
-        (out.v_flux_s10.value() - 153.843_362_310_779_13).abs() <= 1.0e-10,
+        (out.v_flux_s10.value() - 150.895_014_629_026_55).abs() <= 1.0e-10,
         "v={:.17}",
         out.v_flux_s10.value()
     );
@@ -469,7 +590,6 @@ fn regression_known_case_sgr_a_star_paranal() {
 
 #[test]
 fn analytic_solar_reference_validation_geometry_stays_within_tsis_impact_bounds() {
-    use super::geometry::ZodiacalGeometry;
     // Offline baseline from the former TSIS-derived runtime
     // solar_spectrum.dat SHA-256
     // 71da8c3c5e2204dea0fde06329ef89bcec63a22980ed640bad54402cac5fee02.
@@ -479,6 +599,7 @@ fn analytic_solar_reference_validation_geometry_stays_within_tsis_impact_bounds(
     let geometry = ZodiacalGeometry {
         beta: Radians::new(0.3),
         delta_lambda: Radians::new(1.5),
+        sun_distance: AstronomicalUnits::new(1.0),
         zenith: Some(Degrees::new(30.0)),
     };
     let output = legacy_solar_impact_outputs(&geometry);
@@ -499,9 +620,10 @@ fn analytic_solar_reference_validation_geometry_stays_within_tsis_impact_bounds(
 
 #[test]
 fn zero_custom_zodiacal_source_remains_finite_with_effective_extinction() {
-    let geom = super::geometry::ZodiacalGeometry {
+    let geom = ZodiacalGeometry {
         beta: Radians::new(0.3),
         delta_lambda: Radians::new(1.5),
+        sun_distance: AstronomicalUnits::new(1.0),
         zenith: Some(Degrees::new(30.0)),
     };
     let solar = crate::spectra::solar::load().unwrap();

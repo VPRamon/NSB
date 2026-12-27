@@ -134,8 +134,8 @@ native-build integration when `NSB_INTERFACE_TESTS` is unset. Enabled checks fai
 if native builds, binaries or dependencies are missing. `NSB_CLI` may identify
 a different CLI binary; Cargo's normal target directory is used otherwise.
 
-The nine shared fixtures under `crates/nsb/tests/data/interfaces/` preserve the
-original registered numerical values: six continuum F10.7 inputs, zodiacal,
+The nine shared fixtures under `crates/nsb/tests/data/interfaces/` hold
+registered numerical values: six continuum F10.7 inputs, zodiacal,
 combined zodiacal+continuum and physically zero Moon. Point totals/components
 are compared across all three interfaces. Four restricted bands are compared
 between Rust and Python; the CLI does not expose this operation. The tests retain

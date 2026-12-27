@@ -1265,11 +1265,18 @@ fn adaptive_rejects_eighty_seven_second_twilight_scan120_false_positive() {
             .unwrap(),
     );
     q.window.end = q.window.start + Seconds::new(30.0 * 86400.0);
-    // The corrected curves move the independently witnessed twilight jump to
-    // January 14. Freeze the radiance at 87.6 s after that night boundary.
-    q.threshold = Radiance::new(0.44952273599635584);
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
+    // The sky jumps up at the start of the night of January 14 and then fades. The
+    // threshold is the radiance that it reaches after 87.6 s.
+    let night = p
+        .candidate_windows
+        .iter()
+        .map(|w| w.start)
+        .find(|t| t.raw().value() > 61054.0)
+        .unwrap();
+    q.threshold =
+        threshold::evaluate_integrated(&evaluator, &p, night + Seconds::new(87.6)).unwrap();
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)
         .unwrap()
@@ -1491,18 +1498,15 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
     // These independent radiance/time references were established for the
     // three named components before production Starlight activation. Freeze
     // that physical composition; four-component defaults have separate tests.
-    // Independent samples eight seconds before the physical regime edge set
-    // the corrected radiance thresholds. The original 0.25 fixtures no longer
-    // contain these islands after Noll/Jones corrections. All coarse-miss,
-    // eligibility, millisecond-reference and accepted-side checks remain.
-    for (north, moon, index, left, right, level) in [
+    // Each island ends at a physical regime edge and starts eight seconds before
+    // it, where the radiance falls to the threshold.
+    for (north, moon, index, left, right) in [
         (
             false,
             MoonlightModel::KrisciunasSchaefer1991,
             30usize,
             61166.04341806797,
             61166.04351066056,
-            0.327_394_798_939_822_4,
         ),
         (
             true,
@@ -1510,7 +1514,6 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
             70,
             61177.13374055555,
             61177.13383314815,
-            0.334_941_602_217_590_6,
         ),
         (
             true,
@@ -1518,7 +1521,6 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
             20,
             61183.05040722222,
             61183.05049981482,
-            0.511_879_413_273_921_7,
         ),
     ] {
         let evaluator = super::test_fixtures::evaluator_with_moon(north, false, moon);
@@ -1532,20 +1534,21 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
                 .parse::<chrono::DateTime<chrono::Utc>>()
                 .unwrap(),
         );
-        let q = ThresholdQuery::new(
+        let mut q = ThresholdQuery::new(
             observer,
             Target::new(
                 (83.6331 + index as f64 * 137.507764).rem_euclid(360.0) * DEG,
                 (-60.0 + (index % 25) as f64 * 5.0) * DEG,
             ),
             Period::new(start, start + Seconds::new(365.0 * 86400.0)),
-            Radiance::new(level),
+            Radiance::new(1.0),
         )
         .with_components(ComponentMask::ZODIACAL | ComponentMask::AIRGLOW | ComponentMask::MOON)
         .with_target_altitude_floor(Some(siderust::qtty::Degrees::new(20.0)));
         let context = evaluator.prepare_site_window_context(&q).unwrap();
         let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
         let expected = Interval::new(Mjd::new(left), Mjd::new(right));
+        q.threshold = threshold::evaluate_integrated(&evaluator, &p, expected.start).unwrap();
         // Keep the original physical partition and grid phase: this reproduces
         // each annual scan120 miss without scanning the rest of the year.
         let legacy: Vec<_> = super::filters::threshold_windows(&p)

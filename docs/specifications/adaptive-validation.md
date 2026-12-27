@@ -66,9 +66,8 @@ conditions do not permit a general duration filter or relaxed boundary tolerance
 - Narrow double crossings, grazing extrema, tangencies, flat equality, jumps,
   and the smooth opposite-aliasing pulse visible to scan600 but missed by the
   earlier insufficiently validated fit.
-- The approximately 53 ms Zodiacal rejection and 2.4006 s PALACE/Jones rejection,
-  independently resolved at 1 ms; the 87.6283 s twilight rejection independently
-  resolved at 10 ms.
+- A Zodiacal rejection shorter than 1 s, independently resolved at 50 ms; the 2.4006 s
+  PALACE/Jones rejection, at 1 ms; the 87.6 s twilight rejection, at 10 ms.
 - Accepted islands missed by scan120: approximately 7.1992 s (South, both lunar
   models), 9.8427 s (North K&S), and 13.7884 s (North Jones), with 1 ms references.
   The original measurements are
@@ -119,11 +118,11 @@ Installed-wheel tests exercise ordinary, adaptive, certified and joint-band
 outputs on four civil boundary windows, asserting `native_start <= start < end
 <= native_end` at exported precision.
 
-The near-extremum Zodiacal fixtures retain the exact reviewed radiance thresholds.
-Their four original authoritative medians are frozen in the test instead of being
-recomputed from implementation-dependent partition midpoints. The approximately
-53 ms excursion still requires independent 1 ms confirmation; no threshold or
-boundary tolerance is relaxed. Frame corrections intentionally alter eligibility
+A threshold next to a maximum or a jump is the radiance of the model a fixed time
+away from it, so the case survives a correction of the source brightness. The Zodiacal
+excursion shorter than 1 s still requires independent confirmation, in steps of 50 ms:
+next to a maximum the rounding of the time moves a crossing by about 10 ms. No boundary
+tolerance is relaxed. Frame corrections intentionally alter eligibility
 edges (0.614 ms in the focused fixture); they do not change component radiance formulas.
 The engineering audit compares those changes with the accepted baseline and
 reruns the complete scientific corpus rather than replacing its goldens silently.

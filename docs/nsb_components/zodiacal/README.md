@@ -41,6 +41,7 @@ is:
 UTC time + target direction
   -> target ecliptic latitude and longitude offset from the Sun
   -> Leinert et al. (1998) S10 brightness lookup
+  -> multiply by (r / 1 au)^-2.3, with r the distance from the Earth to the Sun
   -> scale the bundled solar reference spectrum at 500 nm
   -> apply Leinert wavelength reddening
   -> apply the selected atmospheric propagation
@@ -93,23 +94,23 @@ from Leinert Table 19. Because NSB uses its bundled 5772 K analytic Planck solar
 the historical solar spectrum behind that compilation,
 the Table 19 check is a tolerance validation rather than an exact regression.
 
-The current Leinert1998 implementation does not apply the Earth–Sun-distance `r^-2.3`
-modulation. Using Earth's orbital eccentricity (`e` approximately 0.0167), the
-factor `(r / 1 AU)^-2.3` is approximately +4% at perihelion and -4% at
-aphelion, or about 8% peak-to-peak relative to the 1 AU normalization. These
-figures describe only the omitted distance scaling, not the total model error.
+The table holds for an observer at 1 au from the Sun and in the symmetry plane of
+the dust (Leinert et al. 1998, Eq. 14). The Earth moves in both respects.
 
-The seasonal correction associated with the interplanetary-dust symmetry plane
-is also deferred. It changes the directional brightness pattern as Earth moves
-relative to the inclined and offset dust cloud; a robust single percentage is
-not established by the references used for this implementation, so no
-quantitative accuracy claim is made here. Both effects remain explicit
-follow-up work. The current implementation should therefore be treated as a planning model with
-these seasonal approximations, not as a seasonally complete zodiacal-light
-prediction.
+- **Distance to the Sun: applied.** The brightness follows `(r / 1 au)^-2.3`. The
+  Helios probes measured the exponent, −2.3 ± 0.05, between 0.3 and 1 au and from 16°
+  to 160° from the Sun (Leinert et al. 1981). `r` comes from the VSOP87 ephemeris of
+  Siderust. The factor goes from 0.963 in early July to 1.040 in early January, and
+  the uncertainty of the exponent changes it by less than 0.1 %. It applies before the
+  atmosphere, because the Noll extinction depends on the brightness.
+- **Symmetry plane: not applied.** The plane of the dust is inclined to the ecliptic.
+  The brightness near the ecliptic poles changes by about ±10 % during the year, and
+  the effect fades towards the ecliptic (Leinert et al. 1998, Sect. 8.7). The model is
+  therefore a planning model, not a complete seasonal prediction.
 
 ## References and related documentation
 
+- Leinert et al. (1981), *A&A* 103, 177–188: brightness against distance to the Sun.
 - Leinert et al. (1998), *A&AS* 127, 1–99: empirical zodiacal-light table.
 - Noll et al. (2012), *A&A* 543, A92: atmospheric-extinction approximation.
 - [Runtime component overview](../../user-guide/components.md)

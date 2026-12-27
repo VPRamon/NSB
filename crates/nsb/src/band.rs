@@ -543,7 +543,7 @@ mod tests {
                 );
             }
         }
-        // Public scalar reference for Automatic Oxygen (v0.2.0); continuum-only was 0.10387771910979773 at PR271.
+        // Frozen sum of zodiacal light and Automatic Airglow.
         let q = query(
             ComponentMask::ZODIACAL | ComponentMask::AIRGLOW,
             "2023-09-15T05:00:00Z",
@@ -552,8 +552,10 @@ mod tests {
             .integrate_band(&q, Nanometers::new(360.0), Nanometers::new(570.0))
             .unwrap()
             .value();
-        // Automatic Airglow is PALACE Oxygen (v0.2.0); continuum-only golden was 0.10387771910979773.
-        assert!((value - 0.120_065_033_007_601_74).abs() < 1e-14);
+        assert!(
+            (value - 0.119_294_531_829_410_22).abs() < 1e-14,
+            "{value:?}"
+        );
     }
 
     #[test]

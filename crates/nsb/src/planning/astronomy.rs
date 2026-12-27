@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Exact site-wide states shared by targets. No interpolation or time rounding.
-use crate::components::moonlight::MoonlightSky;
-use crate::{units::angular::Radians, Observer};
-use siderust::bodies::Sun;
+use crate::components::{moonlight::MoonlightSky, zodiacal::geometry::SunPosition};
+use crate::Observer;
 use std::{collections::HashMap, sync::RwLock};
 use tempoch::{Time, JD, TT, UTC};
 
@@ -43,7 +42,7 @@ impl<T: Copy> Cache<T> {
 pub(crate) struct AstronomyCache {
     observer: Observer,
     time_data: tempoch::TimeDataStatus,
-    solar: Cache<Radians>,
+    solar: Cache<SunPosition>,
     moon: Cache<MoonlightSky>,
 }
 impl AstronomyCache {
@@ -63,10 +62,9 @@ impl AstronomyCache {
         Ok(())
     }
 
-    pub fn solar(&self, time: Time<UTC>) -> Radians {
-        self.solar.get(time, || {
-            Sun::ecliptic_longitude_geocentric(time.to::<TT>().to::<JD>())
-        })
+    pub fn solar(&self, time: Time<UTC>) -> SunPosition {
+        self.solar
+            .get(time, || SunPosition::at(time.to::<TT>().to::<JD>()))
     }
     pub fn moon(&self, time: Time<UTC>) -> MoonlightSky {
         self.moon

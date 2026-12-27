@@ -8,8 +8,9 @@
 //! and returned through the shared [`crate::NsbComponent`] contract.
 //!
 //! The first-release source model is [`ZodiacalModel::Leinert1998`]: the
-//! Leinert et al. (1998) empirical S10 brightness table, the bundled solar
-//! reference spectrum, and the Leinert wavelength-reddening prescription.
+//! Leinert et al. (1998) empirical S10 brightness table, scaled to the distance
+//! between the Earth and the Sun, the bundled solar reference spectrum, and the
+//! Leinert wavelength-reddening prescription.
 //! [`ZodiacalExtinction::Noll2012Approx`] is the default ground-observer
 //! propagation approximation; [`ZodiacalExtinction::None`] disables that
 //! attenuation without changing the selected scientific source model.
