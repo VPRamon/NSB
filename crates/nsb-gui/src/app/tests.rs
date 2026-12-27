@@ -30,8 +30,7 @@ impl Window {
         window
     }
 
-    /// Draw one frame and count its shapes.
-    fn frame(&mut self, events: Vec<Event>) -> usize {
+    fn draw(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.time += 1.0 / 60.0;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
@@ -40,7 +39,25 @@ impl Window {
             ..RawInput::default()
         };
         let app = &mut self.app;
-        let output = self.ctx.run_ui(input, |ui| app.draw(ui));
+        self.ctx.run_ui(input, |ui| app.draw(ui))
+    }
+
+    fn click_label(&mut self, name: &str) {
+        // Give centred dialogs and grids two passes to measure and reposition.
+        self.frame(vec![]);
+        self.frame(vec![]);
+        let output = self.draw(vec![]);
+        let point = output.shapes.iter().rev().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == name => Some(t.pos + t.galley.size() / 2.),
+            _ => None,
+        });
+        output.drop_without_applying_deltas();
+        self.click(point.unwrap_or_else(|| panic!("no button labelled {name}")));
+    }
+
+    /// Draw one frame and count its shapes.
+    fn frame(&mut self, events: Vec<Event>) -> usize {
+        let output = self.draw(events);
         let shapes = output.shapes.len();
         // No window will ever upload these textures.
         output.drop_without_applying_deltas();
@@ -283,4 +300,36 @@ fn both_themes_draw() {
         window.ctx.set_theme(theme);
         assert!(window.frame(vec![]) > 100);
     }
+}
+
+#[test]
+fn instrument_edits_follow_the_selected_camera_and_persist() {
+    use crate::instrument::{Layout, Library};
+    let mut window = Window::open();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("instruments.json");
+    window.app.instruments.load(Ok(path.clone()));
+    let initial = window.app.scenario().clone();
+    window.click_label("Instruments");
+    assert!(window.app.instruments.visible);
+    window.click_label("Duplicate");
+    window.click_label("Square");
+    window.click_label("Constant");
+    window.click_label("Save");
+    let items = Library::load(&path).unwrap().instruments;
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[1].layout, Layout::Square { side: 7 });
+    assert_eq!(items[1].curve.len(), 2);
+    assert_eq!(window.app.picture.footprint.len(), 28);
+    window.click_label("Edit");
+    window.click_label("Hexagonal");
+    window.click_label("Cancel");
+    assert_eq!(Library::load(&path).unwrap().instruments, items);
+    window.click_label("Delete");
+    window.click_label("Delete");
+    assert_eq!(Library::load(&path).unwrap().instruments, items[..1]);
+    window.click_label("Sky");
+    window.click_label("Field of view");
+    assert!(window.app.picture.footprint.is_empty());
+    assert_eq!(window.app.scenario(), &initial);
 }

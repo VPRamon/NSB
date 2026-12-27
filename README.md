@@ -189,6 +189,9 @@ cargo run --locked --release -p nsb-gui
    target altitude and the maximum Sun altitude. Click an interval to jump to
    its midpoint. The explorer uses the same search as `nsb window`,
    independent of the chart sampling.
+4. Open **Instruments** to try a synthetic telescope or define your own.
+   Inspect the incident rate at the mirror and hover over the camera to
+   compare incident and detected photon rates for each pixel.
 
 **Hatching marks undefined values.** The explorer evaluates astronomical
 night only (Sun below −18°). With the default Oxygen airglow enabled, the

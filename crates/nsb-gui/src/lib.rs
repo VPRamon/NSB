@@ -6,6 +6,7 @@ pub mod app;
 pub mod clock;
 pub mod engine;
 pub mod ephemeris;
+mod instrument;
 pub mod model;
 pub mod scenario;
 pub mod text;

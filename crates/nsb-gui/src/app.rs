@@ -10,6 +10,7 @@ use crate::model::Site;
 use crate::scenario::Scenario;
 use crate::theme;
 use crate::views::dome::SkyPicture;
+use crate::views::instrument::Instruments;
 use crate::views::top_bar::SiteEntry;
 use crate::views::{components, dome, night, top_bar, windows, Results};
 use chrono::{DurationRound, TimeDelta, Utc};
@@ -26,6 +27,7 @@ pub struct NsbApp {
     results: Results,
     sites: Vec<SiteEntry>,
     picture: SkyPicture,
+    instruments: Instruments,
     dragged_threshold: Option<f64>,
     sky: Worker<SkyRequest, SkyUpdate>,
     night: Worker<SeriesKey, NightUpdate>,
@@ -41,7 +43,9 @@ pub struct NsbApp {
 
 impl NsbApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::with_context(&cc.egui_ctx, Utc::now())
+        let mut app = Self::with_context(&cc.egui_ctx, Utc::now());
+        app.instruments.load(crate::instrument::Library::path());
+        app
     }
 
     /// Start at `now` with the default site; also used without a window.
@@ -63,6 +67,7 @@ impl NsbApp {
             results: Results::default(),
             sites,
             picture: SkyPicture::default(),
+            instruments: Instruments::new(Arc::clone(&wake)),
             dragged_threshold: None,
             sky: engine::spawn_sky(Arc::clone(&wake)),
             night: engine::spawn_night(Arc::clone(&wake)),
@@ -155,6 +160,11 @@ impl NsbApp {
         CentralPanel::default()
             .frame(bar.inner_margin(Margin::symmetric(12, 6)))
             .show(ui, |ui| {
+                self.instruments.toolbar(ui, &mut self.picture);
+                if self.instruments.visible {
+                    self.instruments.show(ui, &self.scenario);
+                    return;
+                }
                 dome::show(
                     ui,
                     &mut self.scenario,

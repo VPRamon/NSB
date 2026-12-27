@@ -85,3 +85,11 @@ pub type Result<T> = std::result::Result<T, InstrumentError>;
 fn invalid<T>(message: impl Into<String>) -> Result<T> {
     Err(InstrumentError::Invalid(message.into()))
 }
+
+/// Sky direction at a tangent-plane position from [`Camera::outline`].
+/// Uses the same horizontal basis and projection as the signal evaluator.
+pub fn sky_direction(axis: nsb::HorizontalTarget, position: [f64; 2]) -> nsb::HorizontalTarget {
+    let pointing = [axis.alt(), axis.az()].map(|angle| angle.value().to_radians());
+    let [alt, az] = field::horizontal(pointing, position);
+    nsb::HorizontalTarget::new(alt.to_degrees() * nsb::DEG, az.to_degrees() * nsb::DEG)
+}

@@ -7,6 +7,7 @@
 
 pub mod components;
 pub mod dome;
+pub(crate) mod instrument;
 pub mod night;
 pub mod site_map;
 pub mod top_bar;
