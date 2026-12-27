@@ -8,14 +8,14 @@ Non-goals: This document does not claim site calibration for CTAO-N or CTAO-S.
 The generic `nsb` library does not own CTAO presets in its public API.
 
 NSB distinguishes generic clear-sky fallbacks from named scientific profiles
-through typed `SiteProfile<P>` values, `SiteProfileTag` markers, and
-`CalibrationStatus`. Compile-time marker types carry identity; `NAME` strings are
-metadata only. Profile resolution is an internal concern. Observatory- or
-project-named planning presets such as CTAO North/South define local marker types
-at the application layer (`nsb-presets`) and supply typed profiles to
-`NsbModelConfig::with_site_profile`, which erases the marker internally.
+through `SiteProfile<P>` values and `CalibrationStatus`. Names are metadata only.
+Profile resolution is an internal concern. The CTAO North and South presets are two
+[files](../../crates/nsb/site-profiles) in the
+[format that any observatory can use](../user-guide/observatory-customization.md#the-atmosphere-of-your-site).
+The command line, the desktop explorer and the Python binding read them. The Rust API
+of the core library does not export them.
 
-A site-profile marker is not an observatory identifier. Siderust
+A site profile is not an observatory identifier. Siderust
 observatory/catalog selection answers **where the observer is**; a
 `SiteProfile<P>` answers **which NSB scientific assumptions and evidence-backed
 maturity are used**.
@@ -34,8 +34,8 @@ completed.
 | Profile | Layer | Status | Atmosphere | Airglow |
 | --- | --- | --- | --- | --- |
 | `SiteProfile::<GenericClearSky>::generic_clear_sky()` / `NAME` `generic-clear-sky` | core `nsb` | `GenericFallback` | Pressure derived from observer altitude; default Rayleigh scale height; bundled clear-sky Mie parameters. | Bundled PALACE v1.0 Paranal continuum (`crates/nsb/data/airglow_palace_v1.dat`) and oxygen lines (`crates/nsb/data/airglow_palace_oxygen_v1.json`) with neutral site scale; generic/planning proxy even at Paranal. |
-| CLI `--site-profile cta-north` / marker `CtaNorth`, `NAME` `ctao-north-planning` | `nsb-presets` | `PlanningPreset` | Representative La Palma/ORM-like planning altitude/pressure assumptions, default Rayleigh scale height, Paranal-like bundled Mie parameters. These are scientific assumptions, not CTAO-N/ORM location aliases. | Same bundled airglow with neutral scale; no CTA-N-specific calibration is bundled yet. |
-| CLI `--site-profile cta-south` / marker `CtaSouth`, `NAME` `ctao-south-planning` | `nsb-presets` | `PlanningPreset` | Paranal-like `AtmosphereProfile::EL_PARANAL` planning assumptions. This does not identify the observer as Paranal. | Same bundled airglow with neutral scale; no CTA-S-specific calibration is bundled yet. |
+| CLI `--site-profile cta-north`, name `ctao-north-planning` | `ctao-north-planning.toml` | `PlanningPreset` | 770 hPa, a planning value for the height of La Palma/ORM; the aerosol of Paranal, with optical depth 0.05 at 550 nm and Ångström exponent 1.38. These are scientific assumptions, not CTAO-N/ORM location aliases. | Same bundled airglow with neutral scale; no CTA-N-specific calibration is bundled yet. |
+| CLI `--site-profile cta-south`, name `ctao-south-planning` | `ctao-south-planning.toml` | `PlanningPreset` | 744 hPa and the same aerosol, which are the values of Siderust's `AtmosphereProfile::EL_PARANAL`. This does not identify the observer as Paranal. | Same bundled airglow with neutral scale; no CTA-S-specific calibration is bundled yet. |
 
 Paranal provenance records the empirical lineage of the bundled airglow data. It is
 not evidence that the generic model is automatically calibrated at Paranal or
@@ -43,8 +43,7 @@ that CTAO-S inherits a Paranal calibration.
 
 ## API usage
 
-Application layer: the CLI and the desktop explorer take the CTAO presets from
-`crates/nsb-presets/src/site_profiles.rs`. The moonlight model is a separate choice:
+The moonlight model is a separate choice:
 
 ```rust
 use nsb::{CalibrationStatus, MoonlightModel, NsbEvaluator, NsbModelConfig};
@@ -62,8 +61,8 @@ assert!(!config.is_airglow_site_calibrated());
 let evaluator = NsbEvaluator::with_config(config).unwrap();
 ```
 
-External integrators define their own markers without changing `crates/nsb`, as in the
-example [`custom_observatory`](../../crates/nsb/examples/custom_observatory.rs).
+Other observatories write their own file, as in the example
+[`custom_observatory`](../../crates/nsb/examples/custom_observatory.rs).
 
 Concrete Moonlight evaluator types are internal; normal evaluation goes through
 `NsbEvaluator`. Jones consumes the selected profile's wavelength-resolved
@@ -83,8 +82,7 @@ nsb point --site CTAO-S --site-profile cta-south ...
 ```
 
 The second command selects a planning preset. Neither command claims a calibrated
-CTAO-S Airglow model. In `nsb-cli`, CTAO presets are defined in
-`crates/nsb-presets/src/site_profiles.rs`.
+CTAO-S Airglow model.
 
 ## Maturity invariants
 
@@ -101,8 +99,8 @@ operational inputs. In particular, none of the following can promote a profile t
 
 Those values may change the numerical result or provenance fields. Calibration
 maturity changes only through an explicit scientific profile/evidence path.
-Typed public constructors create only `GenericFallback` or `PlanningPreset`
-profiles; external `SiteProfileTag` implementations cannot construct
+Public constructors and site-profile files create only `GenericFallback` or
+`PlanningPreset` profiles; external `SiteProfileTag` implementations cannot construct
 `Calibrated` through the public API. Airglow template identity and scaling are
 internal because evaluation always uses the bundled continuum; profile `NAME`
 metadata therefore cannot claim a custom or unevaluated Airglow asset.

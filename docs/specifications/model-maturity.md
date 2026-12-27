@@ -19,7 +19,7 @@ site calibration are separate axes.
 | Airglow explicit continuum (`ParanalPalaceV1`) | Generic/planning | Paranal-derived unresolved continuum with broader geometric coverage; custom validated vertical profiles require explicit continuum selection | Planning only |
 | Jones 2013 moonlight | Generic/planning | Spectral computation and deterministic regression cases | Planning only |
 | KS91 moonlight | Published reference | Approximate Johnson-V analytic benchmark | Reference-model use |
-| CTAO-N and CTAO-S | Planning preset | Explicit pressure/aerosol/airglow assumptions selected by application-layer `SiteProfileTag` markers (for example `nsb-cli`), independently of observatory identity | No calibrated-site claim |
+| CTAO-N and CTAO-S | Planning preset | Explicit pressure/aerosol/airglow assumptions selected as a site profile, independently of observatory identity | No calibrated-site claim |
 | Bundled Starlight | Approved compact production product | Exact 300–650 nm map and sidecar admitted through the production registry under an explicit checksum-bound conditional redistribution approval | Only the sidecar/evidence-supported domain; registration is not new calibration |
 | Default Starlight propagation (`SolarShapeFirstOrder`) | Generic clear sky | Independent numerical quadrature and layered-solver comparison; no observational validation | Planning only; an evaluated component is labelled generic clear sky even when its map is a production product |
 | Validated external starlight | Production for the sidecar-declared domain | Runtime integrity, schema, HEALPix, flux evidence, contrast/seam, calibrated photometry, and independent-comparison contract | Yes, only as justified by the reviewed external evidence |
@@ -36,8 +36,8 @@ even under generic or CTAO planning site profiles. The profile's own
 
 Public typed profile construction is fail-closed with respect to maturity:
 `SiteProfile::<GenericClearSky>::generic_clear_sky()` produces
-`GenericFallback`, `SiteProfile::<P>::planning(...)` produces
-`PlanningPreset` for any external marker `P`, and the public API does not expose
+`GenericFallback`, `SiteProfile::<P>::planning(...)`, `SiteProfile::custom(...)` and
+site-profile files produce `PlanningPreset`, and the public API does not expose
 a path to construct `CalibrationStatus::Calibrated` through caller-defined tags.
 A profile therefore cannot promote its own component metadata to `Production`
 merely by supplying atmospheric parameters or a custom `NAME` string. Airglow

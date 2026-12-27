@@ -4,6 +4,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use super::selectors::PySiteProfile;
+use crate::site::{CustomSite, SiteProfile};
 use crate::{
     AirglowModel, AirglowSelection, MoonlightModel, NsbModelConfig, StarlightExtinction,
     StarlightSpectrum, ZodiacalExtinction,
@@ -19,7 +20,8 @@ impl NsbModelConfig {
 
     #[pyo3(name = "with_site_profile")]
     fn py_with_site_profile(&self, profile: PySiteProfile) -> Self {
-        profile.apply(self.clone())
+        self.clone()
+            .with_site_profile(SiteProfile::<CustomSite>::from_config(profile.0))
     }
 
     #[pyo3(name = "with_moonlight_model")]
@@ -73,13 +75,8 @@ impl NsbModelConfig {
     }
 
     #[getter(site_profile)]
-    fn py_site_profile(&self) -> PyResult<PySiteProfile> {
-        PySiteProfile::from_name(self.site_profile_name()).ok_or_else(|| {
-            PyValueError::new_err(format!(
-                "site profile '{}' has no Python application-layer selector",
-                self.site_profile_name()
-            ))
-        })
+    fn py_site_profile(&self) -> PySiteProfile {
+        PySiteProfile(self.site_profile().clone())
     }
 
     #[getter(moonlight_model)]

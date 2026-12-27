@@ -64,10 +64,8 @@ impl AtmosphericConditions {
     /// parameters use the generic Paranal-like clear-sky values available from
     /// Siderust. This is not a named-site calibration.
     pub fn generic_clear_sky(location: Geodetic<ECEF>) -> Self {
-        let altitude_m = location.height.value().max(0.0);
-        let pressure = 1013.25 * (-altitude_m / 8_400.0).exp();
         Self {
-            surface_pressure: Hectopascals::new(pressure),
+            surface_pressure: generic_pressure(location),
             rayleigh_scale_height: DEFAULT_SCALE_HEIGHT,
             mie_params: MieParams::PARANAL,
         }
@@ -108,6 +106,12 @@ impl AtmosphericConditions {
         }
         validate_positive_finite(mie.lambda_ref.value(), "Mie reference wavelength")
     }
+}
+
+/// Average pressure at the height of a place.
+pub(super) fn generic_pressure(location: Geodetic<ECEF>) -> Hectopascals {
+    let altitude_m = location.height.value().max(0.0);
+    Hectopascals::new(1013.25 * (-altitude_m / 8_400.0).exp())
 }
 
 fn validate_positive_finite(value: f64, field: &str) -> Result<()> {

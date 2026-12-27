@@ -27,6 +27,8 @@ def python_result(document, case):
     config = (nsb.NsbModelConfig.generic_clear_sky()
               .with_airglow_model(nsb.AirglowModel.PARANAL_PALACE_V1)
               .with_solar_radio_flux_sfu(case["sfu"]))
+    if "site_profile_toml" in case:
+        config = config.with_site_profile(nsb.SiteProfile.from_toml(case["site_profile_toml"]))
     evaluator = nsb.NsbEvaluator(config)
     mask = nsb.ComponentMask.ZODIACAL & nsb.ComponentMask.AIRGLOW
     for name in case["components"]:
@@ -43,13 +45,17 @@ def python_result(document, case):
                       [(300, 650), (300, 450.25), (450.25, 650), (360, 570)]]}
 
 
-def cli_arguments(binary, document, case):
+def cli_arguments(binary, document, case, folder):
     observer, target = document["observer"], document["target"]
+    profile = "generic-clear-sky"
+    if "site_profile_toml" in case:
+        profile = str(folder / "site-profile.toml")
+        Path(profile).write_text(case["site_profile_toml"])
     return [binary, "--format", "json", "point", "--time", document["time"],
             "--lon", str(observer["lon"]), "--lat", str(observer["lat"]),
             "--height", str(observer["height"]), "--ra", str(target["ra"]),
             "--dec", str(target["dec"]), "--components", ",".join(case["components"]),
-            "--site-profile", "generic-clear-sky", "--airglow-model", "paranal-palace-v1",
+            "--site-profile", profile, "--airglow-model", "paranal-palace-v1",
             "--solar-radio-flux-sfu", str(case["sfu"]), "--moonlight-model", "jones2013",
             "--zodiacal-extinction", "noll2012"]
 
@@ -77,13 +83,13 @@ def interfaces(tmp_path_factory):
     return outside, document, rust, expected, binary
 
 
-@pytest.mark.parametrize("index", range(9))
+@pytest.mark.parametrize("index", range(10))
 def test_common_interfaces(interfaces, index):
     outside, document, rust, expected, binary = interfaces
     case, native, reference = document["cases"][index], rust[index], expected[index]
     python = python_result(document, case)
     assert python == python_result(document, case), "Python nondeterminism"
-    args = cli_arguments(binary, document, case)
+    args = cli_arguments(binary, document, case, outside)
     raw = subprocess.check_output(args, cwd=outside, text=True)
     assert raw == subprocess.check_output(args, cwd=outside, text=True), "CLI nondeterminism"
     raw = json.loads(raw)
@@ -110,7 +116,7 @@ def test_zero_solar_flux_rejected(interfaces):
     outside, document, _, _, binary = interfaces
     invalid = json.loads(json.dumps(document))
     invalid["cases"][0]["sfu"] = 0.0
-    result = subprocess.run(cli_arguments(binary, invalid, invalid["cases"][0]),
+    result = subprocess.run(cli_arguments(binary, invalid, invalid["cases"][0], outside),
                             cwd=outside, text=True, capture_output=True)
     assert result.returncode != 0, "CLI accepted zero solar flux"
     with pytest.raises((nsb.NsbError, ValueError)):

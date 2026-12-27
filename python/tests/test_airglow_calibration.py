@@ -19,6 +19,7 @@ def test_registered_artifact_load_and_experimental_oxygen(producer):
     config = nsb.NsbModelConfig.generic_clear_sky().with_solar_radio_flux_sfu(100)
     fitted = config.with_airglow_calibration_toml(raw)
     assert not fitted.is_airglow_site_calibrated
+    assert fitted.site_profile.as_str() == "synthetic-paranal-continuum-v1"
     query = nsb.PointQuery(
         siderust.Observer(lon_deg=-70.4044, lat_deg=-24.6275, height_m=2635),
         datetime(2023, 9, 4, 1, 48, tzinfo=timezone.utc),

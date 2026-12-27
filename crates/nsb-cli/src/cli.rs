@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::logging::LogLevel;
+use anyhow::Context;
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use std::path::PathBuf;
+use nsb::{NsbModelConfig, SiteProfile};
+use nsb_presets::site_profiles;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 #[derive(Debug, Parser)]
 #[command(name = "nsb")]
@@ -119,26 +123,44 @@ pub enum StarlightExtinctionArg {
     None,
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
+/// The atmosphere of the site: a built-in profile or a TOML file.
+#[derive(Debug, Clone)]
 pub enum SiteProfileArg {
-    GenericClearSky,
-    CtaNorth,
-    CtaSouth,
+    BuiltIn(String),
+    File(PathBuf),
+}
+
+impl FromStr for SiteProfileArg {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, String> {
+        if Path::new(value).extension().is_some_and(|it| it == "toml") {
+            Ok(Self::File(value.into()))
+        } else if site_profiles::NAMES.contains(&value) {
+            Ok(Self::BuiltIn(value.to_owned()))
+        } else {
+            Err(format!(
+                "use {} or the path of a .toml file",
+                site_profiles::NAMES.join(", ")
+            ))
+        }
+    }
 }
 
 impl SiteProfileArg {
-    /// Apply this runtime selector by constructing its typed scientific profile.
-    ///
-    /// CTAO presets live in the CLI application layer; the core `nsb` crate does
-    /// not own observatory/project catalogs.
-    pub fn apply(self, config: nsb::NsbModelConfig) -> nsb::NsbModelConfig {
-        let name = match self {
-            Self::GenericClearSky => nsb_presets::site_profiles::GENERIC_CLEAR_SKY,
-            Self::CtaNorth => nsb_presets::site_profiles::CTA_NORTH,
-            Self::CtaSouth => nsb_presets::site_profiles::CTA_SOUTH,
-        };
-        nsb_presets::site_profiles::apply(config, name)
-            .expect("CLI SiteProfileArg variants map to known application-layer profiles")
+    /// Select this profile. Observatory names stay in the application layer.
+    pub fn apply(&self, config: NsbModelConfig) -> anyhow::Result<NsbModelConfig> {
+        match self {
+            Self::BuiltIn(name) => Ok(site_profiles::apply(config, name)
+                .expect("the parser admits only the names of built-in profiles")),
+            Self::File(path) => {
+                let text = std::fs::read_to_string(path)
+                    .with_context(|| format!("read site profile {}", path.display()))?;
+                let profile = SiteProfile::from_toml(&text)
+                    .with_context(|| format!("invalid site profile {}", path.display()))?;
+                Ok(config.with_site_profile(profile))
+            }
+        }
     }
 }
 
@@ -150,8 +172,9 @@ pub struct ModelArgs {
     #[arg(long, default_value = "all")]
     pub components: String,
 
-    /// NSB scientific assumptions, selected independently of observatory location.
-    #[arg(long, value_enum, default_value_t = SiteProfileArg::GenericClearSky)]
+    /// Atmosphere of the site, selected independently of its location:
+    /// generic-clear-sky, cta-north, cta-south, or a TOML file with your own values.
+    #[arg(long, value_name = "NAME|FILE.toml", default_value = site_profiles::GENERIC_CLEAR_SKY)]
     pub site_profile: SiteProfileArg,
 
     /// Production starlight HEALPix CSV override selected with starlight.

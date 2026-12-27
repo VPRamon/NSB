@@ -10,7 +10,7 @@ assumptions are used**.
 | Concern | Owner | Selected by |
 | --- | --- | --- |
 | Observatory location | Siderust `Observatory` / `ObservatoryCatalog` | `--site`, `--observatory-catalog`, or `--lon/--lat/--height` |
-| NSB scientific assumptions | NSB `SiteProfile` | `--site-profile` (default `generic-clear-sky`) |
+| NSB scientific assumptions | NSB `SiteProfile` | `--site-profile` with a built-in name or a [TOML file](#the-atmosphere-of-your-site) (default `generic-clear-sky`) |
 
 Supplying observatory coordinates is straightforward; claiming a site-calibrated
 model requires explicit data, provenance, validation, and code-level admission.
@@ -125,13 +125,59 @@ command. NSB aliases are applied only when their target name exists in the
 active catalog. Custom observatories default to `generic-clear-sky` unless
 `--site-profile` is set.
 
-A Rust application defines its own marker type, which names the profile, and gives the
-atmosphere with a note about its origin. The example
-[`custom_observatory`](../../crates/nsb/examples/custom_observatory.rs) compares such a
+### The atmosphere of your site
+
+A second file gives the pressure and the aerosol. Airglow, starlight and the default
+moonlight model use them. The zodiacal light has its own published fit for Cerro
+Paranal and does not.
+
+```toml
+schema_version = 1
+name = "my-observatory-clear"
+provenance = "Barometer and sun photometer of the site, clear nights of 2025."
+surface_pressure_hpa = 920.0
+
+[aerosol]
+optical_depth = 0.12
+wavelength_nm = 550.0
+angstrom_exponent = 1.3
+```
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `schema_version` | Version of this format | 1 |
+| `name` | Name of the profile in the results | Lowercase letters, digits and single hyphens; not `generic-clear-sky` |
+| `provenance` | Where the values come from and which conditions they describe | Not empty |
+| `surface_pressure_hpa` | Pressure at the site, not reduced to sea level. Without it, NSB takes the average pressure at the height of the observer | 300–1100 |
+| `aerosol.optical_depth` | Vertical optical depth τ₀ of the aerosol at `wavelength_nm` | 0–10 |
+| `aerosol.wavelength_nm` | Wavelength λ₀ of that optical depth | 300–2500 |
+| `aerosol.angstrom_exponent` | α in τ(λ) = τ₀ (λ / λ₀)^−α. It is positive when the aerosol dims the blue more than the red | −1 to 4 |
+
+The [AERONET](https://aeronet.gsfc.nasa.gov/) network publishes these aerosol values
+for many places. An unknown field, a missing one or a value outside its limits is an
+error. Results carry the name, the note and the values, so you can see which
+atmosphere produced them.
+
+```bash
+nsb point \
+  --time 2026-01-19T23:00:00Z \
+  --site "My Observatory" \
+  --observatory-catalog observatories.toml \
+  --site-profile my-observatory-clear.toml \
+  --ra 83.6331 \
+  --dec 22.0145
+```
+
+Rust and Python read the same text with `SiteProfile::from_toml(&text)` and
+`nsb.SiteProfile.from_toml(text)`, or take the values as arguments:
+`SiteProfile::custom(…)` and `nsb.SiteProfile(…)`. The example
+[`custom_observatory`](../../crates/nsb/examples/custom_observatory.rs) compares an own
 profile with the generic one.
 
-The CTAO presets are built in the same way in
-`crates/nsb-presets/src/site_profiles.rs`. See
+Such a profile is a planning preset. It describes the air above the site, and it does
+not calibrate the airglow, which takes measurements: see Level 6.
+
+The CTAO presets are [files in the same format](../../crates/nsb/site-profiles). See
 [CTAO site-profile assumptions](../specifications/ctao-site-profiles.md)
 for their pressure, aerosol, and airglow limitations.
 
@@ -237,10 +283,10 @@ validation, and packaging. Start with the
 
 ## Current limitations
 
-- The CLI can generate and validate a TOML configuration template, but point and
-  window commands do not yet execute directly from a `--config` file.
 - Arbitrary coordinates and all named/custom observatories use generic
   clear-sky assumptions unless `--site-profile` is selected explicitly.
+- The aerosol of a site-profile file is one power law, and its scattering phase
+  function is the same for every site.
 - The CTAO planning profiles are planning presets, not calibrated products.
 - Registered Airglow continuum fits use `--airglow-calibration`; arbitrary
   atmospheric fitting and trusted maturity promotion remain unsupported.

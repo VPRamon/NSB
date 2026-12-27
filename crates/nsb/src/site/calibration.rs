@@ -336,7 +336,7 @@ fn validate_identifier(value: &str, field: &str) -> Result<(), SiteCalibrationAs
     Ok(())
 }
 
-fn is_stable_identifier(value: &str) -> bool {
+pub(super) fn is_stable_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.split('-').all(|part| {
             !part.is_empty()

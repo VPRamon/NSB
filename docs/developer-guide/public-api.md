@@ -58,7 +58,7 @@ Typical imports from the crate root:
 | Point evaluation | `NsbEvaluator`, `PointQuery`, `ComponentMask`, `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`, `DEG` |
 | Threshold / window search | `ThresholdQuery`, `ThresholdQueryResult`, `SiteWindowContext` |
 | Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `StarlightExtinction`, `StarlightPropagation`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
-| Site profiles | `SiteProfile::<GenericClearSky>::generic_clear_sky()`, `SiteProfile::<P>::planning(...)` with caller-defined `P: SiteProfileTag`; `AtmosphericConditions` under `nsb::site` |
+| Site profiles | `SiteProfile::<GenericClearSky>::generic_clear_sky()`, `SiteProfile::<P>::planning(...)` with caller-defined `P: SiteProfileTag`, `SiteProfile::custom(...)` and `SiteProfile::from_toml(...)` with a run-time name; `AtmosphericConditions` and `CustomSite` under `nsb::site` |
 | Scientific maturity | `NsbComponentMetadata`, `ComponentCalibrationStatus`, `BandDiagnostic` |
 | Errors | `NsbError`, `Result` |
 
@@ -331,6 +331,10 @@ maturity.
 Construct profiles with
 `SiteProfile::<GenericClearSky>::generic_clear_sky()` or
 `SiteProfile::<P>::planning(representative_altitude, atmosphere, provenance)`.
+When the name is known only at run time, `SiteProfile::from_toml(text)` reads the
+[site-profile file](../user-guide/observatory-customization.md#the-atmosphere-of-your-site)
+and `SiteProfile::custom(name, surface_pressure, aerosol, provenance)` takes the same
+values with their types. Both give a `SiteProfile<CustomSite>`.
 The planning constructor validates finite altitude, physical atmospheric inputs
 (including pressure), and non-empty provenance, returning `Result`. Attach a
 profile through `NsbModelConfig::with_site_profile`, which type-erases internally;
@@ -340,9 +344,9 @@ Public constructors produce only `CalibrationStatus::GenericFallback` or
 `PlanningPreset`. External markers cannot construct
 `CalibrationStatus::Calibrated` through the public API: a profile cannot promote
 its own evaluator metadata to production. A future calibrated path must connect
-to the repository's evidence/admission contract. Observatory-named presets (CTAO
-North/South, Python `SiteProfile`, and similar) live in application layers with
-local `SiteProfileTag` implementations (for example `nsb-cli`).
+to the repository's evidence/admission contract. The CTAO North/South presets are
+site-profile files that the applications and the Python binding read. The Rust API of
+the core crate does not export them.
 
 Profile resolution, resolved atmosphere, and Airglow template selection remain
 internal. Evaluation always uses the bundled Paranal-derived continuum; profile
