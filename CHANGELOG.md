@@ -160,6 +160,9 @@ tag-triggered publication workflow succeeds.
 - Window search no longer stops with "unresolved fit" when a fixed direction enters
   another cell of a map at an instant that no cut marked. It now finds the jump itself.
   5 of 2,000 random one-night searches failed.
+- A window search can cross the steps that UTC took at some midnights until 1972. With
+  airglow it stopped with "solar activity needs a UTC calendar date". An evaluation at an
+  instant inside a step panicked.
 - The statistical uncertainty of default Starlight is smaller. Independent errors of
   the map pixels were added as if they were one shared error, which made that of the
   sky mean 61 times too large: 1.03 % instead of 0.017 %. Systematic uncertainties

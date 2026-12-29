@@ -19,8 +19,9 @@ use crate::components::starlight::StarlightSky;
 use crate::components::sun::SunPosition;
 use crate::error::Result;
 use crate::site::air_column::AirColumn;
-use crate::solar_activity::{resolve_f107, ResolvedSolarActivity};
+use crate::solar_activity::{resolve_at, ResolvedSolarActivity};
 use crate::spectra::{BandLight, BAND};
+use crate::time_range::{civil_time, validate_time};
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use std::cell::LazyCell;
@@ -92,7 +93,7 @@ impl NsbEvaluator {
         components: ComponentMask,
     ) -> Result<Sky> {
         validate_observer(observer)?;
-        crate::time_range::validate_time(time)?;
+        validate_time(time)?;
         let has = |component| components.contains(component);
         let jd = time.to::<TT>().to::<JD>();
         let orientation = Orientation::at(observer, jd);
@@ -100,11 +101,12 @@ impl NsbEvaluator {
         let sun = LazyCell::new(|| SunPosition::at(jd));
         let starlight = has(ComponentMask::STARLIGHT).then(|| self.starlight_over(&orientation));
         let airglow = has(ComponentMask::AIRGLOW).then(|| {
-            let solar = resolve_f107(time, self.config().solar_activity())?;
+            let civil = civil_time(time)?;
+            let solar = resolve_at(civil, self.config().solar_activity())?;
             Ok::<_, crate::NsbError>(AirglowSky {
                 model: self.airglow_at(observer, &air),
                 now: AirglowMoment {
-                    time,
+                    civil,
                     solar_radio_flux: solar.value,
                     night: is_airglow_night(sun.seen_from(&orientation)),
                 },

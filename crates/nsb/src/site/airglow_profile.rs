@@ -14,8 +14,9 @@ use crate::components::airglow::{
 };
 use crate::components::sun::SunPosition;
 use crate::evaluator::Orientation;
+use crate::time_range::{civil_time, validate_time};
 use crate::{NsbError, Result, SolarFluxUnits, Target};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use siderust::coordinates::{centers::Geodetic, frames::ECEF};
 use siderust::qtty::{Degrees, Hectopascals, Kilometers, Meters, Nanometers, OpticalDepths};
@@ -246,7 +247,7 @@ impl AirglowCalibrationProfile {
         if reserved.len() != request.reserved_nights.len()
             || reserved
                 .iter()
-                .any(|n| chrono::NaiveDate::parse_from_str(n, "%Y-%m-%d").is_err())
+                .any(|n| NaiveDate::parse_from_str(n, "%Y-%m-%d").is_err())
         {
             return Err(invalid("invalid/duplicate reserved nights"));
         }
@@ -281,7 +282,8 @@ impl AirglowCalibrationProfile {
             }
             let time = Time::<UTC>::try_from_chrono(dt.with_timezone(&Utc))
                 .map_err(|e| invalid(e.to_string()))?;
-            crate::time_range::validate_time(time)?;
+            validate_time(time)?;
+            let civil = civil_time(time)?;
             let target = Target::new(Degrees::new(o.ra_deg), Degrees::new(o.dec_deg));
             let jd = time.to::<TT>().to::<JD>();
             let orientation = Orientation::at(d.observer(), jd);
@@ -289,13 +291,13 @@ impl AirglowCalibrationProfile {
             validate_query(
                 d,
                 d.observer(),
-                time,
+                civil.date(),
                 altitude,
                 o.solar_flux_sfu,
                 o.wavelength_nm,
             )?;
             let now = AirglowMoment {
-                time,
+                civil,
                 solar_radio_flux: SolarFluxUnits::new(o.solar_flux_sfu),
                 night: is_airglow_night(SunPosition::at(jd).seen_from(&orientation)),
             };
@@ -456,7 +458,7 @@ impl AirglowCalibrationProfile {
     pub(crate) fn validate_query(
         &self,
         observer: Geodetic<ECEF>,
-        time: Time<UTC>,
+        date: NaiveDate,
         altitude: Degrees,
         solar: f64,
         band: [f64; 2],
@@ -464,7 +466,7 @@ impl AirglowCalibrationProfile {
         validate_query(
             &self.artifact.request.definition,
             observer,
-            time,
+            date,
             altitude,
             solar,
             band,
@@ -475,22 +477,18 @@ impl AirglowCalibrationProfile {
 fn validate_query(
     d: &AirglowCalibrationDefinition,
     observer: Geodetic<ECEF>,
-    time: Time<UTC>,
+    date: NaiveDate,
     altitude: Degrees,
     solar: f64,
     band: [f64; 2],
 ) -> Result<()> {
     let expected = d.observer();
-    let date = time
-        .to_chrono()
-        .ok_or_else(|| invalid("unrepresentable calibration date"))?
-        .date_naive();
     let zenith_domain =
         ValidatedZenithDomain::new(Degrees::new(0.), Degrees::new(d.max_zenith_deg));
     let v = &d.evidence.validity;
-    let from = chrono::NaiveDate::parse_from_str(&v.valid_from, "%Y-%m-%d")
-        .map_err(|e| invalid(e.to_string()))?;
-    let through = chrono::NaiveDate::parse_from_str(&v.valid_through, "%Y-%m-%d")
+    let from =
+        NaiveDate::parse_from_str(&v.valid_from, "%Y-%m-%d").map_err(|e| invalid(e.to_string()))?;
+    let through = NaiveDate::parse_from_str(&v.valid_through, "%Y-%m-%d")
         .map_err(|e| invalid(e.to_string()))?;
     if (observer.lon.value() - expected.lon.value()).abs() > 1.0e-6
         || (observer.lat.value() - expected.lat.value()).abs() > 1.0e-6

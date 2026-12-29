@@ -5,7 +5,6 @@
 use super::target::{HorizontalTarget, TargetDirection};
 use super::{Observer, Target};
 use siderust::affn::Rotation3;
-use siderust::astro::earth_rotation::jd_ut1_from_tt_eop;
 use siderust::astro::nutation::nutation_iau2000b;
 use siderust::astro::precession::precession_nutation_matrix;
 use siderust::astro::sidereal::gast_iau2006;
@@ -13,9 +12,10 @@ use siderust::coordinates::cartesian::{Direction, Position};
 use siderust::coordinates::centers::{Geocentric, Topocentric};
 use siderust::coordinates::frames::{EclipticMeanJ2000, EquatorialMeanJ2000, Horizontal, ICRS};
 use siderust::coordinates::spherical;
-use siderust::coordinates::transform::{AstroContext, TransformFrame};
+use siderust::coordinates::transform::TransformFrame;
 use siderust::qtty::{LengthUnit, Meter, Meters, Radian, Radians};
 use siderust::time::JulianDate;
+use tempoch::{TimeContext, UT1};
 
 /// Turns of the Earth among the stars in one day of UT1 (IAU 2000 Resolution B1.8).
 const TURNS_PER_DAY: f64 = 1.002_737_811_911_354_5;
@@ -39,8 +39,10 @@ impl Orientation {
     pub(crate) fn at(observer: Observer, time: JulianDate) -> Self {
         let nutation = nutation_iau2000b(time);
         let equator_of_date = precession_nutation_matrix(time, nutation.dpsi, nutation.deps);
-        let context: AstroContext = AstroContext::default();
-        let ut1 = jd_ut1_from_tt_eop(time, &context.eop_at_tt(time));
+        // Straight from TT: an instant inside a step of early UTC has no UTC date.
+        let ut1 = time
+            .to_with::<UT1>(&TimeContext::with_builtin_eop())
+            .expect("queries end before the UT1 predictions");
         let greenwich = gast_iau2006(ut1, time, nutation.dpsi, nutation.mean_obliquity);
         // Sidereal time takes the date as one number, which has a resolution of 40 µs.
         let rest = ut1 - tempoch::JulianDate::new(ut1.raw().value());

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::{bundled_f107_store, resolve_f107, F107Store, SolarActivitySource};
+use super::{bundled_f107_store, resolve_at, F107Store, SolarActivitySource};
 use crate::components::airglow::units::SolarFluxUnits;
-use chrono::{DateTime, NaiveDate};
+use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use tempoch::{Time, UTC};
@@ -44,8 +44,8 @@ impl SolarActivityValueCache {
         &self.transitions
     }
 
-    pub(crate) fn value_at(&self, time: Time<UTC>) -> crate::Result<SolarFluxUnits> {
-        let date = super::resolve::civil_time(time)?.date();
+    pub(crate) fn value_at(&self, civil: NaiveDateTime) -> crate::Result<SolarFluxUnits> {
+        let date = civil.date();
         if !self.volatile_dates.contains(&date) {
             if let Some(value) = self
                 .values
@@ -56,7 +56,7 @@ impl SolarActivityValueCache {
                 return Ok(*value);
             }
         }
-        let value = resolve_f107(time, &self.source)?.value;
+        let value = resolve_at(civil, &self.source)?.value;
         if !self.volatile_dates.contains(&date) {
             self.values
                 .write()
@@ -127,10 +127,10 @@ mod tests {
         let mut checked_stable = false;
 
         for hour in (0..365 * 24).step_by(6) {
-            let time = Time::<UTC>::from_chrono(start + Duration::hours(hour));
-            let date = time.to_chrono().unwrap().date_naive();
-            let cached = cache.value_at(time).unwrap();
-            let exact = resolve_f107(time, &source).unwrap().value;
+            let civil = (start + Duration::hours(hour)).naive_utc();
+            let date = civil.date();
+            let cached = cache.value_at(civil).unwrap();
+            let exact = resolve_at(civil, &source).unwrap().value;
             assert_eq!(cached, exact, "cache changed F10.7 at {date}");
             checked_transition |= transitions.contains(&date);
             checked_stable |= !transitions.contains(&date);

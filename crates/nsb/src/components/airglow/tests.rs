@@ -162,16 +162,12 @@ fn scale_changes_result() {
 fn palace_month_changes_with_longitude_near_month_boundary() {
     // PALACE uses local-solar month derived from longitude; pick a
     // time where the observer-local month crosses the March/April boundary.
-    let time = t("2023-03-31T18:00:00Z");
+    let civil = "2023-03-31T18:00:00".parse().unwrap();
     let east = Geodetic::new_raw(Degrees::new(179.0), Degrees::new(0.0), Meters::new(0.0));
     let west = Geodetic::new_raw(Degrees::new(-179.0), Degrees::new(0.0), Meters::new(0.0));
 
-    let east_season = super::temporal::palace_climatology_coordinates(time, east)
-        .unwrap()
-        .0;
-    let west_season = super::temporal::palace_climatology_coordinates(time, west)
-        .unwrap()
-        .0;
+    let (east_season, _) = super::temporal::palace_climatology_coordinates(civil, east);
+    let (west_season, _) = super::temporal::palace_climatology_coordinates(civil, west);
 
     assert_ne!(east_season, west_season);
     assert_eq!(west_season, 3);

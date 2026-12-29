@@ -255,7 +255,7 @@ pub(super) fn reference(
     step: f64,
 ) -> Vec<Interval<Mjd>> {
     let mut out = Vec::new();
-    for w in super::filters::threshold_windows(prepared) {
+    for w in super::filters::threshold_windows(prepared).unwrap() {
         let above = super::reference_scan::above_threshold_periods_precise(
             w,
             Days::new(step / 86400.0),
@@ -448,7 +448,8 @@ fn adaptive_f107_issuance_and_local_month_regimes_are_partitioned() {
     let local = crate::components::airglow::temporal::palace_climatology_boundaries_for_window(
         p.tt_window,
         p.observer,
-    );
+    )
+    .unwrap();
     let nights = p.night_periods.as_ref().unwrap();
     for boundary in local
         .into_iter()
@@ -1316,6 +1317,7 @@ fn adaptive_rejects_eighty_seven_seconds_that_a_scan_accepts() {
     // The sky brightens until the change of hour, and then it drops.
     let too_bright = Seconds::new(87.6);
     let hour = filters::threshold_windows(&p)
+        .unwrap()
         .into_iter()
         .filter(|w| ((w.length().value() * 86_400.0) - 3_600.0).abs() < 0.001)
         .find(|w| {
@@ -1335,7 +1337,7 @@ fn adaptive_rejects_eighty_seven_seconds_that_a_scan_accepts() {
         .collect();
     // The last step of this scan is 90 s long. It keeps the convention of the old search.
     let mut coarse = Vec::new();
-    for w in filters::threshold_windows(&p) {
+    for w in filters::threshold_windows(&p).unwrap() {
         let above = super::reference_scan::above_threshold_periods(
             w,
             Days::new(130.0 / 86400.0),
@@ -1569,6 +1571,7 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
         // Keep the original physical partition and grid phase: this reproduces
         // each annual scan120 miss without scanning the rest of the year.
         let legacy: Vec<_> = super::filters::threshold_windows(&p)
+            .unwrap()
             .into_iter()
             .filter(|w| w.start < expected.end && w.end > expected.start)
             .collect();

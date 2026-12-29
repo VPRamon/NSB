@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::evaluator::HorizontalTarget;
+use crate::time_range::civil_time;
 use crate::units::angular::Degrees;
-use chrono::{Datelike, Timelike};
+use crate::Result;
+use chrono::{Datelike, NaiveDateTime, TimeDelta, Timelike};
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
@@ -23,10 +25,10 @@ pub(crate) const HIGHEST_SUN: Degrees = Degrees::new(-10.0);
 /// at the observer longitude. Bins 1..=12 cover 18:00..06:00; night samples outside
 /// that interval use the nearest endpoint bin.
 pub(crate) fn palace_climatology_coordinates(
-    time: Time<UTC>,
+    civil: NaiveDateTime,
     location: Geodetic<ECEF>,
-) -> Option<(u32, usize)> {
-    let dt = observer_local_mean_solar_datetime(time, location)?;
+) -> (u32, usize) {
+    let dt = civil + local_mean_solar_offset(location);
     let hour = dt.hour();
     let bin = match hour {
         18..=23 => (hour - 17) as usize,
@@ -35,7 +37,7 @@ pub(crate) fn palace_climatology_coordinates(
         12..=17 => 1,
         _ => unreachable!("chrono hour is always 0..=23"),
     };
-    Some((dt.month(), bin))
+    (dt.month(), bin)
 }
 
 /// Return every local-mean-solar hour boundary strictly inside a TT window.
@@ -46,39 +48,20 @@ pub(crate) fn palace_climatology_coordinates(
 pub(crate) fn palace_climatology_boundaries_for_window(
     window: TimePeriod<ModifiedJulianDate>,
     location: Geodetic<ECEF>,
-) -> Vec<ModifiedJulianDate> {
-    if window.start >= window.end {
-        return Vec::new();
-    }
-
-    let start_utc = Time::<TT>::from(window.start).to::<UTC>();
-    let end_utc = Time::<TT>::from(window.end).to::<UTC>();
-    let Some(start_local) = observer_local_mean_solar_datetime(start_utc, location) else {
-        return Vec::new();
+) -> Result<Vec<ModifiedJulianDate>> {
+    let offset = local_mean_solar_offset(location);
+    let local = |edge: ModifiedJulianDate| -> Result<NaiveDateTime> {
+        Ok(civil_time(Time::<TT>::from(edge).to::<UTC>())? + offset)
     };
-    let Some(end_local) = observer_local_mean_solar_datetime(end_utc, location) else {
-        return Vec::new();
-    };
-    let Some(mut boundary_local) = start_local
-        .with_minute(0)
-        .and_then(|dt| dt.with_second(0))
-        .and_then(|dt| dt.with_nanosecond(0))
-    else {
-        return Vec::new();
-    };
-    if boundary_local <= start_local {
-        boundary_local += chrono::Duration::hours(1);
-    }
-
-    let offset_seconds = local_mean_solar_offset_seconds(location);
-    let mut boundaries = Vec::new();
-    while boundary_local < end_local {
-        let boundary_utc =
-            Time::<UTC>::from_chrono(boundary_local - chrono::Duration::seconds(offset_seconds));
-        boundaries.push(utc_time_to_tt_mjd(boundary_utc));
-        boundary_local += chrono::Duration::hours(1);
-    }
-    boundaries
+    let (start, end) = (local(window.start)?, local(window.end)?);
+    let hour = start.date().and_hms_opt(start.hour(), 0, 0);
+    let hour = hour.expect("the hour of a time of day");
+    Ok((1..)
+        .map(|i| hour + TimeDelta::hours(i))
+        .take_while(|&boundary| boundary < end)
+        .map(|boundary| Time::<UTC>::from_chrono((boundary - offset).and_utc()))
+        .map(utc_time_to_tt_mjd)
+        .collect())
 }
 
 /// Whether an observer sees the Sun low enough for airglow to be evaluated.
@@ -90,38 +73,23 @@ fn utc_time_to_tt_mjd(time: Time<UTC>) -> ModifiedJulianDate {
     ModifiedJulianDate::from(time.to::<TT>().to::<MJD>())
 }
 
-fn local_mean_solar_offset_seconds(location: Geodetic<ECEF>) -> i64 {
-    (location.lon.value() / 15.0 * 3600.0).round() as i64
-}
-
-fn observer_local_mean_solar_datetime(
-    time: Time<UTC>,
-    location: Geodetic<ECEF>,
-) -> Option<chrono::DateTime<chrono::Utc>> {
-    let dt = time.to_chrono()?;
-    Some(dt + chrono::Duration::seconds(local_mean_solar_offset_seconds(location)))
+/// How far the mean solar clock of a place is ahead of UTC.
+fn local_mean_solar_offset(location: Geodetic<ECEF>) -> TimeDelta {
+    TimeDelta::seconds((location.lon.value() / 15.0 * 3600.0).round() as i64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use siderust::qtty::Meters;
 
     #[test]
     fn palace_planning_transfer_uses_observer_local_mean_solar_clock() {
-        let time = Time::<UTC>::from_chrono(
-            Utc.with_ymd_and_hms(2026, 9, 15, 22, 0, 0)
-                .single()
-                .unwrap(),
-        );
+        let civil = "2026-09-15T22:00:00".parse().unwrap();
         let greenwich = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0));
         let east_30 = Geodetic::new_raw(Degrees::new(30.0), Degrees::new(0.0), Meters::new(0.0));
 
-        assert_eq!(
-            palace_climatology_coordinates(time, greenwich),
-            Some((9, 5))
-        );
-        assert_eq!(palace_climatology_coordinates(time, east_30), Some((9, 7)));
+        assert_eq!(palace_climatology_coordinates(civil, greenwich), (9, 5));
+        assert_eq!(palace_climatology_coordinates(civil, east_30), (9, 7));
     }
 }

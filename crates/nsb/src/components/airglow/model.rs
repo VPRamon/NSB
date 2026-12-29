@@ -15,10 +15,10 @@ use crate::units::angular::Degrees;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::ScaleFactors;
+use chrono::NaiveDateTime;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
 use std::sync::Arc;
-use tempoch::{Time, UTC};
 
 /// Supported scientific Airglow models.
 ///
@@ -73,7 +73,8 @@ impl AirglowModel {
 /// What airglow depends on besides the place and the direction.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AirglowMoment {
-    pub(crate) time: Time<UTC>,
+    /// UTC calendar label; see [`crate::time_range::civil_time`].
+    pub(crate) civil: NaiveDateTime,
     pub(crate) solar_radio_flux: SolarFluxUnits,
     /// Whether the Sun is low enough; see [`super::temporal::is_airglow_night`].
     pub(crate) night: bool,
@@ -211,20 +212,18 @@ impl Airglow {
         let solar_sfu = now.solar_radio_flux.value();
         if let Some(profile) = &self.profile {
             let band = band.map(|end| end.value());
-            profile.validate_query(self.location, now.time, altitude, solar_sfu, band)?;
+            profile.validate_query(self.location, now.civil.date(), altitude, solar_sfu, band)?;
         }
         let zenith = self.validated_zenith(now, altitude)?;
         if !now.night {
             return Ok(None);
         }
-        let cell = palace_climatology_coordinates(now.time, self.location)
-            .ok_or_else(|| NsbError::Unsupported("time cannot be represented for PALACE".into()))?;
         let geometry = self.geometry.geometry_factor(self.location, zenith)?;
         let scale = RAYLEIGH * geometry.value() * self.scale.value();
         let transmission = self.air.depths.transmission(scattering_path(zenith));
         Ok(Some(View {
             zenith,
-            cell,
+            cell: palace_climatology_coordinates(now.civil, self.location),
             solar_sfu,
             response: transmission.map(|transmission| scale * transmission),
         }))
@@ -281,7 +280,8 @@ pub(crate) mod test_support {
     use crate::components::sun::SunPosition;
     use crate::evaluator::{Orientation, Target};
     use crate::site::{AtmosphericConditions, SiteProfileConfig};
-    use tempoch::{JD, TT};
+    use crate::time_range::civil_time;
+    use tempoch::{Time, JD, TT, UTC};
 
     pub(crate) fn is_night_at(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
         let jd = time.to::<TT>().to::<JD>();
@@ -309,7 +309,7 @@ pub(crate) mod test_support {
             solar_radio_flux: SolarFluxUnits,
         ) -> Result<AirglowOutputs> {
             let now = AirglowMoment {
-                time,
+                civil: civil_time(time)?,
                 solar_radio_flux,
                 night: is_night_at(time, self.location),
             };

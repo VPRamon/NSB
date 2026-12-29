@@ -13,6 +13,7 @@ use crate::components::moonlight::MoonlightSky;
 use crate::error::Result;
 use crate::evaluator::{ComponentMask, NsbEvaluator};
 use crate::spectra::BAND;
+use crate::time_range::civil_time;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::ModifiedJulianDate;
 use std::cell::LazyCell;
@@ -47,18 +48,18 @@ pub(crate) fn evaluate_integrated(
         }
     }
     if prepared.components.contains(ComponentMask::AIRGLOW) {
-        let time = tt_mjd_to_utc_time(mjd_tt);
+        let civil = civil_time(tt_mjd_to_utc_time(mjd_tt))?;
         let solar_radio_flux = prepared
             .solar_activity_cache
             .as_ref()
             .expect("solar activity cache is prepared with airglow")
-            .value_at(time)?;
+            .value_at(civil)?;
         let airglow = prepared
             .airglow_model
             .as_ref()
             .expect("airglow model is prepared when airglow is selected");
         let now = AirglowMoment {
-            time,
+            civil,
             solar_radio_flux,
             night: is_airglow_night(sun.seen_from(&orientation)),
         };

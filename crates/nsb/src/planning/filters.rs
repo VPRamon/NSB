@@ -8,10 +8,12 @@ use crate::components::airglow;
 use crate::components::zodiacal::extinction::noll_branch_limits;
 use crate::components::zodiacal::leinert::Leinert1998Grid;
 use crate::evaluator::{ComponentMask, TargetDirection};
+use crate::time_range::civil_time;
 use crate::units::angular::{Degrees, Radians};
 use crate::NsbEvaluator;
 use siderust::qtty::{AstronomicalUnits, Days, Radian};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
+use tempoch::{Time, UTC};
 
 /// Additional regimes used by practical discovery only. The independent reference scanner
 /// retains the original windows and therefore the original grid phase.
@@ -20,7 +22,7 @@ pub(crate) fn adaptive_threshold_windows(
     prepared: &PreparedThresholdQuery,
 ) -> crate::Result<Vec<TimePeriod<ModifiedJulianDate>>> {
     use super::intervals::{tt_mjd_to_utc_time, utc_time_to_tt_mjd};
-    let mut windows = threshold_windows(prepared);
+    let mut windows = threshold_windows(prepared)?;
     if windows.is_empty() {
         return Ok(windows);
     }
@@ -52,29 +54,16 @@ pub(crate) fn adaptive_threshold_windows(
         TargetDirection::Horizontal(_) => {}
     }
 
-    let start = tt_mjd_to_utc_time(prepared.tt_window.start)
-        .to_chrono()
-        .ok_or_else(|| {
-            crate::NsbError::Unsupported("adaptive calendar partition is not representable".into())
-        })?;
-    let end = tt_mjd_to_utc_time(prepared.tt_window.end)
-        .to_chrono()
-        .ok_or_else(|| {
-            crate::NsbError::Unsupported("adaptive calendar partition is not representable".into())
-        })?;
-    let mut day = start
-        .date_naive()
-        .and_time(chrono::NaiveTime::MIN)
-        .and_utc();
-    while day < end {
-        cuts.push(utc_time_to_tt_mjd(
-            tempoch::Time::<tempoch::UTC>::from_chrono(day),
-        ));
-        day = day
-            .checked_add_signed(chrono::Duration::days(1))
-            .ok_or_else(|| {
-                crate::NsbError::Unsupported("adaptive calendar partition overflow".into())
-            })?;
+    let start = civil_time(tt_mjd_to_utc_time(prepared.tt_window.start))?;
+    let end = civil_time(tt_mjd_to_utc_time(prepared.tt_window.end))?;
+    for day in start.date().iter_days() {
+        let midnight = day.and_time(chrono::NaiveTime::MIN);
+        if midnight >= end {
+            break;
+        }
+        cuts.push(utc_time_to_tt_mjd(Time::<UTC>::from_chrono(
+            midnight.and_utc(),
+        )));
         if cuts.len() > 25_000 {
             return Err(crate::NsbError::Unsupported(
                 "adaptive physical partition budget".into(),
@@ -294,7 +283,7 @@ fn zodiacal_regime(beta: f64, relative: f64, noll: [bool; 2]) -> ([i32; 3], [boo
 
 pub(super) fn threshold_windows(
     prepared: &PreparedThresholdQuery,
-) -> Vec<TimePeriod<ModifiedJulianDate>> {
+) -> crate::Result<Vec<TimePeriod<ModifiedJulianDate>>> {
     let mut out = Vec::new();
     for candidate in &prepared.candidate_windows {
         let mut boundaries = vec![candidate.start, candidate.end];
@@ -309,7 +298,7 @@ pub(super) fn threshold_windows(
                     boundaries.extend(airglow::temporal::palace_climatology_boundaries_for_window(
                         TimePeriod::new(start, end),
                         prepared.observer,
-                    ));
+                    )?);
                 }
             }
         }
@@ -329,7 +318,7 @@ pub(super) fn threshold_windows(
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn collect_internal_boundaries(

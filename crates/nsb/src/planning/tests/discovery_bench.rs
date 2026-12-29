@@ -31,7 +31,7 @@ fn run(
         let windows = if adaptive {
             filters::adaptive_threshold_windows(evaluator, &p).unwrap()
         } else {
-            super::filters::threshold_windows(&p)
+            super::filters::threshold_windows(&p).unwrap()
         };
         let parts: Vec<_> = if adaptive {
             vec![discovery::search_windows(
@@ -206,7 +206,7 @@ pub(super) fn compare(
     allow_new_events: bool,
 ) -> Comparison {
     let p = prepare::prepare_target_threshold(evaluator, context, q).unwrap();
-    let windows = super::filters::threshold_windows(&p);
+    let windows = super::filters::threshold_windows(&p).unwrap();
     let mut used = vec![false; actual.len()];
     let mut artifacts = 0;
     let mut fine_missed_excursions = 0;

@@ -180,7 +180,7 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
     let tt_window = utc_period_to_tt_mjd(query.window);
     let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
 
-    let windows = crate::planning::filters::threshold_windows(&prepared);
+    let windows = crate::planning::filters::threshold_windows(&prepared).unwrap();
     assert!(!windows.is_empty());
     let max_window_seconds = windows
         .iter()
@@ -738,7 +738,7 @@ fn split_precision_partitions_keep_distinct_edges_and_interval_order() {
     assert!(a < b);
     assert_eq!(a.raw().value(), b.raw().value());
     prepared.moon_visible_periods = Some(std::sync::Arc::from(vec![TimePeriod::new(a, b)]));
-    let windows = super::filters::threshold_windows(&prepared);
+    let windows = super::filters::threshold_windows(&prepared).unwrap();
     assert_eq!(
         windows,
         vec![
