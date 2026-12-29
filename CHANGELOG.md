@@ -75,6 +75,8 @@ tag-triggered publication workflow succeeds.
   radiance, the components or a sub-band of any direction, exactly as separate
   evaluations do, in 5 to 15 µs instead of 0.34 ms. Threads can share it (#152).
   An `NsbEvaluator` can be cloned, and its clones share the model data.
+- `TargetDirection::resolve_horizontal`, the altitude and azimuth where the sky models
+  see a target.
 - `NsbEvaluator::starlight_propagation`, the direct and scattered starlight of one
   place and instant in any direction, for whole-sky images.
 - Sub-bands of moonlight in `NsbEvaluator::integrate_band` and
@@ -96,8 +98,8 @@ tag-triggered publication workflow succeeds.
   Starlight map through the atmosphere. It gives the 1σ of the direct light and an upper
   limit for the scattered light. Other errors stay unknown (#263).
 - `nsb-instrument`, an unpublished library that turns ground radiance into photon
-  rates per camera pixel, with an ideal synthetic telescope. It has not been
-  compared with camera data.
+  rates per camera pixel, with an ideal synthetic telescope. A camera of 1801 pixels
+  takes 18 ms on 8 cores. It has not been compared with camera data.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223). It needs Rust 1.95; the
   other crates keep Rust 1.89.

@@ -885,6 +885,7 @@ pub fn nsb::TargetDirection::horizontal(target: nsb::HorizontalTarget) -> Self
 pub const fn nsb::TargetDirection::is_equatorial(self) -> bool
 pub const fn nsb::TargetDirection::is_horizontal(self) -> bool
 pub fn nsb::TargetDirection::resolve(self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>) -> nsb::Result<nsb::Target>
+pub fn nsb::TargetDirection::resolve_horizontal(self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>) -> nsb::Result<nsb::HorizontalTarget>
 impl core::convert::From<affn::spherical::direction::Direction<affn::frames::astro::EquatorialMeanJ2000>> for nsb::TargetDirection
 pub fn nsb::TargetDirection::from(value: nsb::Target) -> Self
 impl core::convert::From<affn::spherical::direction::Direction<affn::frames::astro::Horizontal>> for nsb::TargetDirection

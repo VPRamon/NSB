@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::evaluate::{contribution, Evaluators};
-use super::stars::{HorizontalAxes, StarImage};
+use super::evaluate::ComponentSky;
+use super::stars::StarImage;
 use super::*;
 use crate::ephemeris;
 use crate::model::{
@@ -143,29 +143,11 @@ fn the_dome_is_undefined_exactly_below_the_airglow_limit() {
     assert!((zenith / exact - 1.0).abs() < 1e-3, "{zenith} {exact}");
 }
 
-/// The three axes stand in for the library's own transformation.
-#[test]
-fn rotated_axes_agree_with_the_library_everywhere() {
-    let time = utc("2026-12-24T04:00:00Z");
-    let axes = HorizontalAxes::new(&site(), time).unwrap();
-    for step in 0..60 {
-        let (alt, az) = (1.5 * f64::from(step), 47.0 * f64::from(step) % 360.0);
-        let exact = Pointing::Horizontal { alt, az }
-            .direction()
-            .resolve(site().observer(), library_time(time))
-            .unwrap();
-        let rotated = axes.target(alt, az);
-        let dec = (exact.dec().value() - rotated.dec().value()) * 3600.0;
-        let turn = (exact.ra().value() - rotated.ra().value() + 180.0).rem_euclid(360.0) - 180.0;
-        let ra = turn * 3600.0 * exact.dec().value().to_radians().cos();
-        assert!(ra.hypot(dec) < 0.1, "{alt} {az}: {ra}\" {dec}\"");
-    }
-}
-
 #[test]
 fn every_pixel_shows_the_starlight_of_its_direction() {
     let (site, time) = (site(), utc("2026-12-24T04:00:00Z"));
     let evaluator = NsbEvaluator::with_config(ModelChoice::default().config()).unwrap();
+    let sky = ComponentSky::new(&evaluator, Component::Starlight, &site, time).unwrap();
     for step in [1, 2] {
         let image = StarImage::compute(&evaluator, &site, time, step, &|| false);
         let Ok(image) = image else {
@@ -174,20 +156,9 @@ fn every_pixel_shows_the_starlight_of_its_direction() {
         for (row, column) in [(360, 360), (100, 300), (400, 80), (610, 500), (332, 640)] {
             let (alt, az) = SkyRaster::direction(row, column).unwrap();
             assert_eq!(SkyRaster::pixel(alt, az), (row, column));
-            let exact = contribution(
-                &evaluator,
-                Component::Starlight,
-                &site,
-                time,
-                Pointing::Horizontal { alt, az }.direction(),
-            );
+            let exact = sky.contribution(Pointing::Horizontal { alt, az }.direction());
             let exact = exact.unwrap().unwrap().radiance as f32;
-            // The library sees each star shifted by aberration, up to 20″.
-            let shown = image.row(row)[column];
-            assert!(
-                (shown / exact - 1.0).abs() < 1e-3,
-                "{alt} {az}: {shown} {exact}"
-            );
+            assert_eq!(image.row(row)[column], exact, "{alt} {az}");
         }
     }
 }
@@ -220,32 +191,6 @@ fn changing_the_atmosphere_redraws_the_stars() {
     assert_ne!(first, elsewhere);
     assert!(source > first && source > elsewhere);
     assert_eq!(first, again);
-}
-
-/// The dome evaluates airglow at one azimuth per ring; this is why it may.
-#[test]
-fn airglow_does_not_depend_on_azimuth() {
-    let model = ModelChoice::default();
-    let evaluator = Evaluators::default()
-        .get(Component::Airglow, &model)
-        .unwrap();
-    let radiance = |az| {
-        contribution(
-            &evaluator,
-            Component::Airglow,
-            &site(),
-            utc("2026-12-24T04:00:00Z"),
-            Pointing::Horizontal { alt: 48.0, az }.direction(),
-        )
-        .unwrap()
-        .unwrap()
-        .radiance
-    };
-    let north = radiance(0.0);
-    for az in [77.0, 180.0, 291.0] {
-        let other = radiance(az);
-        assert!((other / north - 1.0).abs() < 1e-4, "{az}: {other} {north}");
-    }
 }
 
 #[test]

@@ -9,11 +9,9 @@ use nsb::units::angular::Degrees;
 use nsb::units::{length::Nanometers, qtty::Hertzs};
 use nsb::{
     ComponentMask, GroundStarlight, HorizontalTarget, NsbComponentDescriptor, NsbEvaluator,
-    PointQuery, StarlightExtinction, TargetDirection,
+    PointQuery, Sky, StarlightExtinction,
 };
 use rayon::prelude::*;
-use siderust::event::horizontal::star_horizontal;
-use tempoch::{JD, TT};
 
 /// Resolution of the integrals over wavelength and over the sky.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -136,10 +134,9 @@ impl<O: Optics> InstrumentEvaluator<O> {
     /// [`nsb::NsbModelConfig::with_starlight_spectrum`], because its map has no
     /// colour, and [`PointQuery::new`] selects it.
     pub fn evaluate(&self, query: &PointQuery) -> Result<CameraSignal> {
-        let mut sky = self
-            .sky
-            .describe_components(query.observer, query.components)?;
-        let axis = pointing(query)?;
+        let (site, time) = (query.observer, query.time);
+        let mut described = self.sky.describe_components(site, query.components)?;
+        let axis = query.target.resolve_horizontal(site, time)?;
         let axis_radians = [axis.alt(), axis.az()].map(|angle| angle.value().to_radians());
         let rays = self
             .camera
@@ -150,7 +147,10 @@ impl<O: Optics> InstrumentEvaluator<O> {
         let bins = self.bandpass.bins(self.sampling.bin_width.value());
         let spacing = self.sampling.grid_spacing.value().to_radians();
         let field = Field::new(rays, spacing)?;
-        let on_sky = |direction| horizontal(axis_radians, direction).map(f64::to_degrees);
+        let on_sky = |direction| {
+            let [alt, az] = horizontal(axis_radians, direction).map(f64::to_degrees);
+            HorizontalTarget::new(Degrees::new(alt), Degrees::new(az))
+        };
         let directions: Vec<_> = field.directions().into_iter().map(on_sky).collect();
         // The horizon is a straight line in the tangent plane, so a pixel is above
         // it when its corners are.
@@ -159,47 +159,42 @@ impl<O: Optics> InstrumentEvaluator<O> {
         let lowest = corners
             .map(on_sky)
             .chain(directions.iter().copied())
-            .map(|[altitude, _]| altitude)
+            .map(|direction| direction.alt().value())
             .fold(f64::INFINITY, f64::min);
         if lowest <= 0.0 {
             return Err(InstrumentError::BelowHorizon(lowest));
         }
-        let (model, above) = (&self.sky, &self.above);
         // A band has its own assumptions, and only an evaluation knows which solar
         // activity it used.
+        let (model, stars) = (&self.sky, ComponentMask::STARLIGHT);
         let (lower, upper) = (bins[0].lower, bins[bins.len() - 1].upper);
-        let somewhere = towards(query, directions[0]);
-        let band = model.integrate_band_components(&somewhere, lower, upper)?;
-        for (described, evaluated) in sky.iter_mut().zip(band.components) {
+        let band = model
+            .sky(site, time, query.components)?
+            .integrate_band_components(directions[0], lower, upper)?;
+        for (described, evaluated) in described.iter_mut().zip(band.components) {
             described.metadata = evaluated.metadata;
         }
-        let stars = query.components.contains(ComponentMask::STARLIGHT);
-        let starlight = |bin: &Bin| {
-            let (site, time) = (query.observer, query.time);
-            let band = model.starlight_band_propagation(site, time, bin.lower, bin.upper)?;
-            Ok((band, bin.efficiency))
-        };
-        let bands = bins.par_iter().filter(|_| stars).map(starlight);
-        let bands = bands.collect::<Result<Vec<_>>>()?;
-        let air = directions
-            .par_iter()
-            .filter(|_| stars)
-            .map(|&direction| star_air(&bands, direction))
-            .collect::<Result<Vec<_>>>()?;
-        let smooth = query
-            .clone()
-            .with_components(without_stars(query.components));
+        let smooth = model.sky(site, time, query.components - stars)?;
         let radiances = directions
             .par_iter()
-            .map(|&direction| radiances(model, &towards(&smooth, direction), &bins))
+            .map(|&direction| radiances(&smooth, direction, &bins))
             .collect::<Result<Vec<_>>>()?;
         let mut signals = field.integrate(&radiances);
-        if stars {
-            let query = query.clone().with_components(ComponentMask::STARLIGHT);
-            let map = |direction| {
-                let sky = above.evaluate(&towards(&query, on_sky(direction)))?;
-                Ok(sky.integrated.value())
-            };
+        if query.components.contains(stars) {
+            let bands = bins
+                .par_iter()
+                .map(|bin| {
+                    let band =
+                        model.starlight_band_propagation(site, time, bin.lower, bin.upper)?;
+                    Ok((band, bin.efficiency))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let air = directions
+                .par_iter()
+                .map(|&direction| star_air(&bands, direction))
+                .collect::<Result<Vec<_>>>()?;
+            let above = self.above.sky(site, time, stars)?;
+            let map = |direction| Ok(above.radiance(on_sky(direction))?.value());
             for (signal, stars) in signals.iter_mut().zip(field.integrate_stars(&air, map)?) {
                 // Same order as `nsb`: zodiacal light goes first.
                 let place = signal.iter().take_while(|(name, _)| *name == "zodiacal");
@@ -209,31 +204,13 @@ impl<O: Optics> InstrumentEvaluator<O> {
         Ok(CameraSignal {
             pixels: signals.iter().map(pixel_signal).collect(),
             pointing: axis,
-            sky,
+            sky: described,
         })
     }
 }
 
-fn without_stars(components: ComponentMask) -> ComponentMask {
-    [
-        ComponentMask::ZODIACAL,
-        ComponentMask::AIRGLOW,
-        ComponentMask::MOON,
-    ]
-    .into_iter()
-    .filter(|&component| components.contains(component))
-    .fold(ComponentMask::empty(), ComponentMask::union)
-}
-
-fn towards(query: &PointQuery, [alt, az]: [f64; 2]) -> PointQuery {
-    let mut query = query.clone();
-    query.target = HorizontalTarget::new(Degrees::new(alt), Degrees::new(az)).into();
-    query
-}
-
 /// What the air and the efficiency of each band do to starlight seen in one direction.
-fn star_air(bands: &[(GroundStarlight, f64)], [alt, az]: [f64; 2]) -> Result<StarAir> {
-    let direction = HorizontalTarget::new(Degrees::new(alt), Degrees::new(az));
+fn star_air(bands: &[(GroundStarlight, f64)], direction: HorizontalTarget) -> Result<StarAir> {
     let mut air = StarAir::default();
     for (band, efficiency) in bands {
         let band = band.towards(direction)?;
@@ -246,10 +223,10 @@ fn star_air(bands: &[(GroundStarlight, f64)], [alt, az]: [f64; 2]) -> Result<Sta
 }
 
 /// Radiance of each component in one direction, before and after detection.
-fn radiances(sky: &NsbEvaluator, query: &PointQuery, bins: &[Bin]) -> Result<Radiances> {
+fn radiances(sky: &Sky, direction: HorizontalTarget, bins: &[Bin]) -> Result<Radiances> {
     let mut totals = Radiances::new();
     for bin in bins {
-        let band = sky.integrate_band_components(query, bin.lower, bin.upper)?;
+        let band = sky.integrate_band_components(direction, bin.lower, bin.upper)?;
         if totals.is_empty() {
             totals = band.components.iter().map(|c| (c.name, [0.0; 2])).collect();
         }
@@ -282,22 +259,5 @@ fn pixel_signal(total: &Radiances) -> PixelSignal {
         incident: sum(|c| c.incident),
         detected: sum(|c| c.detected),
         components,
-    }
-}
-
-fn pointing(query: &PointQuery) -> Result<HorizontalTarget> {
-    match query.target {
-        TargetDirection::Horizontal(direction) => Ok(direction),
-        TargetDirection::Equatorial(_) => {
-            // `nsb` checks the coordinates and the time; `star_horizontal` does not.
-            let target = query.target.resolve(query.observer, query.time)?;
-            Ok(star_horizontal(
-                target.ra(),
-                target.dec(),
-                &query.observer,
-                query.time.to::<TT>().to::<JD>(),
-            ))
-        }
-        _ => invalid("this kind of target has no known direction in the camera"),
     }
 }

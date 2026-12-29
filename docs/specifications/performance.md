@@ -84,6 +84,7 @@ cargo bench -p nsb --bench threshold_window -- sky
 cargo bench -p nsb --bench airglow_geometry
 cargo bench -p nsb --bench airglow_calibration
 cargo bench -p nsb --bench multiple_scattering
+cargo bench -p nsb-instrument --bench camera
 ```
 
 Normal CI compiles and smoke-runs benchmark binaries through

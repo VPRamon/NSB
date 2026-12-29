@@ -14,7 +14,7 @@
 //! horizon and azimuth from North increasing clockwise through East. NSB does
 //! not apply atmospheric refraction to query targets.
 
-use super::orientation::Orientation;
+use super::orientation::{Orientation, Sight};
 use crate::error::{NsbError, Result};
 use crate::evaluator::{Observer, Target};
 use siderust::coordinates::frames::Horizontal;
@@ -99,10 +99,29 @@ impl TargetDirection {
     /// # Errors
     /// Fails for invalid coordinates and for times beyond the UT1 predictions.
     pub fn resolve(self, observer: Observer, time: Time<UTC>) -> Result<Target> {
+        Ok(self.sight(observer, time)?.target)
+    }
+
+    /// Geometric altitude and azimuth of this target for an observer at `time`.
+    ///
+    /// Horizontal targets return the stored direction. Equatorial targets move across the
+    /// sky as the Earth turns; the sky models see them in this direction.
+    ///
+    /// # Errors
+    /// As [`Self::resolve`].
+    pub fn resolve_horizontal(
+        self,
+        observer: Observer,
+        time: Time<UTC>,
+    ) -> Result<HorizontalTarget> {
+        Ok(self.sight(observer, time)?.direction)
+    }
+
+    fn sight(self, observer: Observer, time: Time<UTC>) -> Result<Sight> {
         crate::time_range::validate_time(time)?;
         validate_target_direction(observer, self)?;
         let orientation = Orientation::at(observer, time.to::<TT>().to::<JD>());
-        Ok(orientation.sight(self).target)
+        Ok(orientation.sight(self))
     }
 }
 
@@ -228,11 +247,16 @@ mod tests {
         // Mean J2000 → true of date → horizontal.
         let true_of_date: SphericalDirection<EquatorialTrueOfDate> =
             SphericalDirectionAstroExt::to_frame(&equatorial, &jd_tt);
-        let recovered = true_of_date.to_horizontal(&jd_tt, &observer);
-        assert!((recovered.alt().value() - original.alt().value()).abs() < 1.0e-6);
-        let az_err =
-            (recovered.az().value() - original.az().value() + 180.0).rem_euclid(360.0) - 180.0;
-        assert!(az_err.abs() < 1.0e-6);
+        let siderust = true_of_date.to_horizontal(&jd_tt, &observer);
+        let nsb = TargetDirection::from(equatorial)
+            .resolve_horizontal(observer, time)
+            .unwrap();
+        for recovered in [siderust, nsb] {
+            assert!(recovered.angular_separation(&original).value() < 1.0e-6);
+        }
+        let stored = TargetDirection::from(original).resolve_horizontal(observer, time);
+        let stored = stored.unwrap();
+        assert_eq!([stored.alt(), stored.az()], [original.alt(), original.az()]);
     }
 
     #[test]
@@ -247,6 +271,11 @@ mod tests {
         let nan = HorizontalTarget::new_unchecked(Degrees::new(f64::NAN), 10.0 * DEG);
         let err = validate_target_direction(observer, TargetDirection::from(nan)).unwrap_err();
         assert!(matches!(err, NsbError::OutOfRange(_)));
+        let time = utc("2024-06-21T00:00:00Z");
+        for bad in [bad_alt, nan].map(TargetDirection::from) {
+            let err = bad.resolve_horizontal(observer, time).unwrap_err();
+            assert!(matches!(err, NsbError::OutOfRange(_)));
+        }
     }
 
     #[test]

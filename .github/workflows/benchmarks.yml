@@ -23,3 +23,5 @@ jobs:
         run: cargo bench --locked -p nsb --bench airglow_geometry
       - name: Run multiple-scattering benchmarks
         run: cargo bench --locked -p nsb --bench multiple_scattering
+      - name: Run camera benchmarks
+        run: cargo bench --locked -p nsb-instrument --bench camera

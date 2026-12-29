@@ -234,18 +234,14 @@ impl Pointing {
 
     /// Altitude and azimuth in degrees for `site` at `time`.
     pub fn alt_az(self, site: &Site, time: DateTime<Utc>) -> (f64, f64) {
-        match self {
-            Self::Horizontal { alt, az } => (alt, az),
-            Self::Equatorial { ra, dec } => {
-                let direction = siderust::event::horizontal::star_horizontal(
-                    ra * DEG,
-                    dec * DEG,
-                    &site.observer(),
-                    crate::ephemeris::julian_date(time),
-                );
-                (direction.alt().value(), direction.az().value())
-            }
+        if let Self::Horizontal { alt, az } = self {
+            return (alt, az);
         }
+        let direction = self
+            .direction()
+            .resolve_horizontal(site.observer(), library_time(time))
+            .expect("a scenario only holds directions and nights that can be computed");
+        (direction.alt().value(), direction.az().value())
     }
 
     /// The same instantaneous direction, held fixed in another frame.

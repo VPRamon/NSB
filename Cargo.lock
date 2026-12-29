@@ -2123,6 +2123,7 @@ name = "nsb-instrument"
 version = "0.3.0"
 dependencies = [
  "chrono",
+ "criterion",
  "nsb",
  "rayon",
  "siderust",

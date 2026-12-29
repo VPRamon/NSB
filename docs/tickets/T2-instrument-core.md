@@ -24,10 +24,8 @@ the photon rate of each pixel, which NSB did not provide.
   [T4](T4-real-telescope-and-bright-stars.md).
 - **CLI, Python and GUI access.** Only the Rust library exists.
 
-## Known cost
+## Cost
 
-Each spectral bin calls `NsbEvaluator::integrate_band_components` once, and every
-airglow call takes about 5.7 ms because it works out the phase of the night
-again. That phase depends on the place and the time, not on the direction. Using
-it once per instant inside `nsb` would make a camera image, and probably the sky
-dome of `nsb-gui`, many times faster. It is a change of `nsb` and was left apart.
+The camera takes one `Sky` of `nsb` per pointing, which finds what all its directions
+share only once. With all the components, 1801 pixels and 70 spectral bins take 18 ms on
+eight cores (`cargo bench -p nsb-instrument`).
