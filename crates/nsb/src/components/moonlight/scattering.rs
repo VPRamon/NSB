@@ -219,16 +219,16 @@ fn parse_err(file: &'static str, message: impl Into<String>) -> NsbError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use siderust::checksum::{sha256, to_hex};
+    use crate::checksum::sha256_hex;
 
     #[test]
     fn moonlight_scattering_checksums_match() {
         assert_eq!(
-            to_hex(&sha256(MIE_RAW.as_bytes())),
+            sha256_hex(MIE_RAW.as_bytes()),
             "8ac2548e2699dee1448f60d867d4c2fd5a49b4702dba63297972e81cb3cb4bbc"
         );
         assert_eq!(
-            to_hex(&sha256(SSCAT_RAW.as_bytes())),
+            sha256_hex(SSCAT_RAW.as_bytes()),
             "7251dd540a7dd0a10eceda9bec12e5061a1bbc29332ac2f92b44e4684f3cc050"
         );
     }

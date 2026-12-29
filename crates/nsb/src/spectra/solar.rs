@@ -96,9 +96,9 @@ mod tests {
 
     #[test]
     fn solar_spectrum_checksum_matches() {
-        use siderust::checksum::{sha256, to_hex};
+        use crate::checksum::sha256_hex;
         assert_eq!(
-            to_hex(&sha256(RAW.as_bytes())),
+            sha256_hex(RAW.as_bytes()),
             "eb1ee7f316e928bef1532876d240ba5eeb31edcb7bd468ecf91d27fcdd4a4b80",
         );
     }

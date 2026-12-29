@@ -50,6 +50,9 @@ tag-triggered publication workflow succeeds.
 - Zodiacal light, airglow and moonlight no longer compute the optical depths of the air
   again for every evaluation. One year of 40 targets takes 1.4 s instead of 8.3 s on
   8 cores, with the same periods. Radiances change by rounding only (#153).
+- Creating the first evaluator of a program takes 23 ms instead of 78 ms. The checksum of
+  the star map is computed twice instead of three times, with the SHA instructions of the
+  processor where it has them.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a

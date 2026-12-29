@@ -44,14 +44,14 @@ pub fn bundled_f107_store() -> Result<&'static F107Store> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::solar_activity::store::hex_sha256;
+    use crate::checksum::sha256_hex;
 
     #[test]
     fn bundled_f107_metadata_matches_embedded_bytes() {
         let asset = bundled_f107_asset();
         assert_eq!(asset.path, BUNDLED_F107_RELATIVE_PATH);
         assert_eq!(asset.schema, "nsb-f107-store-v1");
-        assert_eq!(hex_sha256(RAW.as_bytes()), asset.sha256);
+        assert_eq!(sha256_hex(RAW.as_bytes()), asset.sha256);
         assert!(!asset.source.is_empty());
         assert!(!asset.validation_report.is_empty());
         assert_eq!(asset.calibration_status, "planning-proxy");

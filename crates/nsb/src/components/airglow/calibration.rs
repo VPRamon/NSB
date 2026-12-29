@@ -325,7 +325,7 @@ fn data_error(message: String) -> NsbError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use siderust::checksum::{sha256, to_hex};
+    use crate::checksum::sha256_hex;
 
     impl AirglowContinuum {
         /// Mean emission and residual sigma at one sample of the band.
@@ -345,7 +345,7 @@ mod tests {
     fn bundled_product_checksum_and_schema_match_manifest() {
         let asset = airglow_continuum_asset();
         assert_eq!(asset.schema, SCHEMA);
-        assert_eq!(to_hex(&sha256(RAW.as_bytes())), asset.sha256);
+        assert_eq!(sha256_hex(RAW.as_bytes()), asset.sha256);
         assert_eq!(asset.license, "CC-BY-4.0");
     }
 

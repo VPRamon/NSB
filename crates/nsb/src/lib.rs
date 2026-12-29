@@ -74,6 +74,7 @@
 #![warn(missing_docs)]
 
 mod band;
+mod checksum;
 pub use band::{RestrictedBandComponent, RestrictedBandResult};
 /// Advanced component models used to construct or inspect individual contributors.
 pub mod components;

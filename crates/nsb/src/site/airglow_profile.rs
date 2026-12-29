@@ -7,6 +7,7 @@
 use super::air_column::AirColumn;
 use super::calibration::SiteCalibrationAsset;
 use super::AtmosphericConditions;
+use crate::checksum::sha256_hex;
 use crate::components::airglow::{
     calibration::load_builtin_standard, temporal::is_airglow_night, Airglow, AirglowMoment,
     ValidatedZenithDomain,
@@ -16,7 +17,6 @@ use crate::evaluator::Orientation;
 use crate::{NsbError, Result, SolarFluxUnits, Target};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use siderust::checksum::{sha256, to_hex};
 use siderust::coordinates::{centers::Geodetic, frames::ECEF};
 use siderust::qtty::{Degrees, Hectopascals, Kilometers, Meters, Nanometers, OpticalDepths};
 use std::collections::{BTreeMap, BTreeSet};
@@ -361,7 +361,7 @@ impl AirglowCalibrationProfile {
             degrees_of_freedom,
         };
         let canonical = toml::to_string(&artifact).map_err(|e| invalid(e.to_string()))?;
-        let checksum = to_hex(&sha256(canonical.as_bytes()));
+        let checksum = sha256_hex(canonical.as_bytes());
         Ok(Self { artifact, checksum })
     }
     /// Strict portable TOML loader; replay the fit and reject edited fit statistics.
@@ -429,7 +429,7 @@ impl AirglowCalibrationProfile {
         let canonical = toml::to_string(&artifact).map_err(|e| invalid(e.to_string()))?;
         Ok(Self {
             artifact,
-            checksum: to_hex(&sha256(canonical.as_bytes())),
+            checksum: sha256_hex(canonical.as_bytes()),
         })
     }
 

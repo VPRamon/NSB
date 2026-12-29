@@ -5,7 +5,7 @@ use super::map::parse_header_metadata;
 use super::{StarlightMap, StarlightPixel, StarlightProvenance};
 use crate::error::{NsbError, Result};
 use crate::units::radiometry::{PhotonsPerSquareCentimeterNanosecondSteradian as Radiance, S10s};
-use siderust::checksum::sha256;
+use sha2::{Digest, Sha256};
 use siderust::healpix::{HealpixGrid, HealpixOrdering, Nside};
 
 pub(super) const MAGIC: &[u8; 8] = b"NSBSTL01";
@@ -24,7 +24,7 @@ pub(super) fn parts(bytes: &[u8]) -> Result<(&str, &[u8])> {
         ));
     }
     let end = bytes.len() - 32;
-    if sha256(&bytes[..end]).as_slice() != &bytes[end..] {
+    if Sha256::digest(&bytes[..end]).as_slice() != &bytes[end..] {
         return Err(invalid("compact Starlight SHA-256 mismatch"));
     }
     let length = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
@@ -64,7 +64,7 @@ impl StarlightMap {
                 bytes.extend_from_slice(&value.value().to_le_bytes());
             }
         }
-        let digest = sha256(&bytes);
+        let digest = Sha256::digest(&bytes);
         bytes.extend_from_slice(&digest);
         Ok(bytes)
     }
@@ -74,6 +74,15 @@ impl StarlightMap {
     /// scientific admission checks in addition to this structural validation.
     pub fn from_compact_bytes(bytes: &[u8], provenance: StarlightProvenance) -> Result<Self> {
         let (header, payload) = parts(bytes)?;
+        Self::from_compact_parts(header, payload, provenance)
+    }
+
+    /// Decode what [`parts`] verified.
+    pub(super) fn from_compact_parts(
+        header: &str,
+        payload: &[u8],
+        provenance: StarlightProvenance,
+    ) -> Result<Self> {
         let metadata = parse_header_metadata(header);
         let get = |key: &str| {
             metadata
