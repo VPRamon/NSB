@@ -18,7 +18,7 @@ use siderust::coordinates::spherical::direction;
 use siderust::event::altitude::{
     above_threshold as siderust_above_threshold, AltitudeProvider, SearchOpts,
 };
-use siderust::qtty::{Day, Degree, Degrees, Hours, Meters};
+use siderust::qtty::{Day, Degree, Degrees, Hours, Meters, Radian};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
 use tempoch::{Period, Time, UTC};
 
@@ -173,12 +173,18 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
         "PALACE climatology discontinuities must split coarse threshold scans; longest window was {max_window_seconds}s"
     );
 
+    // This search never leaves the night, so it does not look for one.
+    assert!(prepared.night_periods.is_none());
+
     // The edge of a night is outside it.
-    let edge = prepared.night_periods[0].start;
+    query.sun_altitude_ceiling = None;
+    let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
+    let edge = prepared.night_periods.as_ref().unwrap()[0].start;
     let radiance =
         crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, edge).unwrap();
     assert_eq!(radiance.value(), 0.0);
 }
+
 #[test]
 fn authoritative_threshold_search_matches_scan_oracle_for_representative_window() {
     let evaluator = continuum_default_evaluator();
@@ -252,14 +258,14 @@ fn authoritative_search_matches_exact_scan_across_components_and_year_boundary()
         let comparison = super::discovery_bench::compare(
             &evaluator, &context, &query, &native, &reference, fixture, false,
         );
-        // Three accepted singleton endpoints, two at twilight and one where the
-        // target sets, become false positive durations in the midpoint scanner.
+        // An accepted singleton endpoint, where the target sets, becomes a false
+        // positive duration in the midpoint scanner.
         // The comparator independently requires exact physical-boundary identity,
         // an accepted endpoint, and rejected radiance at five interior fractions
         // of each interval.
         assert_eq!(
             comparison.singleton_artifacts,
-            if fixture == "airglow-zodiacal" { 3 } else { 0 }
+            usize::from(fixture == "airglow-zodiacal")
         );
         assert_eq!(comparison.fine_missed_excursions, 0);
         let projected: Vec<_> = native
@@ -605,45 +611,54 @@ fn empty_visibility_candidates_produce_no_periods() {
 }
 
 #[test]
-fn threshold_airglow_context_matches_exact_point_airglow() {
+fn searches_have_the_airglow_of_a_point_in_night_twilight_and_day() {
     let evaluator = continuum_default_evaluator();
-    // One day with twilight, and three days of polar night.
-    for (observer, target, start, hours, nights) in [
-        (
-            paranal(),
-            target_sgr_a(),
-            "2023-09-04T00:00:00Z",
-            24,
-            10..90,
-        ),
-        (
-            high_arctic(),
-            polar_target(),
-            "2023-12-20T00:00:00Z",
-            72,
-            288..289,
-        ),
+    let sites = [
+        (paranal(), target_sgr_a(), "2023-09-04T12:00:00Z"),
+        // Polar night: the Sun never comes within 22° of the horizon.
+        (high_arctic(), polar_target(), "2023-12-20T12:00:00Z"),
+    ];
+    // How high the Sun may be, and whether the search has to look for nights.
+    for (ceiling, looks_for_nights) in [
+        (Some(-18.0), false),
+        (Some(-10.0), false),
+        (Some(-9.0), true),
+        (None, true),
     ] {
-        let query = threshold_query(observer, target, start, hours, ComponentMask::AIRGLOW);
-        let prepared =
-            prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
-        let mut samples_at_night = 0;
-        for quarter in 0..4 * hours {
-            let time = query.window.start + Second::new(900.0 * quarter as f64);
-            let context = crate::planning::threshold::evaluate_integrated(
-                &evaluator,
-                &prepared,
-                tt_time(time),
-            )
-            .unwrap();
-            let exact = evaluator
-                .evaluate_airglow_resolved(observer, time, target)
-                .unwrap()
-                .0;
-            assert!((context.value() - exact.integrated.value()).abs() < 1.0e-12);
-            samples_at_night += usize::from(exact.integrated.value() > 0.0);
+        for (observer, target, start) in sites {
+            let mut query = threshold_query(observer, target, start, 24, ComponentMask::AIRGLOW);
+            query.sun_altitude_ceiling = ceiling.map(Degrees::new);
+            query.target_altitude_floor = None;
+            let prepared =
+                prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
+            assert_eq!(prepared.night_periods.is_some(), looks_for_nights);
+            let (mut with_airglow, mut without) = (0, 0);
+            for minutes in (0..24 * 60).step_by(7) {
+                let time = query.window.start + Second::new(60.0 * f64::from(minutes));
+                let instant = tt_time(time);
+                if !super::filters::contains_time(&prepared.candidate_windows, instant) {
+                    continue;
+                }
+                let search =
+                    super::threshold::evaluate_integrated(&evaluator, &prepared, instant).unwrap();
+                let point = evaluator
+                    .evaluate_airglow_resolved(observer, time, target)
+                    .unwrap()
+                    .0
+                    .integrated;
+                assert!((search.value() - point.value()).abs() < 1.0e-12);
+                let sun = siderust::bodies::Sun.altitude_at(&observer, instant);
+                assert_eq!(
+                    search.value() > 0.0,
+                    sun < Degrees::new(-10.0).to::<Radian>()
+                );
+                with_airglow += usize::from(search.value() > 0.0);
+                without += usize::from(search.value() == 0.0);
+            }
+            let polar_night = observer.lat > Degrees::new(80.0);
+            assert!(with_airglow > 60, "{with_airglow}");
+            assert_eq!(without > 0, looks_for_nights && !polar_night);
         }
-        assert!(nights.contains(&samples_at_night), "{samples_at_night}");
     }
 }
 

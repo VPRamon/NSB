@@ -46,12 +46,20 @@ pub(crate) fn prepare_site_context(
     let astronomy = Arc::new(super::astronomy::AstronomyCache::new(query.observer));
     let uses_airglow = query.components.contains(ComponentMask::AIRGLOW);
     let uses_moon = query.components.contains(ComponentMask::MOON);
+    // Under a low enough ceiling there is airglow whenever the search looks.
+    let needs_nights = uses_airglow
+        && query
+            .sun_altitude_ceiling
+            .is_none_or(|sun_max| sun_max > airglow::temporal::HIGHEST_SUN);
     let prepare_nights = || {
-        if uses_airglow {
-            airglow::temporal::astronomical_nights_for_window(tt_window, query.observer)
-        } else {
-            Vec::new()
+        needs_nights
+            .then(|| airglow::temporal::airglow_nights_for_window(tt_window, query.observer))
+    };
+    let prepare_sun_filter = || match query.sun_altitude_ceiling {
+        Some(sun_max) => {
+            airglow::temporal::sun_below_threshold_periods(tt_window, query.observer, sun_max)
         }
+        None => vec![tt_window],
     };
     let prepare_moon = || {
         uses_moon.then(|| {
@@ -64,16 +72,10 @@ pub(crate) fn prepare_site_context(
             )
         })
     };
-    let (night_periods, moon_visible_periods) = rayon::join(prepare_nights, prepare_moon);
-    let sun_filter_periods = match query.sun_altitude_ceiling {
-        Some(sun_max) if uses_airglow && airglow::temporal::is_astronomical_twilight(sun_max) => {
-            intersect_periods(&night_periods, &[tt_window])
-        }
-        Some(sun_max) => {
-            airglow::temporal::sun_below_threshold_periods(tt_window, query.observer, sun_max)
-        }
-        None => vec![tt_window],
-    };
+    let (sun_filter_periods, (night_periods, moon_visible_periods)) =
+        rayon::join(prepare_sun_filter, || {
+            rayon::join(prepare_nights, prepare_moon)
+        });
     let airglow_model = uses_airglow.then(|| {
         let profile = evaluator
             .model_config()
@@ -111,7 +113,7 @@ pub(crate) fn prepare_site_context(
         sun_altitude_ceiling: query.sun_altitude_ceiling,
         tt_window,
         sun_filter_periods: Arc::from(sun_filter_periods),
-        night_periods: Arc::from(night_periods),
+        night_periods: night_periods.map(Arc::from),
         airglow_model,
         solar_activity_cache,
         moon_visible_periods: moon_visible_periods.map(Arc::from),
@@ -157,7 +159,7 @@ pub(crate) fn prepare_target_threshold(
         components: query.components,
         starlight,
         tt_window: context.tt_window,
-        night_periods: Arc::clone(&context.night_periods),
+        night_periods: context.night_periods.clone(),
         candidate_windows,
         airglow_model: context.airglow_model.clone(),
         solar_activity_cache: context.solar_activity_cache.clone(),

@@ -75,10 +75,13 @@ Required behavior:
   the independent [admission assessment](https://github.com/VPRamon/nsb-validation/pull/21)
   returned NO-GO for scientific admission. Retrospective Patat development
   evidence does not change that finding.
-- **Invalid inputs never become physical zero.** Altitude / F10.7 / scale are
-  validated **before** astronomical-night gating. Outside night with valid
-  inputs yields `AirglowPhysicalOutcome::PhysicalZero` with
+- **Airglow needs the Sun more than 10° below the horizon.** That is where the
+  climatologies of PALACE start (a solar zenith angle of 100°, Noll et al. 2025,
+  Sects. 2 and 6.2). With a higher Sun the result is
+  `AirglowPhysicalOutcome::PhysicalZero`, with
   `AirglowPhysicalZeroReason::OutsideAstronomicalNight`.
+- **Invalid inputs never become physical zero.** Altitude / F10.7 / scale are
+  validated **before** the altitude of the Sun.
 - **Descriptors do not invent outcomes.** `describe_components()` populates
   selection metadata only; `airglow_evaluation` remains `None`.
 

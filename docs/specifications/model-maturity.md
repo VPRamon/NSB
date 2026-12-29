@@ -61,8 +61,8 @@ limitations stated in result metadata. This release-policy default is not an
 independent absolute observational admission (Patat informed development; LVM
 absolute equivalence remains pending). Automatic and explicit Oxygen both require
 standard continuum geometry and zenith distance ≤60°; invalid geometry is
-rejected during construction and out-of-domain queries error, even outside
-astronomical night. Choose `ParanalPalaceV1` explicitly for continuum-only
+rejected during construction and out-of-domain queries error, also by day.
+Choose `ParanalPalaceV1` explicitly for continuum-only
 historical comparisons, broader zenith coverage or custom vertical geometry.
 
 Portable user continuum fits are reproducible **registered fits**, with recorded

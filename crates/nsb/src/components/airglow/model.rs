@@ -7,7 +7,7 @@ use super::continuum::{
 };
 use super::geometry::{target_altitude, AirglowGeometryModel, VanRhijnConfig};
 use super::output::AirglowOutputs;
-use super::temporal::is_astronomical_night;
+use super::temporal::is_airglow_night;
 use super::units::{SolarFluxUnits, DEFAULT_SOLAR_RADIO_FLUX};
 use crate::error::Result;
 use crate::site::AtmosphericConditions;
@@ -207,7 +207,7 @@ impl Airglow {
         lower: f64,
         upper: f64,
     ) -> Result<BandPhotonRadiance> {
-        let night = is_astronomical_night(time, self.location);
+        let night = is_airglow_night(time, self.location);
         self.integrate(time, target, self.solar_radio_flux, night, [lower, upper])
     }
 

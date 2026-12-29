@@ -60,7 +60,7 @@ fn data() -> &'static Oxygen {
 const ZENITH_DOMAIN: ValidatedZenithDomain =
     ValidatedZenithDomain::new(Degrees::new(0.0), Degrees::new(60.0));
 
-/// Enforce the Oxygen zenith-distance domain, including outside astronomical night.
+/// Enforce the Oxygen zenith-distance domain, also by day.
 /// Daytime physical zero is only valid for geometrically supported queries.
 pub(crate) fn validated_zenith_distance(altitude: Degrees) -> Result<Degrees> {
     ZENITH_DOMAIN

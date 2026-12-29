@@ -7,7 +7,7 @@ use super::extinction::{
 use super::geometry::AirglowGeometryModel;
 use super::output::AirglowOutputs;
 use super::selection::{AirglowPhysicalOutcome, AirglowPhysicalZeroReason};
-use super::temporal::{is_astronomical_night, palace_climatology_coordinates};
+use super::temporal::{is_airglow_night, palace_climatology_coordinates};
 use super::units::{is_valid_solar_flux, SolarFluxUnits};
 use crate::error::{NsbError, Result};
 use crate::site::AtmosphericConditions;
@@ -52,7 +52,7 @@ pub(crate) fn evaluate_continuum(
     ctx: AirglowEvaluationContext,
 ) -> Result<AirglowOutputs> {
     validate_airglow_inputs(altitude, &ctx, continuum.oxygen_enabled)?;
-    if !is_astronomical_night(time, ctx.location) {
+    if !is_airglow_night(time, ctx.location) {
         return Ok(AirglowOutputs::zero(
             AirglowPhysicalZeroReason::OutsideAstronomicalNight,
         ));

@@ -61,7 +61,7 @@ Window evaluation prepares a threshold context for the whole query:
 UTC query window
   -> TT/MJD search window
   -> Sun-altitude periods
-  -> astronomical-night periods when airglow is selected
+  -> nights with airglow, when airglow is selected and the Sun may be above -10°
   -> target-visible periods
   -> Moon-up periods when moonlight is selected
   -> candidate windows

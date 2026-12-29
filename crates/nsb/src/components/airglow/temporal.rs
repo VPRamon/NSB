@@ -11,7 +11,11 @@ use siderust::qtty::Radian;
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
 use tempoch::{Time, MJD, UTC};
 
-pub(crate) const ASTRONOMICAL_TWILIGHT: Degrees = Degrees::new(-18.0);
+/// Airglow is evaluated while the Sun is lower than this.
+///
+/// The climatologies of PALACE cover solar zenith angles of 100° and more (Noll et al.
+/// 2025, Sects. 2 and 6.2). In astronomical twilight the airglow is that of the night.
+pub(crate) const HIGHEST_SUN: Degrees = Degrees::new(-10.0);
 
 /// PALACE month and one-hour local-mean-solar-time bin for the planning proxy.
 ///
@@ -19,8 +23,8 @@ pub(crate) const ASTRONOMICAL_TWILIGHT: Degrees = Degrees::new(-18.0);
 /// planning, NSB transfers that climatology by local mean solar clock: the
 /// observer's local solar month/hour selects the equivalent PALACE bin. This is
 /// an explicit spatial-transfer assumption, not evidence that PALACE was fitted
-/// at the observer longitude. Bins 1..=12 cover 18:00..06:00; astronomical-night
-/// samples outside that interval use the nearest endpoint bin.
+/// at the observer longitude. Bins 1..=12 cover 18:00..06:00; night samples outside
+/// that interval use the nearest endpoint bin.
 pub(crate) fn palace_climatology_coordinates(
     time: Time<UTC>,
     location: Geodetic<ECEF>,
@@ -84,18 +88,14 @@ pub(crate) fn palace_climatology_boundaries_for_window(
 ///
 /// Siderust's event search solves for the edges of a night with this same
 /// altitude.
-pub(crate) fn is_astronomical_night(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
-    SunBody.altitude_at(&location, utc_time_to_tt_mjd(time)) < ASTRONOMICAL_TWILIGHT.to::<Radian>()
+pub(crate) fn is_airglow_night(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
+    SunBody.altitude_at(&location, utc_time_to_tt_mjd(time)) < HIGHEST_SUN.to::<Radian>()
 }
 
-pub(crate) fn is_astronomical_twilight(threshold: Degrees) -> bool {
-    (threshold - ASTRONOMICAL_TWILIGHT).abs() <= Degrees::new(f64::EPSILON)
-}
-
-/// Astronomical nights that overlap a window, not clipped to it.
+/// Nights with airglow that overlap a window, not clipped to it.
 ///
 /// A night that is under way at an edge of the window extends beyond that edge.
-pub(crate) fn astronomical_nights_for_window(
+pub(crate) fn airglow_nights_for_window(
     window: TimePeriod<ModifiedJulianDate>,
     location: Geodetic<ECEF>,
 ) -> Vec<TimePeriod<ModifiedJulianDate>> {
@@ -103,7 +103,7 @@ pub(crate) fn astronomical_nights_for_window(
         return Vec::new();
     }
     let search = TimePeriod::new(window.start - NIGHT_REACH, window.end + NIGHT_REACH);
-    sun_below_threshold_periods(search, location, ASTRONOMICAL_TWILIGHT)
+    sun_below_threshold_periods(search, location, HIGHEST_SUN)
         .into_iter()
         .filter(|night| night.end > window.start && night.start < window.end)
         .collect()
@@ -240,13 +240,13 @@ mod tests {
         for (location, day) in [(equator(), (2026, 3, 20)), (pole, (2026, 12, 21))] {
             let midnight = period(day, 1).start + hours(12.0);
             let window = TimePeriod::new(midnight - hours(1.0), midnight + hours(1.0));
-            let nights = astronomical_nights_for_window(window, location);
+            let nights = airglow_nights_for_window(window, location);
             assert_eq!(nights.len(), 1);
             assert!(nights[0].start < window.start && window.end < nights[0].end);
         }
         let noon = period((2026, 3, 20), 1).start;
         let daylight = TimePeriod::new(noon - hours(1.0), noon + hours(1.0));
-        assert!(astronomical_nights_for_window(daylight, equator()).is_empty());
-        assert!(astronomical_nights_for_window(TimePeriod::new(noon, noon), equator()).is_empty());
+        assert!(airglow_nights_for_window(daylight, equator()).is_empty());
+        assert!(airglow_nights_for_window(TimePeriod::new(noon, noon), equator()).is_empty());
     }
 }

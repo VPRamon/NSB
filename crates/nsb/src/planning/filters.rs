@@ -315,7 +315,8 @@ pub(super) fn threshold_windows(
         let mut boundaries = vec![candidate.start, candidate.end];
         if prepared.components.contains(ComponentMask::AIRGLOW) {
             // Airglow jumps at the edges of a night and of a PALACE hour.
-            for night in prepared.night_periods.iter() {
+            let always = [*candidate];
+            for night in prepared.night_periods.as_deref().unwrap_or(&always) {
                 collect_internal_boundaries(&mut boundaries, *night, *candidate);
                 let start = candidate.start.max(night.start);
                 let end = candidate.end.min(night.end);
@@ -360,13 +361,13 @@ fn collect_internal_boundaries(
 
 /// Whether airglow is evaluated at an instant of the search.
 ///
-/// The edges of a night are outside it, as in
-/// [`airglow::temporal::is_astronomical_night`].
+/// The edges of a night are outside it, as in [`airglow::temporal::is_airglow_night`].
 pub(crate) fn is_night(prepared: &PreparedThresholdQuery, time: ModifiedJulianDate) -> bool {
-    prepared
-        .night_periods
-        .iter()
-        .any(|night| night.start < time && time < night.end)
+    prepared.night_periods.as_ref().is_none_or(|nights| {
+        nights
+            .iter()
+            .any(|night| night.start < time && time < night.end)
+    })
 }
 
 #[cfg(test)]

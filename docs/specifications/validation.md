@@ -34,7 +34,8 @@ Threshold-window search uses prepared physical intervals to reduce repeated
 event work:
 
 - Sun-altitude and target-visible periods define candidate windows;
-- astronomical-night periods decide when airglow is evaluated;
+- nights, with the Sun more than 10° below the horizon, decide when airglow is
+  evaluated;
 - Moon-up periods skip moonlight evaluation only when the Moon is below the
   horizon by the same Siderust event machinery used elsewhere.
 

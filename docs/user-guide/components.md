@@ -105,7 +105,7 @@ See the [external manifest contract](../nsb_components/starlight/external-manife
 
 Automatic Airglow in v0.2.0 combines the bundled PALACE continuum template
 with experimental Og/Or Oxygen lines. It is limited to zenith distance ≤60°
-and standard continuum geometry, even outside astronomical night; unsupported
+and standard continuum geometry, also by day; unsupported
 queries fail rather than silently returning continuum or zero. Explicit
 `ParanalPalaceV1` keeps the historical continuum-only model. The default
 continuum Van Rhijn thin shell represents 88 km. The explicit continuum model

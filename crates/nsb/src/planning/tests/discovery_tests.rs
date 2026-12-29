@@ -414,9 +414,10 @@ fn adaptive_f107_issuance_and_local_month_regimes_are_partitioned() {
         p.tt_window,
         p.observer,
     );
+    let nights = p.night_periods.as_ref().unwrap();
     for boundary in local
         .into_iter()
-        .filter(|b| p.night_periods.iter().any(|n| n.start < *b && *b < n.end))
+        .filter(|b| nights.iter().any(|n| n.start < *b && *b < n.end))
     {
         assert!(
             cuts.iter().any(|w| w.start == boundary),
@@ -1262,43 +1263,31 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     assert_eq!(comparison.fine_missed_accepted_excursions, 1);
 }
 
+/// The value at the end of an hour of PALACE belongs to the next hour. A scan that takes it
+/// there can miss that the sky was too bright just before.
 #[test]
-fn adaptive_rejects_eighty_seven_second_twilight_scan120_false_positive() {
-    // These independent radiance/time references were established for the
-    // three named components before production Starlight activation. Freeze
-    // that physical composition; four-component defaults have separate tests.
+fn adaptive_rejects_eighty_seven_seconds_that_a_scan_accepts() {
     let evaluator =
         super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral);
     let mut q =
         query((ComponentMask::ZODIACAL | ComponentMask::AIRGLOW | ComponentMask::MOON).bits());
-    q.target = Target::new(
-        (83.6331_f64 + 36.0 * 137.507764).rem_euclid(360.0) * DEG,
-        -5.0 * DEG,
-    )
-    .into();
-    q.observer = siderust::coordinates::centers::Geodetic::new_raw(
-        crate::units::angular::Degrees::new(-70.31634444444444),
-        crate::units::angular::Degrees::new(-24.683427777777776),
-        siderust::qtty::Meters::new(2184.6),
-    );
-    q.window.start = Time::<UTC>::from_chrono(
-        "2026-01-01T00:00:00Z"
-            .parse::<chrono::DateTime<chrono::Utc>>()
-            .unwrap(),
-    );
-    q.window.end = q.window.start + Seconds::new(30.0 * 86400.0);
+    q.window.end = q.window.start + Seconds::new(3.0 * 86400.0);
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
-    // The sky jumps up at the start of the night of January 14 and then fades. The
-    // threshold is the radiance that it reaches after 87.6 s.
-    let night = p
-        .candidate_windows
-        .iter()
-        .map(|w| w.start)
-        .find(|t| t.raw().value() > 61054.0)
+    let f = |t| threshold::evaluate_integrated(&evaluator, &p, t);
+    // The sky brightens until the change of hour, and then it drops.
+    let too_bright = Seconds::new(87.6);
+    let hour = filters::threshold_windows(&p)
+        .into_iter()
+        .filter(|w| ((w.length().value() * 86_400.0) - 3_600.0).abs() < 0.001)
+        .find(|w| {
+            let [start, late, next] = [too_bright, Seconds::new(0.01), Seconds::new(0.0)]
+                .map(|before| f(w.end - before).unwrap());
+            next < start && start < late
+        })
         .unwrap();
-    q.threshold =
-        threshold::evaluate_integrated(&evaluator, &p, night + Seconds::new(87.6)).unwrap();
+    let start = hour.end - too_bright;
+    q.threshold = f(start).unwrap();
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)
         .unwrap()
@@ -1306,62 +1295,30 @@ fn adaptive_rejects_eighty_seven_second_twilight_scan120_false_positive() {
         .into_iter()
         .map(scan::utc_period_to_tt_mjd)
         .collect();
-    // Deliberately retain the legacy endpoint/root convention here: the test
-    // reproduces the old scan120 false positive, not the new precise scanner.
-    let mut fine = Vec::new();
+    // The last step of this scan is 90 s long. It keeps the convention of the old search.
+    let mut coarse = Vec::new();
     for w in filters::threshold_windows(&p) {
         let above = super::reference_scan::above_threshold_periods(
             w,
-            Days::new(120.0 / 86400.0),
-            &|t| threshold::evaluate_integrated(&evaluator, &p, t),
+            Days::new(130.0 / 86400.0),
+            &f,
             q.threshold,
         )
         .unwrap();
-        fine.extend(super::reference_scan::complement_periods(w, &above));
+        coarse.extend(super::reference_scan::complement_periods(w, &above));
     }
-    scan::coalesce_periods(&mut fine);
-    let r = fine
+    scan::coalesce_periods(&mut coarse);
+    assert!(coarse
         .iter()
-        .find(|w| w.start.raw().value() > 61054.0 && w.start.raw().value() < 61054.1)
-        .unwrap();
-    let a = actual
-        .iter()
-        .find(|w| w.start.raw().value() > 61054.0 && w.start.raw().value() < 61054.1)
-        .unwrap();
-    let excess = (a.start - r.start).value() * 86400.0;
-    assert!(
-        (87.5..87.8).contains(&excess),
-        "excess {excess}, reference {:?}, adaptive {:?}",
-        (r.start.raw().value(), r.end.raw().value()),
-        (a.start.raw().value(), a.end.raw().value())
-    );
-    assert!(threshold::evaluate_integrated(&evaluator, &p, r.start).unwrap() < q.threshold);
-    for seconds in [0.001, 1.0, 30.0, 60.0, 85.0] {
-        assert!(
-            threshold::evaluate_integrated(&evaluator, &p, r.start + Seconds::new(seconds))
-                .unwrap()
-                > q.threshold
-        );
-    }
-    assert!(threshold::evaluate_integrated(&evaluator, &p, a.start).unwrap() <= q.threshold);
-    let f = |t| threshold::evaluate_integrated(&evaluator, &p, t);
-    let above = super::reference_scan::above_threshold_periods(
-        Interval::new(r.start - Seconds::new(1.0), a.start + Seconds::new(1.0)),
-        siderust::qtty::Days::new(0.01 / 86400.0),
-        &f,
-        q.threshold,
-    )
-    .unwrap();
-    assert_eq!(above.len(), 1);
-    assert!((above[0].start - r.start).value().abs() * 86400.0 < 0.106);
-    assert!((above[0].end - a.start).value().abs() * 86400.0 < 0.106);
+        .any(|period| period.start < start && hour.end < period.end));
+    // The comparison looks at both edges of the rejected time in steps of 10 ms.
     let comparison = super::discovery_bench::compare(
         &evaluator,
         &context,
         &q,
         &actual,
-        &fine,
-        "twilight 87 s",
+        &coarse,
+        "87 s before a change of hour",
         false,
     );
     assert_eq!(comparison.fine_missed_excursions, 1);

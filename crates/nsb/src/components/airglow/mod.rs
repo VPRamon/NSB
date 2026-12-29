@@ -32,10 +32,10 @@
 //! after a time-dependent evaluation. [`crate::NsbEvaluator::describe_components`]
 //! must not invent an evaluation outcome.
 //!
-//! Physical zero (for example outside astronomical night), invalid
+//! Physical zero (the Sun is not 10° below the horizon), invalid
 //! input/configuration, and deliberate automatic fallback are distinct.
 //! Invalid inputs error; they are never converted into a plausible zero
-//! radiance — even when the query is outside astronomical night.
+//! radiance — also by day.
 //!
 //! This module is the deliberately narrow advanced Airglow configuration API.
 //! Normal applications select the scientific model and configure geometry through

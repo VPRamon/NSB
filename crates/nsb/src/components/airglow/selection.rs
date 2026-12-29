@@ -99,7 +99,8 @@ impl AirglowFallbackReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AirglowPhysicalZeroReason {
-    /// Query is outside astronomical night; continuum is physically inactive.
+    /// The Sun is not 10° below the horizon, so it is day or bright twilight. The
+    /// models cover the night and astronomical twilight.
     OutsideAstronomicalNight,
 }
 
@@ -118,8 +119,8 @@ impl AirglowPhysicalZeroReason {
 pub enum AirglowPhysicalOutcome {
     /// Model produced a physical radiance estimate for the query domain.
     Evaluated,
-    /// Component is physically inactive for the query (for example outside
-    /// astronomical night). Distinct from invalid input or unsupported models.
+    /// Component is physically inactive for the query (for example by day).
+    /// Distinct from invalid input or unsupported models.
     PhysicalZero,
 }
 

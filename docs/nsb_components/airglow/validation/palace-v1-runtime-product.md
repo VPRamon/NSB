@@ -53,7 +53,7 @@ PALACE fitted bins 1–12 to Cerro Paranal local mean solar time over
 use, the observer's local mean solar month/hour is mapped onto the equivalent
 PALACE bin. This preserves time-of-night phase under longitude transfer, but it
 is an explicit spatial extrapolation rather than a claim that PALACE was fitted
-at the observer longitude. Astronomical-night samples outside 18:00–06:00 use
+at the observer longitude. Night samples outside 18:00–06:00 use
 the nearest endpoint and are an additional temporal extrapolation. The model paper reports that its X-shooter training
 sample's centred 27-day F10.7 averages span 67–166 sfu. NSB records that evidence
 range but does not silently clamp user input.

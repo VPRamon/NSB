@@ -318,9 +318,9 @@ fn below_horizon_contract_clamps_to_horizon_for_both_geometry_models() {
 }
 
 #[test]
-fn polar_summer_has_no_astronomical_night() {
+fn polar_summer_has_no_airglow_night() {
     for hour in 0..24 {
-        assert!(!super::temporal::is_astronomical_night(
+        assert!(!super::temporal::is_airglow_night(
             t(&format!("2023-06-21T{hour:02}:00:00Z")),
             high_arctic(78.0)
         ));
@@ -355,11 +355,11 @@ fn airglow_ctx_with(
 }
 
 #[test]
-fn polar_winter_astronomical_night_preserves_airglow() {
+fn polar_winter_night_preserves_airglow() {
     let location = high_arctic(89.0);
     let time = t("2023-12-21T12:00:00Z");
 
-    assert!(super::temporal::is_astronomical_night(time, location));
+    assert!(super::temporal::is_airglow_night(time, location));
 
     let continuum = load_builtin_standard().unwrap();
     let out = super::continuum::evaluate_continuum(
@@ -377,7 +377,39 @@ fn polar_winter_astronomical_night_preserves_airglow() {
 }
 
 #[test]
-fn valid_daytime_airglow_is_physical_zero_outside_astronomical_night() {
+fn airglow_lasts_until_the_sun_is_ten_degrees_below_the_horizon() {
+    use super::temporal::sun_below_threshold_periods;
+    use siderust::qtty::{Day, Minutes};
+    use siderust::time::{Interval, ModifiedJulianDate, TT};
+    let continuum = load_builtin_standard().unwrap();
+    let noon = ModifiedJulianDate::from(t("2023-09-04T16:00:00Z").to::<TT>().to::<tempoch::MJD>());
+    let day = Interval::new(noon, noon + siderust::qtty::Days::new(1.0));
+    let dusk = |sun: f64| sun_below_threshold_periods(day, paranal(), Degrees::new(sun))[0].start;
+    // One minute before and after an instant, always toward the same altitude.
+    let around = |instant: ModifiedJulianDate| {
+        [-1.0, 1.0].map(|minutes| {
+            let time = instant + Minutes::new(minutes).to::<Day>();
+            super::continuum::evaluate_continuum(
+                &continuum,
+                Time::<TT>::from(time).to::<UTC>(),
+                Degrees::new(60.0),
+                airglow_ctx(paranal(), AtmosphericConditions::paranal_average()),
+            )
+            .unwrap()
+        })
+    };
+    let [twilight, night] = around(dusk(-18.0));
+    assert!(twilight.integrated > BandPhotonRadiance::zero());
+    assert_eq!(twilight.integrated, night.integrated);
+
+    let [early, late] = around(dusk(-10.0));
+    assert_eq!(early.physical_outcome, AirglowPhysicalOutcome::PhysicalZero);
+    assert_eq!(late.physical_outcome, AirglowPhysicalOutcome::Evaluated);
+    assert!(late.integrated > BandPhotonRadiance::zero());
+}
+
+#[test]
+fn valid_daytime_airglow_is_physical_zero() {
     let continuum = load_builtin_standard().unwrap();
     let out = super::continuum::evaluate_continuum(
         &continuum,
@@ -451,7 +483,7 @@ fn airglow_selection_helpers_expose_stable_identifiers() {
 }
 
 #[test]
-fn invalid_altitude_errors_at_night_and_outside_astronomical_night() {
+fn invalid_altitude_errors_at_night_and_by_day() {
     let continuum = load_builtin_standard().unwrap();
     let ctx = airglow_ctx(
         paranal(),
@@ -470,7 +502,7 @@ fn invalid_altitude_errors_at_night_and_outside_astronomical_night() {
 }
 
 #[test]
-fn invalid_f107_errors_at_night_and_outside_astronomical_night() {
+fn invalid_f107_errors_at_night_and_by_day() {
     let continuum = load_builtin_standard().unwrap();
     let ctx = airglow_ctx_with(
         paranal(),
@@ -487,7 +519,7 @@ fn invalid_f107_errors_at_night_and_outside_astronomical_night() {
 }
 
 #[test]
-fn invalid_scale_errors_at_night_and_outside_astronomical_night() {
+fn invalid_scale_errors_at_night_and_by_day() {
     let continuum = load_builtin_standard().unwrap();
     let ctx = airglow_ctx_with(
         paranal(),

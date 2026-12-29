@@ -33,6 +33,9 @@ tag-triggered publication workflow succeeds.
   end of a night at high latitudes or near the 180° meridian. Airglow was then added
   in daylight or left out at night: 26 of 24,000 random evaluations, 24 of them
   above 48° of latitude. No other radiance changes.
+- Airglow lasts until the Sun is 10° below the horizon, where the PALACE climatologies
+  start, and not until 18°. A point between the two limits had none. Searches with the
+  Sun below −18°, the default, give the same periods (#159).
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a

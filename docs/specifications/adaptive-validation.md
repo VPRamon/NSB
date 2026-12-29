@@ -67,7 +67,8 @@ conditions do not permit a general duration filter or relaxed boundary tolerance
   and the smooth opposite-aliasing pulse visible to scan600 but missed by the
   earlier insufficiently validated fit.
 - A Zodiacal rejection shorter than 1 s, independently resolved at 50 ms; the 2.4006 s
-  PALACE/Jones rejection, at 1 ms; the 87.6 s twilight rejection, at 10 ms.
+  PALACE/Jones rejection, at 1 ms; an 87.6 s rejection just before PALACE changes the
+  hour, at 10 ms.
 - Accepted islands missed by scan120: approximately 7.1992 s (South, both lunar
   models), 9.8427 s (North K&S), and 13.7884 s (North Jones), with 1 ms references.
   The original measurements are
