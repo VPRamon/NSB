@@ -88,7 +88,7 @@ metadata.
 | --- | --- |
 | `evaluator::types` | Point query/result types, component masks, and immutable model configuration |
 | `evaluator::core` | Evaluator construction and the public point-evaluation facade |
-| `evaluator::point` | Per-component evaluation and composition for one observing instant |
+| `evaluator::sky` | The sky over one place at one instant: what every direction shares, and the evaluation and composition of the components in any of them |
 | `evaluator::orientation` | The horizon of an observer among the stars at one instant; the one direction that every component reads, and the places of the Sun and the Moon |
 | `evaluator::metadata` | Maturity, provenance, uncertainty, and diagnostic-band metadata |
 
@@ -105,7 +105,8 @@ metadata.
 | `planning::threshold` | Search orchestration and thin evaluator convenience wrappers |
 
 `NsbModelConfig` selects immutable model choices when the evaluator is created.
-`PointQuery` carries per-query geometry, time, and component inputs. `ThresholdQuery`
+`PointQuery` carries per-query geometry, time, and component inputs. Its evaluation is one
+direction of a `Sky`, so maps, cameras and single points share one path. `ThresholdQuery`
 carries window, threshold and observing constraints.
 
 ### Window-search flow

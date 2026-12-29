@@ -32,10 +32,9 @@ mod validated;
 mod whole_sky;
 
 pub use map::{StarlightMap, StarlightPixel};
-pub(crate) use model::{Starlight, StarlightPlace};
+pub(crate) use model::{Starlight, StarlightPlace, StarlightSky};
 pub(crate) use output::StarlightOutputs;
 pub use product::StarlightProduct;
-pub(crate) use propagation::source_fraction;
 pub use propagation::{
     GroundStarlight, StarlightExtinction, StarlightPropagation, StarlightSpectrum,
 };

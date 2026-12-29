@@ -185,16 +185,6 @@ impl ResolvedAirglowSelection {
             fallback_reason: self.fallback_reason,
         }
     }
-
-    pub(crate) fn evaluation_outcome(
-        physical_outcome: AirglowPhysicalOutcome,
-        physical_zero_reason: Option<AirglowPhysicalZeroReason>,
-    ) -> AirglowEvaluationOutcome {
-        AirglowEvaluationOutcome {
-            physical_outcome,
-            physical_zero_reason,
-        }
-    }
 }
 
 /// Resolve configuration selection to a concrete supported model.

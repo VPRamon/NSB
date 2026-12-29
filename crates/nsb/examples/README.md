@@ -14,6 +14,7 @@ CI runs those of the first table after every change and compiles the rest.
 | --- | --- |
 | How bright is the sky in one direction? | [`point_query`](point_query.rs) |
 | When is it dark enough to observe a target? | [`threshold_window`](threshold_window.rs) |
+| Which part of the sky is the darkest? | [`sky_map`](sky_map.rs) |
 | How much does each source of light add? | [`select_components`](select_components.rs) |
 | How do I describe my own observatory? | [`custom_observatory`](custom_observatory.rs) |
 | Which models and data are behind a number? | [`inspect_diagnostics`](inspect_diagnostics.rs) |

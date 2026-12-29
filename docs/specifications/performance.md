@@ -9,6 +9,12 @@ one evaluator, site, UTC window, component mask, and Sun filter. Target,
 target-altitude floor, radiance threshold, and sample step may vary. The context
 validates its owner and invariant fields before every reuse.
 
+A `Sky` is the same idea for one instant: it owns the orientation of the observer, the Sun,
+the Moon, the solar activity and the air, and answers for any direction. It repeats
+`NsbEvaluator::evaluate` exactly. On the reference machine, one takes 0.32 ms. A direction
+then takes 5 µs for the radiance alone, 8 µs with its components and their metadata, or
+13 µs for a sub-band, instead of 0.34 ms for each separate evaluation.
+
 ## Correctness contract
 
 Normal Rust/Python threshold methods and CLI `window` use physics-partitioned,
@@ -74,6 +80,7 @@ separate (`airglow_calibration`).
 
 ```bash
 cargo bench -p nsb --bench threshold_window
+cargo bench -p nsb --bench threshold_window -- sky
 cargo bench -p nsb --bench airglow_geometry
 cargo bench -p nsb --bench airglow_calibration
 cargo bench -p nsb --bench multiple_scattering

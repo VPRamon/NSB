@@ -143,7 +143,7 @@ jobs:
         run: cargo run --locked --offline -p nsb --example spectral_starlight_evaluator
       - name: Run the examples of the common questions offline
         run: |
-          for example in point_query threshold_window select_components \
+          for example in point_query threshold_window sky_map select_components \
             custom_observatory inspect_diagnostics; do
             cargo run --locked --offline -p nsb --example "$example"
           done

@@ -1,18 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Restricted integrals of the component spectra.
-use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
-use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
-use crate::evaluator::{
-    airglow_selection_metadata, moonlight_metadata, starlight_band_metadata, zodiacal_metadata,
-    Orientation,
-};
-use crate::solar_activity::ResolvedSolarActivity;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
-use crate::{ComponentMask, NsbError, NsbEvaluator, PointQuery, Result};
-use std::cell::LazyCell;
-use tempoch::{JD, TT};
+use crate::{NsbError, NsbEvaluator, PointQuery, Result};
 
 /// A component integral over the explicitly reported restricted band.
 ///
@@ -47,15 +38,6 @@ pub struct RestrictedBandResult {
     pub components: Vec<RestrictedBandComponent>,
 }
 
-// Only supported physical contributions reach the result builder. Borrowing the
-// resolved solar record avoids a large enum or cloning it on the scalar path.
-enum BandContribution<'a> {
-    Zodiacal(Radiance),
-    Starlight(Radiance),
-    Airglow(Radiance, &'a ResolvedSolarActivity),
-    Moon(Radiance),
-}
-
 pub(crate) fn validate_band(lower: Nanometers, upper: Nanometers) -> Result<()> {
     if !lower.is_finite()
         || !upper.is_finite()
@@ -88,57 +70,8 @@ impl NsbEvaluator {
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<RestrictedBandResult> {
-        let mut components = Vec::with_capacity(query.components.bits().count_ones() as usize);
-        let config = self.model_config();
-        let integrated = self.integrate_band_with(query, lower, upper, |contribution| {
-            let (name, integrated, metadata) = match contribution {
-                BandContribution::Zodiacal(value) => (
-                    "zodiacal",
-                    value,
-                    zodiacal_metadata(
-                        config.zodiacal_model(),
-                        config.zodiacal_extinction(),
-                        config.site_profile(),
-                    ),
-                ),
-                BandContribution::Starlight(value) => {
-                    ("starlight", value, starlight_band_metadata(self))
-                }
-                BandContribution::Airglow(value, solar) => (
-                    "airglow",
-                    value,
-                    airglow_selection_metadata(
-                        self.airglow_resolved(),
-                        config.site_profile(),
-                        query.observer,
-                        config.airglow_geometry(),
-                        Some(solar),
-                    ),
-                ),
-                BandContribution::Moon(value) => (
-                    "moon",
-                    value,
-                    moonlight_metadata(
-                        config.moonlight_model(),
-                        config.site_profile(),
-                        query.observer,
-                    ),
-                ),
-            };
-            components.push(RestrictedBandComponent {
-                name,
-                integrated,
-                metadata,
-                statistical_uncertainty: None,
-                systematic_uncertainty: None,
-            });
-        })?;
-        Ok(RestrictedBandResult {
-            lower,
-            upper,
-            integrated,
-            components,
-        })
+        self.sky_of(query)?
+            .integrate_band_components(query.target, lower, upper)
     }
 
     /// Integrate existing wavelength-resolved components over a top-hat sub-band.
@@ -161,69 +94,15 @@ impl NsbEvaluator {
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<Radiance> {
-        self.integrate_band_with(query, lower, upper, |_| {})
-    }
-
-    // Gate geometry/band/support before emitting contributions. Evaluation errors
-    // return no public result. The sum follows the component order of `evaluate`.
-    fn integrate_band_with(
-        &self,
-        query: &PointQuery,
-        lower: Nanometers,
-        upper: Nanometers,
-        mut emit: impl FnMut(BandContribution<'_>),
-    ) -> Result<Radiance> {
-        crate::evaluator::validate_geometry(query.observer, query.target)?;
-        crate::time_range::validate_time(query.time)?;
-        validate_band(lower, upper)?;
-        if query.components.contains(ComponentMask::STARLIGHT) {
-            self.starlight_with_sub_bands()?;
-        }
-        let (observer, band) = (query.observer, [lower, upper]);
-        let jd = query.time.to::<TT>().to::<JD>();
-        let orientation = Orientation::at(observer, jd);
-        let sight = orientation.sight(query.target);
-        let air = self.air_column(observer)?;
-        let mut total = Radiance::new(0.0);
-        let sun = LazyCell::new(|| SunPosition::at(jd));
-        if query.components.contains(ComponentMask::ZODIACAL) {
-            let value = self.zodiacal().spectrum(sight, *sun, &air)?.between(band);
-            total += value;
-            emit(BandContribution::Zodiacal(value));
-        }
-        if query.components.contains(ComponentMask::STARLIGHT) {
-            let value = self.evaluate_starlight_band(observer, &orientation, sight, band)?;
-            total += value;
-            emit(BandContribution::Starlight(value));
-        }
-        if query.components.contains(ComponentMask::AIRGLOW) {
-            let source = self.config().solar_activity();
-            let solar = crate::solar_activity::resolve_f107(query.time, source)?;
-            let now = AirglowMoment {
-                time: query.time,
-                solar_radio_flux: solar.value,
-                night: is_airglow_night(sun.seen_from(&orientation)),
-            };
-            let value =
-                self.airglow_at(observer, &air)
-                    .compute_band(now, sight.direction.alt(), band)?;
-            total += value;
-            emit(BandContribution::Airglow(value, &solar));
-        }
-        if query.components.contains(ComponentMask::MOON) {
-            let sky = MoonlightSky::at(jd, &orientation, *sun);
-            let model = self.config().moonlight_model();
-            let value = model.light_between(sight.direction, &sky, &air, band)?;
-            total += value;
-            emit(BandContribution::Moon(value));
-        }
-        Ok(total)
+        self.sky_of(query)?
+            .integrate_band(query.target, lower, upper)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ComponentMask;
 
     fn query(components: ComponentMask, utc: &str) -> PointQuery {
         use chrono::{DateTime, Utc};

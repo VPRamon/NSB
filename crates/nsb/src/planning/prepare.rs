@@ -60,14 +60,12 @@ pub(crate) fn prepare_site_context(
     let airglow_model = uses_airglow.then(|| evaluator.airglow_at(query.observer, &air));
     let solar_activity_cache = uses_airglow
         .then(|| {
-            crate::solar_activity::SolarActivityValueCache::new(
-                evaluator.model_config().solar_activity(),
-            )
+            crate::solar_activity::SolarActivityValueCache::new(evaluator.config().solar_activity())
         })
         .transpose()?;
     validate_time_data(&time_data)?;
     Ok(SiteWindowContext {
-        evaluator_identity: Arc::clone(evaluator.identity()),
+        evaluator: evaluator.clone(),
         time_data,
         ephemeris: Arc::new(ephemeris),
         observer: query.observer,
@@ -89,7 +87,7 @@ pub(crate) fn validate_site_context(
     context: &SiteWindowContext,
     query: &ThresholdQuery,
 ) -> Result<()> {
-    if !Arc::ptr_eq(&context.evaluator_identity, evaluator.identity()) {
+    if !context.evaluator.is(evaluator) {
         return Err(NsbError::OutOfRange(
             "site window context belongs to a different evaluator".to_string(),
         ));

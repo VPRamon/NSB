@@ -44,7 +44,8 @@ Most callers should prefer the intended **core API**:
    [`NsbModelConfig`](../../crates/nsb/src/evaluator/types.rs) presets or builders.
 2. Build a [`PointQuery`](../../crates/nsb/src/evaluator/types.rs) or
    [`ThresholdQuery`](../../crates/nsb/src/planning/types.rs) with constructors
-   (`::new`, `with_*`), not struct literals.
+   (`::new`, `with_*`), not struct literals. For many directions at one place and time,
+   take one [`Sky`](../../crates/nsb/src/evaluator/sky.rs) from `NsbEvaluator::sky`.
 3. Read [`NsbResult`](../../crates/nsb/src/evaluator/types.rs) /
    [`ThresholdQueryResult`](../../crates/nsb/src/planning/types.rs) and per-component
    [`NsbComponentMetadata`](../../crates/nsb/src/evaluator/metadata.rs).
@@ -56,6 +57,7 @@ Typical imports from the crate root:
 | Task | Primary types |
 | --- | --- |
 | Point evaluation | `NsbEvaluator`, `PointQuery`, `ComponentMask`, `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`, `DEG` |
+| Many directions at one instant | `Sky` |
 | Threshold / window search | `ThresholdQuery`, `ThresholdQueryResult`, `SiteWindowContext` |
 | Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `StarlightExtinction`, `GroundStarlight`, `StarlightPropagation`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
 | Site profiles | `SiteProfile::<GenericClearSky>::generic_clear_sky()`, `SiteProfile::<P>::planning(...)` with caller-defined `P: SiteProfileTag`, `SiteProfile::custom(...)` and `SiteProfile::from_toml(...)` with a run-time name; `AtmosphericConditions` and `CustomSite` under `nsb::site` |
@@ -71,7 +73,7 @@ fall into one of four intended classes.
 
 Intended for normal integrations and to become stable at the public API freeze.
 
-Includes evaluator types (`NsbEvaluator`, queries, results, `ComponentMask`,
+Includes evaluator types (`NsbEvaluator`, `Sky`, queries, results, `ComponentMask`,
 `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`), opaque
 `NsbModelConfig` with getters/builders,
 model-selection enums (`AirglowModel`, `AirglowSelection`, `MoonlightModel`,

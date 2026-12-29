@@ -14,7 +14,7 @@ use siderust::qtty::{Radian, Radians};
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::OnceLock;
 
-/// Smooth brightness of a map and its errors, in ICRS axes.
+/// Smooth brightness of a map and its errors, in ICRS axes or in those of a [`Horizon`].
 #[derive(Debug, Clone)]
 pub(super) struct WholeSky {
     pub(super) mean: StarlightOutputs,
@@ -36,6 +36,13 @@ impl WholeSky {
         Self {
             mean: map.mean(),
             parts: Harmonics::of(samples).map(galactic_to_icrs),
+        }
+    }
+
+    pub(super) fn turned_to(&self, horizon: &Horizon) -> Self {
+        Self {
+            mean: self.mean,
+            parts: self.parts.each_ref().map(|part| horizon.turn(part)),
         }
     }
 }

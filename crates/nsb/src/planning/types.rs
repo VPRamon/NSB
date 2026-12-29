@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::components::airglow;
 use crate::components::starlight::StarlightPlace;
-use crate::evaluator::{ComponentMask, Observer, TargetDirection};
+use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, TargetDirection};
 use crate::site::air_column::AirColumn;
 use crate::units::angular::Degrees;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
@@ -86,13 +86,13 @@ impl ThresholdQuery {
 ///
 /// Create this with [`NsbEvaluator::prepare_site_window_context`](crate::NsbEvaluator::prepare_site_window_context)
 /// and reuse it for queries that differ only in target, target-altitude floor,
-/// or radiance threshold. The planning layer rejects contexts created
-/// by another evaluator or for incompatible site/window/component settings.
+/// or radiance threshold. The evaluator that made it and its clones accept it.
+/// Another evaluator, or other site/window/component settings, is an error.
 /// Recreate the context after refreshing Tempoch time data. The active time-data
 /// bundle must remain fixed during a query; observed changes fail explicitly.
 #[derive(Clone)]
 pub struct SiteWindowContext {
-    pub(crate) evaluator_identity: Arc<()>,
+    pub(crate) evaluator: NsbEvaluator,
     pub(crate) time_data: tempoch::TimeDataStatus,
     pub(crate) ephemeris: Arc<super::ephemeris::WindowEphemeris>,
     pub(crate) observer: Observer,

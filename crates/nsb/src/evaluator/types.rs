@@ -7,10 +7,12 @@ use crate::components::{airglow, moonlight, starlight};
 use crate::site::{
     CalibrationStatus, GenericClearSky, SiteProfile, SiteProfileConfig, SiteProfileTag,
 };
-use crate::units::photometry::SurfaceBrightness;
+use crate::spectra::BandLight;
+use crate::units::photometry::{s10_to_surface_brightness, SurfaceBrightness};
 use crate::units::radiometry::{
     PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s as S10,
 };
+use crate::NSB_S10_ZP;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
 use siderust::coordinates::spherical::Direction as SphericalDirection;
@@ -148,6 +150,28 @@ pub struct NsbComponent {
     pub metadata: NsbComponentMetadata,
 }
 
+impl NsbComponent {
+    /// A component with its B and V diagnostics and without uncertainties.
+    pub(super) fn new(
+        name: &'static str,
+        light: BandLight,
+        metadata: NsbComponentMetadata,
+    ) -> Self {
+        Self {
+            name,
+            integrated: light.integrated,
+            b_flux_s10: light.b_flux_s10,
+            v_flux_s10: light.v_flux_s10,
+            bv_diagnostics_available: true,
+            relative_uncertainty: None,
+            statistical_uncertainty: None,
+            systematic_uncertainty: None,
+            total_uncertainty: None,
+            metadata,
+        }
+    }
+}
+
 /// Metadata-only description of a selected component.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -174,6 +198,46 @@ pub struct NsbResult {
     pub components: Vec<NsbComponent>,
     /// Interpretation of B/V fields.
     pub band_diagnostic: BandDiagnostic,
+}
+
+impl NsbResult {
+    /// The sum of some components.
+    pub(super) fn of(components: Vec<NsbComponent>) -> Self {
+        let mut integrated = BandPhotonRadiance::new(0.0);
+        let mut s10 = [S10::new(0.0); 2];
+        for component in &components {
+            integrated += component.integrated;
+            s10[0] += component.b_flux_s10;
+            s10[1] += component.v_flux_s10;
+        }
+        // The radiance can be known when some B or V diagnostic is missing. A sum of the
+        // others would look complete, so NaN marks it.
+        let complete = components
+            .iter()
+            .all(|component| component.bv_diagnostics_available);
+        let [b_mag, v_mag] = s10.map(|s10| {
+            if complete {
+                s10_to_surface_brightness(s10.max(S10::new(f64::MIN_POSITIVE)), NSB_S10_ZP.value())
+            } else {
+                SurfaceBrightness::new(f64::NAN)
+            }
+        });
+        let proxy = BandDiagnostic::MONOCHROMATIC_S10_PROXY;
+        Self {
+            integrated,
+            b_mag,
+            v_mag,
+            components,
+            band_diagnostic: if complete {
+                proxy
+            } else {
+                BandDiagnostic {
+                    convention: "monochromatic-central-wavelength-s10-proxy-incomplete",
+                    ..proxy
+                }
+            },
+        }
+    }
 }
 
 #[cfg_attr(feature = "python", pyo3::pyclass(frozen, module = "nsb"))]

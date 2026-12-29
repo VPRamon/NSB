@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::harmonics::{Harmonics, Tilt};
+use super::harmonics::Tilt;
 use super::map::StarlightMap;
 use super::output::StarlightOutputs;
-use super::propagation::{GroundStarlight, PropagationTable};
+use super::propagation::{source_fraction, GroundStarlight, PropagationTable};
 #[cfg(nsb_bundled_production_starlight)]
 use super::validated::ValidatedStarlightMap;
-use super::whole_sky::{zenith_from_pole, Horizon};
+use super::whole_sky::{zenith_from_pole, Horizon, WholeSky};
 #[cfg(nsb_bundled_production_starlight)]
 use crate::data::bundled::{
     BUNDLED_PRODUCTION_STARLIGHT_MANIFEST, BUNDLED_PRODUCTION_STARLIGHT_MAP,
 };
 use crate::error::{NsbError, Result};
-use crate::evaluator::{HorizontalTarget, Observer, Orientation, Target};
+use crate::evaluator::{HorizontalTarget, Observer, Orientation, Sight, Target};
 use crate::recent::Recent;
 use crate::site::AtmosphericConditions;
 use crate::units::length::Nanometers;
@@ -101,21 +101,23 @@ impl Starlight {
         Ok(self.map.lookup(galactic.to_cartesian()))
     }
 
-    /// Carry a [`Self::compute`] value to an observer that sees it in `direction`.
-    pub(crate) fn at_ground(
+    /// The starlight that an observer sees, or the map itself without a place.
+    pub(crate) fn over(
         &self,
-        source: StarlightOutputs,
-        place: &StarlightPlace,
+        place: Option<&StarlightPlace>,
         orientation: &Orientation,
-        direction: HorizontalTarget,
-    ) -> StarlightOutputs {
-        let horizon = place.horizon(orientation);
-        place
-            .table
-            .apply(source, self.map.whole_sky(), &horizon, direction)
+    ) -> StarlightSky {
+        let ground = |place: &StarlightPlace| {
+            let sky = self.map.whole_sky().turned_to(&place.horizon(orientation));
+            (Arc::clone(&place.table), Box::new(sky))
+        };
+        StarlightSky {
+            model: self.clone(),
+            ground: place.map(ground),
+        }
     }
 
-    /// The integrated part of [`Self::at_ground`].
+    /// [`StarlightSky::integrated`] for a known map value, when one direction is enough.
     pub(crate) fn integrated_at_ground(
         &self,
         source: BandPhotonRadiance,
@@ -123,35 +125,9 @@ impl Starlight {
         orientation: &Orientation,
         direction: HorizontalTarget,
     ) -> BandPhotonRadiance {
-        let sky = self.sky_over(place, orientation);
-        place.table.apply_integrated(source, &sky, direction)
-    }
-
-    /// The integrated part of [`Self::at_ground`] for any map value and direction.
-    pub(crate) fn propagation(
-        &self,
-        place: &StarlightPlace,
-        orientation: &Orientation,
-    ) -> GroundStarlight {
-        place.table.whole_band(self.sky_over(place, orientation))
-    }
-
-    /// Like [`Self::propagation`], for the light between two wavelengths.
-    pub(crate) fn band_propagation(
-        &self,
-        place: &StarlightPlace,
-        orientation: &Orientation,
-        band: [Nanometers; 2],
-    ) -> Result<GroundStarlight> {
-        place
-            .table
-            .sub_band(self.sky_over(place, orientation), band)
-    }
-
-    /// The integrated light of the map in the axes of an observer.
-    fn sky_over(&self, place: &StarlightPlace, orientation: &Orientation) -> Harmonics {
         let [integrated, ..] = &self.map.whole_sky().parts;
-        place.horizon(orientation).turn(integrated)
+        let sky = place.horizon(orientation).turn(integrated);
+        place.table.apply_integrated(source, &sky, direction)
     }
 
     pub(crate) fn shared_map(&self) -> Arc<StarlightMap> {
@@ -161,6 +137,63 @@ impl Starlight {
     /// Return the backing map.
     pub(crate) fn map(&self) -> &StarlightMap {
         &self.map
+    }
+}
+
+/// Starlight over one place at one instant.
+#[derive(Debug, Clone)]
+pub(crate) struct StarlightSky {
+    model: Starlight,
+    /// The air, and the light of the whole map in the axes of the horizon.
+    ground: Option<(Arc<PropagationTable>, Box<WholeSky>)>,
+}
+
+impl StarlightSky {
+    pub(crate) fn light(&self, sight: Sight) -> Result<StarlightOutputs> {
+        let source = self.model.compute(sight.target)?;
+        Ok(match &self.ground {
+            None => source,
+            Some((table, sky)) => table.apply(source, sky, sight.direction),
+        })
+    }
+
+    /// The integrated part of [`Self::light`].
+    pub(crate) fn integrated(&self, sight: Sight) -> Result<BandPhotonRadiance> {
+        let source = self.model.compute(sight.target)?.integrated;
+        Ok(match &self.ground {
+            None => source,
+            Some((table, sky)) => table.apply_integrated(source, &sky.parts[0], sight.direction),
+        })
+    }
+
+    /// The part of [`Self::integrated`] between two wavelengths.
+    pub(crate) fn between(
+        &self,
+        sight: Sight,
+        band: [Nanometers; 2],
+    ) -> Result<BandPhotonRadiance> {
+        let source = self.model.compute(sight.target)?.integrated;
+        let air = self.band_propagation(band)?.towards(sight.direction)?;
+        Ok(source * air.direct.value() + air.scattered)
+    }
+
+    /// [`Self::integrated`] for any map value and direction.
+    pub(crate) fn propagation(&self) -> GroundStarlight {
+        match &self.ground {
+            None => GroundStarlight::above_atmosphere(1.0),
+            Some((table, sky)) => table.whole_band(sky.parts[0].clone()),
+        }
+    }
+
+    /// [`Self::between`] for any map value and direction.
+    pub(crate) fn band_propagation(
+        &self,
+        [lower, upper]: [Nanometers; 2],
+    ) -> Result<GroundStarlight> {
+        match &self.ground {
+            None => source_fraction(lower, upper).map(GroundStarlight::above_atmosphere),
+            Some((table, sky)) => table.sub_band(sky.parts[0].clone(), [lower, upper]),
+        }
     }
 }
 

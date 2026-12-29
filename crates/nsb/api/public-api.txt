@@ -1048,6 +1048,8 @@ pub fn nsb::NsbEvaluator::periods_in_band_adaptive(&self, query: &nsb::Threshold
 pub fn nsb::NsbEvaluator::periods_in_band_adaptive_with_context(&self, context: &nsb::SiteWindowContext, query: &nsb::ThresholdQuery, minimum: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> nsb::Result<nsb::ThresholdQueryResult>
 pub fn nsb::NsbEvaluator::periods_in_band_certified_with_context(&self, context: &nsb::SiteWindowContext, query: &nsb::ThresholdQuery, minimum: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> nsb::Result<nsb::ThresholdQueryResult>
 pub fn nsb::NsbEvaluator::prepare_site_window_context(&self, query: &nsb::ThresholdQuery) -> nsb::Result<nsb::SiteWindowContext>
+impl nsb::NsbEvaluator
+pub fn nsb::NsbEvaluator::sky(&self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>, components: nsb::ComponentMask) -> nsb::Result<nsb::Sky>
 #[non_exhaustive] pub struct nsb::NsbModelConfig
 impl nsb::NsbModelConfig
 pub const fn nsb::NsbModelConfig::airglow_calibration_status(&self) -> nsb::site::CalibrationStatus
@@ -1124,6 +1126,14 @@ pub fn nsb::site::SiteProfile<P>::fmt(&self, formatter: &mut core::fmt::Formatte
 pub struct nsb::SiteWindowContext
 impl core::fmt::Debug for nsb::SiteWindowContext
 pub fn nsb::SiteWindowContext::fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct nsb::Sky
+impl nsb::Sky
+pub fn nsb::Sky::evaluate(&self, target: impl core::convert::Into<nsb::TargetDirection>) -> nsb::Result<nsb::NsbResult>
+pub fn nsb::Sky::integrate_band(&self, target: impl core::convert::Into<nsb::TargetDirection>, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+pub fn nsb::Sky::integrate_band_components(&self, target: impl core::convert::Into<nsb::TargetDirection>, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::RestrictedBandResult>
+pub fn nsb::Sky::radiance(&self, target: impl core::convert::Into<nsb::TargetDirection>) -> nsb::Result<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+impl core::fmt::Debug for nsb::Sky
+pub fn nsb::Sky::fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct nsb::SolarFluxUnit
 impl qtty_core::unit::Unit for nsb::SolarFluxUnit
 pub type nsb::SolarFluxUnit::Dim = qtty_core::dimension::Dim<typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>

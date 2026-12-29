@@ -9,6 +9,7 @@ use nsb::components::starlight::StarlightProvenance;
 use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
 use nsb::units::length::Nanometers;
 use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
+use nsb::HorizontalTarget;
 use nsb::{
     AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, PointQuery, StarlightProduct,
     StarlightSpectrum, Target, ThresholdQuery, DEG,
@@ -177,6 +178,42 @@ fn bench_band_integration(c: &mut Criterion) {
             });
         });
     }
+    group.finish();
+}
+
+/// A hundred directions at one instant, as a map or a camera asks for them.
+fn bench_sky_directions(c: &mut Criterion) {
+    let evaluator = NsbEvaluator::with_config(
+        NsbModelConfig::generic_clear_sky().with_starlight_spectrum(StarlightSpectrum::SolarShape),
+    )
+    .expect("evaluator");
+    let time = parse("2023-09-04T01:48:00Z");
+    let prepare = || evaluator.sky(paranal(), time, ComponentMask::ALL);
+    let sky = prepare().expect("sky");
+    // The default airglow has no value below 30 degrees.
+    let directions: Vec<HorizontalTarget> = (0..100)
+        .map(f64::from)
+        .map(|i| HorizontalTarget::new((31.0 + 0.58 * i) * DEG, 137.5 * i * DEG))
+        .collect();
+
+    let mut group = c.benchmark_group("sky");
+    group.bench_function("preparation", |b| b.iter(|| prepare().expect("sky")));
+    group.throughput(Throughput::Elements(directions.len() as u64));
+    let mut bench = |name: &str, look: &dyn Fn(HorizontalTarget)| {
+        group.bench_function(BenchmarkId::new(name, directions.len()), |b| {
+            b.iter(|| directions.iter().copied().for_each(look));
+        });
+    };
+    bench("radiance", &|direction| {
+        black_box(sky.radiance(direction).expect("radiance"));
+    });
+    bench("evaluate", &|direction| {
+        black_box(sky.evaluate(direction).expect("evaluation"));
+    });
+    bench("integrate_band", &|direction| {
+        let band = [360.0, 570.0].map(Nanometers::new);
+        black_box(sky.integrate_band(direction, band[0], band[1])).expect("band");
+    });
     group.finish();
 }
 
@@ -479,6 +516,7 @@ criterion_group!(
     benches,
     bench_point_components,
     bench_band_integration,
+    bench_sky_directions,
     bench_window_duration_components,
     bench_physical_regimes,
     bench_regression_workloads,

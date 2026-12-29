@@ -98,11 +98,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Construct an evaluator once and reuse it. Immutable model data and runtime
-assets are prepared during evaluator construction.
+assets are prepared during evaluator construction. For many directions at one place and
+time, ask `NsbEvaluator::sky` once and then the `Sky` that it returns: each direction
+takes microseconds instead of a complete evaluation, with the same result.
 
 The [examples](https://github.com/VPRamon/NSB/tree/main/crates/nsb/examples) answer the
-next questions: when it is dark enough, how much each source of light adds, how to
-describe your own observatory, and which models and data are behind a number.
+next questions: when it is dark enough, which part of the sky is the darkest, how much
+each source of light adds, how to describe your own observatory, and which models and
+data are behind a number.
 
 ## Scientific interpretation
 

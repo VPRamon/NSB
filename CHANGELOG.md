@@ -71,6 +71,10 @@ tag-triggered publication workflow succeeds.
 - `StarlightExtinction`, with a builder and getter on `NsbModelConfig`, a CLI
   option, a `starlight_extinction` field in the JSON model audit, a Python enum
   and a choice in `nsb-gui`.
+- `NsbEvaluator::sky`, the night sky over one place at one instant. Its `Sky` gives the
+  radiance, the components or a sub-band of any direction, exactly as separate
+  evaluations do, in 5 to 15 µs instead of 0.34 ms. Threads can share it (#152).
+  An `NsbEvaluator` can be cloned, and its clones share the model data.
 - `NsbEvaluator::starlight_propagation`, the direct and scattered starlight of one
   place and instant in any direction, for whole-sky images.
 - Sub-bands of moonlight in `NsbEvaluator::integrate_band` and

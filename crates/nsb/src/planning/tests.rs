@@ -449,6 +449,11 @@ fn site_context_rejects_another_evaluator_or_incompatible_site_state() {
     assert!(other
         .periods_below_threshold_with_context(&context, &query)
         .is_err());
+    // Clones are the same evaluator.
+    assert!(evaluator
+        .clone()
+        .periods_below_threshold_with_context(&context, &query)
+        .is_ok());
 
     let mut incompatible = query.clone();
     incompatible.sun_altitude_ceiling = Some(Degrees::new(-12.0));

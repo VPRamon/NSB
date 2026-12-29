@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::super::harmonics::test_support::{uniform, value, varied};
 use super::super::harmonics::Tilt;
-use super::super::whole_sky::zenith_from_pole;
+use super::super::whole_sky::{zenith_from_pole, Horizon};
 use super::super::{Starlight, StarlightPlace};
 use super::*;
 use crate::evaluator::Orientation;
@@ -221,7 +221,8 @@ fn uncertainties_keep_a_valid_triplet_and_absent_values_stay_absent() {
     let horizon = Horizon::new(&tilt, &orientation);
     let ground = |pixel, mean: StarlightOutputs| {
         let parts = mean.linear_parts().map(uniform);
-        propagation.apply(pixel, &WholeSky { mean, parts }, &horizon, direction)
+        let sky = WholeSky { mean, parts }.turned_to(&horizon);
+        propagation.apply(pixel, &sky, direction)
     };
     let pixel = output([0.2, 40.0, 60.0]);
     let mean = output([0.1, 20.0, 30.0]);
@@ -286,7 +287,7 @@ fn light_of_the_real_sky_matches_the_sum_over_every_pixel() {
         );
         let orientation = Orientation::at(observer, time.to::<TT>().to::<JD>());
         let place = StarlightPlace::new(observer, air).unwrap();
-        let starlight = model.propagation(&place, &orientation);
+        let starlight = model.over(Some(&place), &orientation).propagation();
         for view in sky["views"].as_array().unwrap() {
             let [altitude, azimuth, expected] = [0, 1, 2].map(|i| number(&view[i]));
             let direction = HorizontalTarget::new(Degrees::new(altitude), Degrees::new(azimuth));

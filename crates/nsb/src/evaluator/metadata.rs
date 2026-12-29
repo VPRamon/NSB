@@ -7,8 +7,7 @@ use crate::components::airglow::calibration::{
 use crate::components::airglow::{
     AirglowEvaluationOutcome, AirglowFallbackReason, AirglowPhysicalOutcome,
     AirglowPhysicalZeroReason, AirglowSelectionKind, AirglowSelectionMetadata,
-    OxygenF107DomainDiagnostic, ResolvedAirglowSelection,
-    NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG,
+    OxygenF107DomainDiagnostic, NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG,
 };
 use crate::components::moonlight::MoonlightModel;
 use crate::components::starlight::{StarlightExtinction, StarlightProduct, StarlightProvenance};
@@ -132,13 +131,11 @@ pub(super) fn component_status_for_site_profile(
     site_profile.calibration_status().into()
 }
 
-pub(crate) fn zodiacal_metadata(
-    model: ZodiacalModel,
-    extinction: ZodiacalExtinction,
-    site_profile: &SiteProfileConfig,
-) -> NsbComponentMetadata {
+pub(super) fn zodiacal_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
+    let config = evaluator.config();
+    let (model, site_profile) = (config.zodiacal_model(), config.site_profile());
     let (propagation, validated_domain): (Cow<'static, str>, _) = match model {
-        ZodiacalModel::Leinert1998 => match extinction {
+        ZodiacalModel::Leinert1998 => match config.zodiacal_extinction() {
             ZodiacalExtinction::None => (
                 "atmospheric propagation none".into(),
                 "ground-observer Leinert table geometry with horizon gating; no atmospheric attenuation applied",
@@ -176,47 +173,17 @@ pub(crate) fn zodiacal_metadata(
     }
 }
 
-/// Selection provenance with an optional applied solar record, no full-band outcome.
-pub(crate) fn airglow_selection_metadata(
-    resolved: ResolvedAirglowSelection,
-    site_profile: &SiteProfileConfig,
-    observer: Observer,
-    geometry: &crate::components::airglow::AirglowGeometryModel,
-    solar: Option<&crate::solar_activity::ResolvedSolarActivity>,
-) -> NsbComponentMetadata {
-    airglow_metadata_inner(resolved, site_profile, observer, solar, geometry, None)
-}
-
+/// Metadata of the airglow. A sub-band has a solar record but no outcome, which is of the
+/// whole band, and a description has neither.
 pub(super) fn airglow_metadata(
-    resolved: ResolvedAirglowSelection,
-    site_profile: &SiteProfileConfig,
+    evaluator: &NsbEvaluator,
     observer: Observer,
     solar: Option<&crate::solar_activity::ResolvedSolarActivity>,
-    geometry: &crate::components::airglow::AirglowGeometryModel,
-    physical_outcome: AirglowPhysicalOutcome,
-    physical_zero_reason: Option<AirglowPhysicalZeroReason>,
-) -> NsbComponentMetadata {
-    airglow_metadata_inner(
-        resolved,
-        site_profile,
-        observer,
-        solar,
-        geometry,
-        Some(ResolvedAirglowSelection::evaluation_outcome(
-            physical_outcome,
-            physical_zero_reason,
-        )),
-    )
-}
-
-fn airglow_metadata_inner(
-    resolved: ResolvedAirglowSelection,
-    site_profile: &SiteProfileConfig,
-    observer: Observer,
-    solar: Option<&crate::solar_activity::ResolvedSolarActivity>,
-    geometry: &crate::components::airglow::AirglowGeometryModel,
     evaluation: Option<AirglowEvaluationOutcome>,
 ) -> NsbComponentMetadata {
+    let config = evaluator.config();
+    let (site_profile, geometry) = (config.site_profile(), config.airglow_geometry());
+    let resolved = evaluator.airglow_resolved();
     let model = resolved.model;
     let selection = resolved.selection_metadata();
     let profile = site_profile.resolve(observer);
@@ -318,13 +285,11 @@ fn airglow_metadata_inner(
     metadata
 }
 
-pub(super) fn starlight_metadata(
-    product: Option<&StarlightProduct>,
-    provenance: Option<&StarlightProvenance>,
-    extinction: StarlightExtinction,
-    site_profile: &SiteProfileConfig,
-) -> NsbComponentMetadata {
-    let mut metadata = starlight_source_metadata(product, provenance);
+pub(super) fn starlight_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
+    let config = evaluator.config();
+    let provenance = evaluator.starlight().map(|model| model.map().provenance());
+    let mut metadata = starlight_source_metadata(config.starlight_product(), provenance);
+    let extinction = config.starlight_extinction();
     let propagation = match extinction {
         StarlightExtinction::None => {
             "atmospheric propagation none (top-of-atmosphere values)".to_owned()
@@ -340,7 +305,7 @@ pub(super) fn starlight_metadata(
             format!(
                 "atmospheric propagation {}; atmosphere: {}",
                 extinction.as_str(),
-                site_profile.atmosphere_provenance()
+                config.site_profile().atmosphere_provenance()
             )
         }
     };
@@ -351,14 +316,8 @@ pub(super) fn starlight_metadata(
 }
 
 /// Metadata of a Starlight sub-band, which also names the assumed spectrum.
-pub(crate) fn starlight_band_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
-    let config = evaluator.model_config();
-    let mut metadata = starlight_metadata(
-        config.starlight_product(),
-        evaluator.starlight().map(|model| model.map().provenance()),
-        config.starlight_extinction(),
-        config.site_profile(),
-    );
+pub(super) fn starlight_band_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
+    let mut metadata = starlight_metadata(evaluator);
     // The map is validated for its full band only.
     if metadata.status == ComponentCalibrationStatus::Production {
         metadata.status = ComponentCalibrationStatus::GenericClearSky;
@@ -368,7 +327,7 @@ pub(crate) fn starlight_band_metadata(evaluator: &NsbEvaluator) -> NsbComponentM
     );
     let provenance = metadata.provenance.to_mut();
     provenance.push_str("; assumed sub-band spectrum ");
-    provenance.push_str(config.starlight_spectrum().as_str());
+    provenance.push_str(evaluator.config().starlight_spectrum().as_str());
     metadata
 }
 
@@ -459,12 +418,12 @@ fn starlight_map_metadata(
     }
 }
 
-pub(crate) fn moonlight_metadata(
-    model: MoonlightModel,
-    site_profile: &SiteProfileConfig,
+pub(super) fn moonlight_metadata(
+    evaluator: &NsbEvaluator,
     observer: Observer,
 ) -> NsbComponentMetadata {
-    match model {
+    let site_profile = evaluator.config().site_profile();
+    match evaluator.config().moonlight_model() {
         MoonlightModel::Jones2013Spectral => {
             let profile = site_profile.resolve(observer);
             NsbComponentMetadata {

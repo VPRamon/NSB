@@ -50,7 +50,7 @@
 
 use super::harmonics::{polar_parts, term, turns, Complex, Harmonics, DEGREE, ORDERS, TERMS};
 use super::output::StarlightOutputs;
-use super::whole_sky::{Horizon, WholeSky};
+use super::whole_sky::WholeSky;
 use crate::components::moonlight::mie_phase_grid;
 use crate::error::{NsbError, Result};
 use crate::evaluator::HorizontalTarget;
@@ -336,12 +336,12 @@ struct View {
     direct: f64,
     /// Light that each harmonic of the sky sends into the line of sight.
     kernel: [f64; TERMS],
-    /// `exp(i m φ)` of its azimuth φ in the axes of the [`Horizon`].
+    /// `exp(i m φ)` of its azimuth φ, from the south through the east.
     turns: [Complex; ORDERS],
 }
 
 impl View {
-    /// Light from a sky in the axes of the [`Horizon`].
+    /// Light from a sky in the axes of the horizon.
     fn scattered(&self, sky: &Harmonics) -> f64 {
         let mut sum = 0.0;
         for l in 0..=DEGREE {
@@ -429,7 +429,7 @@ impl PropagationTable {
         pixel * view.direct.max(0.0) + BandPhotonRadiance::new(view.scattered(sky))
     }
 
-    /// Ground outputs of a pixel seen in a direction.
+    /// Ground outputs of a pixel seen in a direction. The sky is in the axes of the horizon.
     ///
     /// The uncertainties are those of the map and do not cover this model. Every pixel
     /// counts the same in the statistical error of the scattered light, which is small.
@@ -438,11 +438,10 @@ impl PropagationTable {
         &self,
         pixel: StarlightOutputs,
         sky: &WholeSky,
-        horizon: &Horizon,
         direction: HorizontalTarget,
     ) -> StarlightOutputs {
         let band = self.band.view(direction);
-        let scattered = |view: &View, part: usize| view.scattered(&horizon.turn(&sky.parts[part]));
+        let scattered = |view: &View, part: usize| view.scattered(&sky.parts[part]);
         let mut diffuse = sky.mean;
         diffuse.integrated = BandPhotonRadiance::new(scattered(&band, 0));
         let mut ground = pixel;

@@ -30,7 +30,8 @@
 //! The recommended application path is:
 //!
 //! 1. Build an [`NsbEvaluator`] from [`NsbModelConfig`].
-//! 2. Evaluate a [`PointQuery`] or search with [`ThresholdQuery`].
+//! 2. Evaluate a [`PointQuery`], look in many directions of one [`Sky`], or search with
+//!    [`ThresholdQuery`].
 //! 3. Read [`NsbResult`] / [`ThresholdQueryResult`] and per-component
 //!    [`NsbComponentMetadata`].
 //!
@@ -112,6 +113,7 @@ pub use components::starlight::{
 };
 pub use components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 pub use error::{NsbError, Result};
+pub use evaluator::Sky;
 pub use evaluator::SpectralStarlightErrors;
 pub use evaluator::SpectralStarlightMode;
 pub use evaluator::SpectralStarlightResult;
