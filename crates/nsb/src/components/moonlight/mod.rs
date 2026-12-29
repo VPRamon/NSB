@@ -142,7 +142,7 @@ impl Moonlight {
             match self {
                 Self::KrisciunasSchaefer1991 => MoonlightSky::KrisciunasSchaefer1991(moon),
                 Self::Jones2013Spectral(table) => {
-                    MoonlightSky::Jones2013Spectral(SpectralMoonlight::new(table, &moon))
+                    MoonlightSky::Jones2013Spectral(Box::new(SpectralMoonlight::new(table, &moon)))
                 }
             }
         })
@@ -155,7 +155,7 @@ pub(crate) enum MoonlightSky {
     /// The Moon is below the horizon.
     Dark,
     KrisciunasSchaefer1991(Moon),
-    Jones2013Spectral(SpectralMoonlight),
+    Jones2013Spectral(Box<SpectralMoonlight>),
 }
 
 impl MoonlightSky {

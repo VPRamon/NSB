@@ -155,8 +155,8 @@ impl Directions {
             let sine = (1.0 - cosine * cosine).max(0.0).sqrt();
             let step = |k: usize| sine * ((2 * k - 1) as f64 / (2 * k) as f64).sqrt();
             let (mut before, mut now) = (0.0, (1..=m).map(step).product::<f64>());
-            for l in m..TERMS {
-                functions[l][i] = now;
+            for (l, function) in functions.iter_mut().enumerate().skip(m) {
+                function[i] = now;
                 let root = |l: usize| ((l * l - m * m) as f64).sqrt();
                 let next = ((2 * l + 1) as f64 * cosine * now - root(l) * before) / root(l + 1);
                 (before, now) = (now, next);
