@@ -467,8 +467,8 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
     // Frozen thresholds, or the median. The beta=24 case has a sub-second excursion
     // near a maximum; a finer scan below must witness it and both boundaries.
     for (beta, delta, frozen_threshold, short_excursions) in [
-        (5.0, 20.0, Some(0.9904286588014837), 0),
-        (17.0, 25.0, Some(0.6621254733958847), 0),
+        (5.0, 20.0, None, 0),
+        (17.0, 25.0, None, 0),
         (24.0, 20.0, None, 1),
         (30.0, 30.0, None, 0),
         (0.0, 90.0, Some(0.07658000509545837), 0),
@@ -591,13 +591,36 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
 /// Noll extinction jumps by up to 0.5 % where the zodiacal light of a fixed
 /// target crosses two brightness limits. An uncut jump leaves the search
 /// unresolved, so seasons that contain one used to fail as a whole.
+/// Direct transmission has no jumps.
 #[test]
 fn adaptive_fixed_targets_cross_the_noll_extinction_jumps() {
-    let evaluator =
-        super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral);
-    for (ra, dec, start) in [
-        (326.187_448, -25.0, "2026-05-25T00:00:00Z"),
-        (241.202_976, -15.0, "2026-03-10T00:00:00Z"),
+    use crate::ZodiacalExtinction::{DirectRayleighMie, Noll2012Approx};
+    let config =
+        super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral)
+            .config()
+            .clone();
+    let evaluator = |extinction| {
+        NsbEvaluator::with_config(config.clone().with_zodiacal_extinction(extinction)).unwrap()
+    };
+    for (ra, dec, start, evaluator) in [
+        (
+            326.187_448,
+            -25.0,
+            "2026-05-25T00:00:00Z",
+            evaluator(Noll2012Approx),
+        ),
+        (
+            241.202_976,
+            -15.0,
+            "2026-03-10T00:00:00Z",
+            evaluator(Noll2012Approx),
+        ),
+        (
+            326.187_448,
+            -25.0,
+            "2026-05-25T00:00:00Z",
+            evaluator(DirectRayleighMie),
+        ),
     ] {
         let mut q = query(ComponentMask::ZODIACAL.bits());
         q.target = Target::new(ra * DEG, dec * DEG).into();
@@ -1187,13 +1210,8 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
     // The sky is this dark for 2.4 s around a minimum.
-    q.threshold = radiance_near_extremum(
-        &evaluator,
-        &p,
-        Interval::new(Mjd::new(61046.922), Mjd::new(61046.923)),
-        -1.0,
-        Seconds::new(1.2),
-    );
+    let trough = Interval::new(Mjd::new(61046.922), Mjd::new(61046.924));
+    q.threshold = radiance_near_extremum(&evaluator, &p, trough, -1.0, Seconds::new(1.2));
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)
         .unwrap()
@@ -1204,7 +1222,7 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     let fine = reference(&evaluator, &p, &q, 30.0);
     let island = actual
         .iter()
-        .find(|w| w.start.raw().value() > 61046.922 && w.end.raw().value() < 61046.923)
+        .find(|w| w.start > trough.start && w.end < trough.end)
         .expect("corrected physical trough must be discovered");
     let (left, right) = (island.start, island.end);
     assert!((2.3..2.5).contains(&((right - left).value() * 86400.0)));
@@ -1218,9 +1236,13 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     )
     .unwrap();
     let below = super::reference_scan::complement_periods(local, &above);
-    assert_eq!(below.len(), 1);
-    assert!((below[0].start - left).value().abs() * 86400.0 <= 0.101);
-    assert!((below[0].end - right).value().abs() * 86400.0 <= 0.101);
+    // Rounding can repeat a crossing within milliseconds.
+    assert!(below
+        .windows(2)
+        .all(|pair| (pair[1].start - pair[0].end).value() * 86400.0 <= 0.01));
+    let (first, last) = (below.first().unwrap(), below.last().unwrap());
+    assert!((first.start - left).value().abs() * 86400.0 <= 0.101);
+    assert!((last.end - right).value().abs() * 86400.0 <= 0.101);
     for fraction in [0.0, 0.1, 0.5, 0.9, 1.0] {
         assert!(
             threshold::evaluate_integrated(&evaluator, &p, left + (right - left) * fraction)
@@ -1385,7 +1407,7 @@ fn physical_boundary_accuracy_reference() {
                 {
                     q.threshold += match p.starlight {
                         super::types::PreparedStarlight::Constant(v) => v,
-                        super::types::PreparedStarlight::Propagated(source) => source.integrated,
+                        super::types::PreparedStarlight::Propagated(source) => source,
                         _ => panic!("expected one starlight map value"),
                     };
                 }

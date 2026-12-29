@@ -7,7 +7,7 @@ FIXTURE="$(mktemp -d)"
 trap 'rm -rf "$FIXTURE"' EXIT
 mkdir -p "$FIXTURE/scripts" "$FIXTURE/crates/nsb/api" "$FIXTURE/bin"
 cp "$ROOT/scripts/check-public-api.sh" "$ROOT/scripts/check-api-migration.py" "$FIXTURE/scripts/"
-cp "$ROOT/crates/nsb/api/target-direction-migration.json" "$FIXTURE/crates/nsb/api/"
+cp "$ROOT/crates/nsb/api/signature-migrations.json" "$FIXTURE/crates/nsb/api/"
 printf 'pub struct nsb::Example;\n' > "$FIXTURE/crates/nsb/api/public-api.txt"
 cp "$FIXTURE/crates/nsb/api/public-api.txt" "$FIXTURE/generated"
 cd "$FIXTURE"

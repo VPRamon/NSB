@@ -156,13 +156,13 @@ if ! git cat-file -e "${BASE_SHA}:${SNAPSHOT}" 2>/dev/null; then
   exit 1
 fi
 
-# The exact four before/after substitutions are reviewed in PR #314. During
-# that historical comparison a line-preservation check rejects every unrelated
+# Each reviewed change of a signature is one exact before/after pair in that file.
+# While the base has an old signature, a line-preservation check rejects every unrelated
 # removal/change, including changes to the approved new signatures themselves.
 # Once the base contains the migration, cargo-public-api is fully strict again.
 git show "${BASE_SHA}:${SNAPSHOT}" >"$HISTORICAL"
 MODE="$(python3 scripts/check-api-migration.py "$HISTORICAL" "$GENERATED" \
-  crates/nsb/api/target-direction-migration.json)"
+  crates/nsb/api/signature-migrations.json)"
 DENY_ARGS=(--deny=removed --deny=changed)
 if [[ "$MODE" == migration ]]; then
   DENY_ARGS=(--deny=removed)

@@ -19,18 +19,24 @@ ground is black, and orders above the first are not included.
 light of the whole band: each point lists `[direct, scattered]` for every entry
 of the top-level `sub_bands_nm`.
 
+`real_sky` replaces the uniform sky with the bundled star map, in the air of the
+first case. It adds up every pixel above the horizon and lists the scattered
+radiance as `[altitude_deg, azimuth_deg, radiance]`. The rotations are written
+here from the Hipparcos definition of the Galactic frame, the IAU 2006 precession
+and the Earth rotation angle.
+
 Usage: python scripts/generate-starlight-propagation-reference.py > \
            crates/nsb/tests/data/starlight-propagation-reference.json
 """
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
 DATA = Path(__file__).resolve().parents[1] / "crates/nsb/data"
 SEA_LEVEL_HPA = 1013.25
-# Edges are multiples of 10 nm, the panels of the wavelength quadrature.
 SUB_BANDS_NM = [[300, 350], [350, 450], [360, 570], [600, 650]]
 
 
@@ -94,13 +100,13 @@ def polar_nodes(zenith):
         angles.append(np.broadcast_to(theta, psi.shape).ravel())
         airmasses.append(airmass(cosine).ravel())
         weights.append((2.0 * wt * st * wv * limit * np.sin(v) / 2).ravel())
-    return map(np.concatenate, (angles, airmasses, weights))
+    return tuple(map(np.concatenate, (angles, airmasses, weights)))
 
 
-def scattered(zenith, wavelengths, tau_r, tau_m, phase):
-    """First-order radiance at each wavelength for a unit uniform sky."""
+def scattered(zenith, sky, wavelengths, tau_r, tau_m, phase):
+    """First-order radiance at each wavelength for a sky of (angle, airmass, weight)."""
     grid_wavelength, grid_angle, table = phase
-    angle, source, weight = polar_nodes(zenith)
+    angle, source, weight = sky
     view = airmass(np.cos(zenith))
     rayleigh = 3.0 / (16.0 * np.pi) * (1.0 + np.cos(angle) ** 2)
     at_nodes = np.array([np.interp(np.degrees(angle), grid_angle, row) for row in table])
@@ -118,11 +124,81 @@ def scattered(zenith, wavelengths, tau_r, tau_m, phase):
     return np.array(result)
 
 
+def turn(axis, degrees):
+    """Coordinates in axes turned about x, y or z."""
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    i, j = (axis + 1) % 3, (axis + 2) % 3
+    matrix = np.eye(3)
+    matrix[i, i], matrix[i, j], matrix[j, i], matrix[j, j] = c, s, -s, c
+    return matrix
+
+
+def star_map():
+    """Unit vectors in ICRS axes and radiance times solid angle of each pixel."""
+    table = np.array([row.split(",") for row in rows("starlight_nside128.release.csv")[1:]], float)
+    radiance = table[np.argsort(table[:, 0]), 1]
+    nside = round((len(radiance) / 12) ** 0.5)
+    # Ring order of Gorski et al. (2005), equations 4 to 9.
+    heights, azimuths = [], []
+    for ring in range(1, 4 * nside):
+        edge = min(ring, 4 * nside - ring, nside)
+        if edge < nside:
+            height, shift = 1 - edge**2 / (3 * nside**2), 0.5
+            height = height if ring < 2 * nside else -height
+        else:
+            height, shift = 4 / 3 - 2 * ring / (3 * nside), 0.5 * ((ring - nside + 1) % 2)
+        azimuths.append(np.pi / (2 * edge) * (np.arange(1, 4 * edge + 1) - shift))
+        heights.append(np.full(4 * edge, height))
+    z, azimuth = np.concatenate(heights), np.concatenate(azimuths)
+    radius = np.sqrt(1 - z * z)
+    galactic = np.stack([radius * np.cos(azimuth), radius * np.sin(azimuth), z])
+    # Galactic pole at RA 192.85948, Dec 27.12825; celestial pole at longitude 122.93192.
+    to_galactic = turn(2, 180 - 122.93192) @ turn(1, 90 - 27.12825) @ turn(2, 192.85948)
+    return to_galactic.T @ galactic, radiance * 4 * np.pi / len(radiance)
+
+
+def horizon_axes(longitude, latitude, utc):
+    """Rotation from ICRS to axes with x to the south, y to the east and z to the zenith."""
+    moment = datetime.fromisoformat(utc)
+    days = (moment - datetime(2000, 1, 1, 12, tzinfo=timezone.utc)).total_seconds() / 86400
+    century = days / 36525
+    zeta = (2.650545 + 2306.083227 * century) / 3600
+    z = (-2.650545 + 2306.077181 * century) / 3600
+    theta = 2004.191903 * century / 3600
+    precession = turn(2, -z) @ turn(1, theta) @ turn(2, -zeta)
+    rotation = 360 * (0.7790572732640 + 1.00273781191135448 * days)
+    sidereal = rotation + (0.014506 + 4612.156534 * century) / 3600
+    return turn(1, 90 - latitude) @ turn(2, sidereal + longitude) @ precession
+
+
+def real_sky(band, weight, rayleigh, aerosol, phase):
+    pixels, light = star_map()
+    skies = []
+    for longitude, latitude in [(-70.3163, -24.6834), (-17.892, 28.762)]:
+        for utc in ["2026-01-18T04:00:00+00:00", "2026-05-20T04:00:00+00:00",
+                    "2026-09-15T04:00:00+00:00"]:
+            x, y, z = horizon_axes(longitude, latitude, utc) @ pixels
+            above = z > 0
+            source, views = airmass(z[above]), []
+            for altitude in [90, 60, 45, 30, 15]:
+                for azimuth in [0] if altitude == 90 else [0, 90, 180, 270]:
+                    a, zenith = np.radians(azimuth), np.radians(90 - altitude)
+                    across, up = np.sin(zenith), np.cos(zenith)
+                    cosine = across * (np.sin(a) * y - np.cos(a) * x) + up * z
+                    angle = np.arccos(np.clip(cosine[above], -1, 1))
+                    sky = angle, source, light[above]
+                    single = scattered(zenith, sky, band, rayleigh, aerosol, phase)
+                    views.append([altitude, azimuth, float(np.sum(weight * single))])
+            skies.append({"longitude_deg": longitude, "latitude_deg": latitude, "utc": utc,
+                          "views": views})
+    return skies
+
+
 def main():
     phase = mie_phase()
     band, weight = [], []
-    for low in range(300, 650, 10):
-        x, w = gauss(4, low, low + 10)
+    for low in range(300, 650):  # The solar table has one sample per nanometre.
+        x, w = gauss(2, low, low + 1)
         band.extend(x)
         weight.extend(w * solar_photons(x))
     band, weight = np.array(band), np.array(weight)
@@ -139,7 +215,7 @@ def main():
         for zenith_deg in [0.0, 20.0, 45.0, 60.0, 75.0, 85.0, 89.0]:
             zenith = np.radians(zenith_deg)
             direct = np.exp(-(rayleigh + aerosol) * airmass(np.cos(zenith)))
-            single = scattered(zenith, band, rayleigh, aerosol, phase)
+            single = scattered(zenith, polar_nodes(zenith), band, rayleigh, aerosol, phase)
             points.append(
                 {
                     "zenith_deg": zenith_deg,
@@ -155,10 +231,14 @@ def main():
         cases.append(
             {"name": name, "pressure_hpa": pressure, "aerosol_tau_550": tau0, "points": points}
         )
+    first = cases[0]
+    rayleigh = rayleigh_depth(band, first["pressure_hpa"])
+    aerosol = first["aerosol_tau_550"] * (band / 550.0) ** -1.38
     document = {
-        "schema": "nsb-starlight-propagation-reference-v2",
+        "schema": "nsb-starlight-propagation-reference-v3",
         "sub_bands_nm": SUB_BANDS_NM,
         "cases": cases,
+        "real_sky": real_sky(band, weight, rayleigh, aerosol, phase),
     }
     print(json.dumps(document, indent=1))
 

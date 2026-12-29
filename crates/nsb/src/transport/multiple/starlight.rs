@@ -84,12 +84,6 @@ impl IncidentBoundary for HealpixBoundary<'_, '_> {
     fn visit(&self, visitor: &mut dyn FnMut(Direction) -> Result<()>) -> Result<()> {
         let sky = self.sky;
         let fine = grid(self.nside)?;
-        let bin = sky
-            .map
-            .bin_edges_nm()
-            .iter()
-            .position(|e| f64::from(*e) == sky.band[0].value())
-            .ok_or_else(|| invalid("missing native bin"))?;
         let width = (sky.band[1] - sky.band[0]).value();
         for i in 0..fine.npix() {
             let gal = fine
@@ -108,7 +102,7 @@ impl IncidentBoundary for HealpixBoundary<'_, '_> {
                     .grid()
                     .direction_to_pixel(gal)
                     .map_err(|e| invalid(&e.to_string()))?;
-                let incoming = sky.map.spectral_bin_at_index(parent, bin)?.value() / width;
+                let incoming = sky.pixel(parent)?.value() / width;
                 visitor(Direction {
                     mu: local[2],
                     vector: local,

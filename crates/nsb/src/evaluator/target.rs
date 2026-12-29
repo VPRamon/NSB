@@ -118,13 +118,18 @@ impl From<HorizontalTarget> for TargetDirection {
     }
 }
 
-/// Validate observer and target coordinates without resolving frames.
-pub(crate) fn validate_target_direction(observer: Observer, target: TargetDirection) -> Result<()> {
+pub(crate) fn validate_observer(observer: Observer) -> Result<()> {
     if !observer.lon.is_finite() || !observer.lat.is_finite() || !observer.height.is_finite() {
         return Err(NsbError::OutOfRange(
             "observer and target coordinates must be finite".into(),
         ));
     }
+    Ok(())
+}
+
+/// Validate observer and target coordinates without resolving frames.
+pub(crate) fn validate_target_direction(observer: Observer, target: TargetDirection) -> Result<()> {
+    validate_observer(observer)?;
     match target {
         TargetDirection::Equatorial(direction) => {
             if !direction.ra().is_finite() || !direction.dec().is_finite() {

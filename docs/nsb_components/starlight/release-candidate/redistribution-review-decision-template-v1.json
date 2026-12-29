@@ -5,8 +5,8 @@
   "reviewer_role": null,
   "reviewed_at_utc": null,
   "candidate_sha256": "e8d31d0a04a18314e3273ffc9e2ad449014adca8710b11bda2f3b6cf2c811526",
-  "inventory_sha256": "45d07a67b4fb48e45131c75cc2d8828d203f37cc5da96b6525c819ca1f1b6ce9",
-  "review_bundle_sha256": "db23d5f5acfa9fdb7bedd992e8ab0b2aa8e0f03f6796ebc41747e8bd2e8c38e5",
+  "inventory_sha256": "4ccc4dc732897586edc66749c13d9e6c681cedb8912ca25b69b9c34d6cbb31b7",
+  "review_bundle_sha256": "7fd2b5b94b48b770e231f27100c82ae30aa774e8fbc8b06f17e04abdc0cd0d02",
   "pinned_artifacts": [
     {
       "id": "starlight-candidate-map-nside128",
@@ -24,7 +24,7 @@
     },
     {
       "id": "starlight-manifest-toml",
-      "sha256": "56db0ac1a7781a803c0ae53c4055ef83db9b13781b6a6c865e155fd0f4eba6d8",
+      "sha256": "9f87929ebe2d49473632936de75df474004e0acb32669cf3b6075fa5b058135b",
       "approved_channels": [
         "git_repository"
       ]
@@ -46,7 +46,7 @@
     },
     {
       "id": "compact-runtime-map-v1",
-      "sha256": "11479bd0b6838d06df884b76dd74575bbc42d424ec85defecf847257c0f64d7f",
+      "sha256": "f460fe310d3abb5b12f176429a003017bfaff882a2f2959e6cf6f0c92f6664ef",
       "approved_channels": [
         "crates_io",
         "git_repository",
@@ -57,7 +57,7 @@
     },
     {
       "id": "compact-runtime-sidecar-v1",
-      "sha256": "1fdaa3536520f74dd88a1ade37419234667de1cbb978b4539b4b8988b28a0cb8",
+      "sha256": "228a3af3e5e5f854260a857b7aebdc324f44d6c4249379a4af405448b2c1a3f4",
       "approved_channels": [
         "crates_io",
         "git_repository",
@@ -70,11 +70,11 @@
   "conditions": [
     {
       "id": "review-bundle-v1",
-      "description": "Pin the regenerated first-public-release Starlight v1 review bundle; this unsigned template grants no approval.",
+      "description": "Pin the Starlight review bundle.",
       "verifier": {
         "type": "repository_file_sha256",
         "path": "docs/nsb_components/starlight/release-candidate/review-bundle-v1.toml",
-        "sha256": "db23d5f5acfa9fdb7bedd992e8ab0b2aa8e0f03f6796ebc41747e8bd2e8c38e5"
+        "sha256": "7fd2b5b94b48b770e231f27100c82ae30aa774e8fbc8b06f17e04abdc0cd0d02"
       }
     }
   ],

@@ -119,6 +119,27 @@ covariance, source systematics and model discrepancy are unknown, not zero.
 Missing physics includes multiple scattering, polarization, spherical geometry,
 refraction, surface reflection, DGL, internal emission and telescope response.
 
+## Statistical errors of the map
+
+`NsbEvaluator::spectral_starlight_errors` takes the arguments of
+`evaluate_spectral_starlight_views` and returns the statistical 1σ of what that method
+returns. It puts the 1σ of each pixel through the same calculation as its light.
+Transport adds up pixels with weights `G_p` that are never negative, so the result
+`Σ G_p σ_p` is
+
+- the exact 1σ of the direct light, which comes from one pixel;
+- the largest 1σ that the scattered light can have, for any correlation between pixels.
+  A star is in one pixel only, so the errors are mostly independent and the true value,
+  `sqrt(Σ G_p² σ_p²)`, is much smaller.
+
+Add the values of several scattering orders or bins to limit the error of their sum. The
+map does not say how the errors of its bins are related, and NSB does not guess it.
+
+This is the statistical part only. The calibration of the source catalogue, missing
+stars, the atmosphere and the model have errors that are **unknown, not zero**, and the
+`uncertainty` of every result stays `None` for that reason. A map without errors per bin
+gives an error instead of zeros.
+
 ## Offline reproduction
 
 ```sh

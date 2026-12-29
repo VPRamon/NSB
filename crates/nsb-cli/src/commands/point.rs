@@ -114,6 +114,9 @@ pub(crate) fn model_config(
     }
     config = config.with_zodiacal_extinction(match args.zodiacal_extinction {
         crate::cli::ZodiacalExtinctionArg::Noll2012 => ZodiacalExtinction::Noll2012Approx,
+        crate::cli::ZodiacalExtinctionArg::DirectRayleighMie => {
+            ZodiacalExtinction::DirectRayleighMie
+        }
         crate::cli::ZodiacalExtinctionArg::None => ZodiacalExtinction::None,
     });
     config = config.with_starlight_extinction(match args.starlight_extinction {

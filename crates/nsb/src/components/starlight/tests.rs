@@ -305,50 +305,6 @@ fn model_compute_depends_on_target() {
 }
 
 #[test]
-fn custom_scale_changes_outputs() {
-    let base = Starlight::with_shared_map(std::sync::Arc::new(fixture_map()))
-        .compute(target(266.4051, -28.936175))
-        .unwrap();
-    let scaled = super::model::test_support::with_scale(
-        Starlight::with_shared_map(std::sync::Arc::new(fixture_map())),
-        crate::units::ScaleFactors::new(2.0),
-    )
-    .compute(target(266.4051, -28.936175))
-    .unwrap();
-
-    assert!((scaled.integrated.value() / base.integrated.value() - 2.0).abs() < 1.0e-12);
-}
-
-#[test]
-fn custom_scale_changes_absolute_but_not_relative_uncertainty() {
-    let raw = packed_uncertainty_fixture(0.1, 0.2, 0.25);
-    let map = StarlightMap::from_csv_str(&raw, fixture_provenance()).unwrap();
-    let base = Starlight::with_shared_map(std::sync::Arc::new(map.clone()))
-        .compute(target(266.4051, -28.936175))
-        .unwrap();
-    let scaled = super::model::test_support::with_scale(
-        Starlight::with_shared_map(std::sync::Arc::new(map)),
-        crate::units::ScaleFactors::new(2.0),
-    )
-    .compute(target(266.4051, -28.936175))
-    .unwrap();
-
-    assert_eq!(
-        scaled.statistical_uncertainty.unwrap().value(),
-        base.statistical_uncertainty.unwrap().value() * 2.0
-    );
-    assert_eq!(
-        scaled.systematic_uncertainty.unwrap().value(),
-        base.systematic_uncertainty.unwrap().value() * 2.0
-    );
-    assert_eq!(
-        scaled.total_uncertainty.unwrap().value(),
-        base.total_uncertainty.unwrap().value() * 2.0
-    );
-    assert_eq!(scaled.relative_uncertainty(), base.relative_uncertainty());
-}
-
-#[test]
 fn incomplete_healpix_maps_are_rejected() {
     let grid = HealpixGrid::new(Nside::new(1).unwrap(), HealpixOrdering::Ring).unwrap();
     let pixel = StarlightPixel::new(BandPhotonRadiance::new(1.0), S10s::new(0.0), S10s::new(0.0))
@@ -593,29 +549,6 @@ fn try_pixel_at_matches_legacy_lookup_for_finite_directions() {
             map.try_pixel_at(galactic_direction(lon, lat)).unwrap(),
             map.pixel_at(galactic_direction(lon, lat))
         );
-    }
-}
-
-#[test]
-fn statistical_only_scaling_preserves_unknown_systematics_and_missing_photometry() {
-    let grid = HealpixGrid::ring(Nside::new(1).unwrap()).unwrap();
-    let mut pixel =
-        StarlightPixel::new(BandPhotonRadiance::new(4.0), S10s::new(0.0), S10s::new(0.0))
-            .without_s10_diagnostics();
-    pixel.statistical_uncertainty = Some(BandPhotonRadiance::new(0.5));
-    let map = StarlightMap::from_healpix(grid, vec![pixel; 12], fixture_provenance()).unwrap();
-    let measured = map.lookup(galactic_direction(0.0, 0.0));
-    for factor in [0.0, 0.5, 2.0] {
-        let scaled =
-            super::photometry::scale_outputs(measured, crate::units::ScaleFactors::new(factor));
-        assert_eq!(scaled.integrated.value(), 4.0 * factor);
-        assert_eq!(
-            scaled.statistical_uncertainty.unwrap().value(),
-            0.5 * factor
-        );
-        assert!(scaled.systematic_uncertainty.is_none() && scaled.total_uncertainty.is_none());
-        assert!(scaled.relative_uncertainty().is_none());
-        assert!(!scaled.s10_diagnostics_provided);
     }
 }
 

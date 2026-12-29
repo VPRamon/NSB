@@ -15,7 +15,7 @@ Merge report SHA-256
 60a18ca8b92b6587ce23ffff718b115a22e38e67c2c6c952bc568dbfb7b0063c.
 Bright-star combined artifact dda54aa31544672d8c5dae3601b2c62a89f0a3499ebb2c937cef0f333d126017.
 Scientific readiness is established by checksum-pinned external validation;
-redistribution is now conditionally approved for the regenerated hashes (#103). Packed runtime assets are checksum-staged
+redistribution is decided in redistribution-review-decision-v1.json (#103). Packed runtime assets are checksum-staged
 as candidate/non-embedded bytes; only `promote --apply` may register them as bundled
 production after the redistribution decision passes.
 """
@@ -326,17 +326,17 @@ promotion_eligible = false
 
 [review_artifacts]
 inventory_path = "docs/nsb_components/starlight/licensing/approval-inventory-v1.toml"
-inventory_sha256 = "45d07a67b4fb48e45131c75cc2d8828d203f37cc5da96b6525c819ca1f1b6ce9"
+inventory_sha256 = "4ccc4dc732897586edc66749c13d9e6c681cedb8912ca25b69b9c34d6cbb31b7"
 gates_report_path = "docs/nsb_components/starlight/production-runs/release-candidate-gates-v1.json"
 gates_report_sha256 = "75639a3eea9b38a660a692c633094ec67f0f1013338d6c97e46fa8c2a6d04853"
 merge_report_path = "crates/nsb/data/merge_report.json"
 merge_report_sha256 = "60a18ca8b92b6587ce23ffff718b115a22e38e67c2c6c952bc568dbfb7b0063c"
 external_validation_path = "docs/nsb_components/starlight/validation/results/issue-207-external-cross-validation-v1.json"
-external_validation_sha256 = "15b65c4f731930e4a236ae114c8249d45afb32b6721e58d4b3dac2079a0a5ba7"
+external_validation_sha256 = "b63b4d28c8f2eb213f73d32defbe862eda1ba1cddd298b3a1e70567fc6703657"
 licensing_decision_path = "docs/nsb_components/starlight/release-candidate/redistribution-review-decision-v1.json"
 # Packed RING runtime CSV and sidecar are checksum-staged in the repository as
 # candidate/non-embedded assets. SHA-256 pins are verified again by promotion.
 runtime_map_path = "crates/nsb/data/starlight_nside128.release.csv"
-runtime_map_sha256 = "d649def4ca3c36036177f35816f3defc57e365d3f341c22a4f0dbf79051367e8"
+runtime_map_sha256 = "2c88ec210e9e40537ea99a969945329ee2841eb9586249d8bf13d7fda7a92606"
 runtime_sidecar_path = "crates/nsb/data/starlight_nside128.manifest.toml"
-runtime_sidecar_sha256 = "9cd78ea9c0729fdc5c694aef2fccbc7c2dd7c01c8fa0ed0a079c4dc49b97a67d"
+runtime_sidecar_sha256 = "fba3b2a17f1acce985f408dbd8dc602851eaf31263acc92512954e784bfec80a"

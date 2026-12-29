@@ -51,6 +51,23 @@ pub struct SourceConfig {
     pub partition: Option<String>,
 }
 
+impl SourceConfig {
+    /// Fails unless the source says where it comes from, its terms and its units.
+    pub(super) fn require_provenance(&self) -> Result<()> {
+        for (label, value) in [
+            ("release", &self.release),
+            ("metadata_url", &self.metadata_url),
+            ("license", &self.license),
+            ("units", &self.units),
+        ] {
+            if value.as_deref().is_none_or(str::is_empty) {
+                bail!("source {:?} requires {label}", self.name);
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionConfig {

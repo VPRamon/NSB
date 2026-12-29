@@ -11,11 +11,17 @@ tag-triggered publication workflow succeeds.
   now goes through the atmosphere before it is added to the other components.
   Earlier versions added the top-of-atmosphere map value at every altitude, even
   below the horizon. For average Paranal conditions the sky-average contribution
-  is about 10 % lower at the zenith and 19 % lower at 60° from it. The new model
+  is about 10 % lower at the zenith and 19 % lower at 60° from it. The light that the
+  air scatters comes from the stars above the observer at that instant. The new model
   assumes a solar spectral shape and has no observational validation, so the
   default Starlight component is now labelled `generic-clear-sky`.
   `StarlightExtinction::None`, `--starlight-extinction none` or
   `nsb.StarlightExtinction.NONE` restore the previous values exactly.
+- The solar spectrum is now a measured one, the CALSPEC reference of the Space
+  Telescope Science Institute (CC BY 4.0). It was the curve of a black body at 5772 K,
+  with about 28 % too many photons below 400 nm and 5 to 11 % too few above.
+  Zodiacal light falls by 4.7 % and moonlight by 1.9 %, starlight rises by about 1 %,
+  and a dark sky is about 1 % fainter (#164).
 - Airglow no longer fails when solar activity is high. The linear PALACE fit of the
   red oxygen lines turns negative above 188 sfu in some months and hours; those
   lines now count as zero. In November and December 2024 the default evaluation
@@ -35,6 +41,10 @@ tag-triggered publication workflow succeeds.
 - An airglow calibration file stays valid while its replayed fit agrees with it
   within a thousandth of the uncertainty. The limit was 10⁻¹² of each value, so any
   correction of the model, however small, would have asked for a new fit.
+- The Starlight map files have new checksums because their provenance text changed.
+  All 786,432 radiances and uncertainties are identical. The redistribution
+  approval now covers only the Starlight files. Their notices moved to
+  `STARLIGHT_DATA_NOTICES.md` in the crate and the wheels.
 - `nsb.SiteProfile` is a class with the same three constants, not an enumeration.
   `config.site_profile` works for every profile. It was an error after
   `with_airglow_calibration_toml`.
@@ -44,19 +54,26 @@ tag-triggered publication workflow succeeds.
 - `StarlightExtinction`, with a builder and getter on `NsbModelConfig`, a CLI
   option, a `starlight_extinction` field in the JSON model audit, a Python enum
   and a choice in `nsb-gui`.
-- `NsbEvaluator::starlight_propagation`, the direct and scattered factors at one
-  altitude for whole-sky images.
+- `NsbEvaluator::starlight_propagation`, the direct and scattered starlight of one
+  place and instant in any direction, for whole-sky images.
 - Sub-bands of moonlight in `NsbEvaluator::integrate_band` and
   `integrate_band_components`, with the Jones et al. (2013) model. A Moon above
   the horizon was an error before.
 - `StarlightSpectrum`, in Rust and Python. `SolarShape` allows sub-bands of
   integrated Starlight maps under an assumed solar colour, which can be wrong by a
-  factor of two in a narrow band. The default keeps them an error.
-  `NsbEvaluator::starlight_band_propagation` gives their factors at one altitude.
+  factor of three in a narrow band. The default keeps them an error.
+  `NsbEvaluator::starlight_band_propagation` gives their direct and scattered light.
 - `multiple_scattering_views`, `projected_starlight_multiple_scattering_views` and
   `NsbEvaluator::evaluate_spectral_starlight_views` compute multiple scattering in
   many directions with one solve. 256 directions take about twice as long as one,
   and each result is the same as in its own call (#192).
+- `ZodiacalExtinction::DirectRayleighMie`, `--zodiacal-extinction direct-rayleigh-mie`
+  and `nsb.ZodiacalExtinction.DIRECT_RAYLEIGH_MIE`: direct transmission of the zodiacal
+  light through the atmosphere of the site profile. It leaves out the light scattered
+  into the view, so it gives less light than the default, which does not change (#191).
+- `NsbEvaluator::spectral_starlight_errors` carries the statistical errors of a spectral
+  Starlight map through the atmosphere. It gives the 1σ of the direct light and an upper
+  limit for the scattered light. Other errors stay unknown (#263).
 - `nsb-instrument`, an unpublished library that turns ground radiance into photon
   rates per camera pixel, with an ideal synthetic telescope. It has not been
   compared with camera data.
@@ -92,6 +109,9 @@ tag-triggered publication workflow succeeds.
   and time. Rounding could leave none, and the default model then failed.
 - Zodiacal light follows the distance between the Earth and the Sun. It is up to 4 %
   brighter in January and 4 % fainter in July than before (#292).
+- The table of the zodiacal light has the published brightness at every step. The
+  previous one had a value 9 % too faint (65° from the Sun in longitude, 30° of
+  latitude) and constants that replaced the published values within 30° of the Sun.
 - Window search no longer stops with "unresolved fit" when the zodiacal light of
   a fixed target crosses a brightness limit of the Noll extinction fit. Searches
   now cut at those times. In one-year searches of 100 test targets, 9 failed at

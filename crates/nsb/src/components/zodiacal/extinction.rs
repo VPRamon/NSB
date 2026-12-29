@@ -7,6 +7,13 @@
 //! aerosol (Mie) extinction. This module defines the [`ZodiacalExtinction`]
 //! strategy enum and the default `Noll2012Approx` approximation.
 //!
+//! # Direct transmission: `DirectRayleighMie`
+//!
+//! The line of sight loses the light that the air and the aerosol scatter, with the
+//! atmosphere of the site profile ([`TransportModel::direct_rayleigh_mie`]). The sky
+//! around the view also scatters light into it. That part is not added, so the result
+//! is too low.
+//!
 //! # Default model: `Noll2012Approx`
 //!
 //! The default approximation follows Noll et al. (2012), using piecewise-linear
@@ -27,21 +34,22 @@
 //! 500 nm, independently of the wavelength being transported. Negative
 //! effective factors represent net in-scattering and may give T > 1.
 //! Fits primarily cover night (solar zenith >=108°), target zenith <=50°
-//! (up to 70° for high brightness); other geometries are extrapolations. For scientific observations requiring precise
-//! throughput prediction, a site-specific atmosphere profile should be used.
+//! (up to 70° for high brightness); other geometries are extrapolations.
+//!
+//! No option includes the absorption by ozone.
 //!
 //! # Advanced extensibility
 //!
 //! The enum is non-exhaustive so additional propagation strategies that preserve
-//! the selector's current public traits can be added compatibly. Stateful or
-//! profile-owning propagation requires a separate configuration design rather
-//! than adding a non-`Copy` payload variant here. Currently only `None` and
-//! `Noll2012Approx` are implemented.
+//! the selector's current public traits can be added compatibly. The site profile
+//! owns the atmosphere; a variant only says how to use it.
 //!
 //! # Reference
 //! Noll et al. (2012), *A&A* 543, A92.
 
+use crate::error::Result;
 use crate::site::{atmosphere::rayleigh_optical_depth_local_pressure, AtmosphericConditions};
+use crate::transport::{DirectPathGeometry, TransportModel};
 use crate::units::angular::{Degrees, Radian};
 use crate::units::dimensionless::{OpticalDepths, Transmittance, Transmittances};
 use crate::units::radiometry::{S10s, WattsPerSquareMeterSteradianNanometer};
@@ -80,6 +88,12 @@ pub enum ZodiacalExtinction {
     /// specific observing site or atmospheric profile.
     #[default]
     Noll2012Approx,
+
+    /// Direct transmission through the air and the aerosol of the site profile.
+    ///
+    /// The light scattered into the view is not added, so the result is too low.
+    /// A site profile is not a calibration of the zodiacal light.
+    DirectRayleighMie,
 }
 
 impl ZodiacalExtinction {
@@ -88,18 +102,26 @@ impl ZodiacalExtinction {
         match self {
             Self::None => "none",
             Self::Noll2012Approx => "noll-2012-approximation",
+            Self::DirectRayleighMie => "direct-rayleigh-mie",
         }
     }
 
-    pub(crate) fn transmission_for_spectral_radiance(
-        &self,
+    /// Transmission of a source with radiance `reference_500` at 500 nm.
+    pub(crate) fn transmission(
+        self,
         reference_500: WattsPerSquareMeterSteradianNanometer,
         wavelength: Nanometers,
         zenith: Degrees,
-    ) -> Transmittances {
+        atmosphere: AtmosphericConditions,
+    ) -> Result<Transmittances> {
         match self {
-            Self::None => Transmittances::new(1.0),
-            Self::Noll2012Approx => noll2012_transmission(reference_500, wavelength, zenith),
+            Self::None => Ok(Transmittances::new(1.0)),
+            Self::Noll2012Approx => Ok(noll2012_transmission(reference_500, wavelength, zenith)),
+            Self::DirectRayleighMie => TransportModel::direct_rayleigh_mie().transmission(
+                wavelength,
+                DirectPathGeometry::new(zenith)?,
+                atmosphere,
+            ),
         }
     }
 }

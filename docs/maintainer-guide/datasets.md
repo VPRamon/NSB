@@ -38,15 +38,15 @@ executor = "local"
 concurrency = 1
 
 [[sources]]
-name = "solar-planck-v1.toml"
-path = "crates/nsb-data-tools/data/solar-planck-v1.toml"
+name = "sun_reference_stis_002.fits"
+path = "crates/nsb-data-tools/data/sun_reference_stis_002.fits"
 sha256 = "64-lowercase-hex-characters"
-product_id = "nsb-planck-solar-reference"
-release = "NSB analytic solar reference v1"
-metadata_url = "https://github.com/VPRamon/NSB/blob/main/LICENSE"
-retrieved_at = "repository source at generation time"
-license = "AGPL-3.0-only"
-units = "W m^-2 nm^-1"
+product_id = "doi:10.17909/t9-khb7-4049"
+release = "CALSPEC sun_reference_stis_002"
+metadata_url = "https://archive.stsci.edu/hlsp/reference-atlases"
+retrieved_at = "2026-12-26"
+license = "CC BY 4.0"
+units = "vacuum wavelength angstrom, irradiance erg s^-1 cm^-2 angstrom^-1"
 reference_distance = "1 AU"
 
 [publish]
@@ -59,11 +59,8 @@ v1.0 CC-BY-4.0 model-data archive; see the
 The moonlight Mie and multiple-scattering products are NSB-generated from the
 committed aerosol and radiative-transfer configurations; their validation
 reports record the scientific assumptions and limitations. The solar spectrum
-is reproducibly generated offline from the checked-in NSB Planck-model
-specification into a deterministic 351-sample runtime grid. It remains
-`generic-fallback` because a smooth blackbody continuum is a planning reference
-rather than a line-resolved solar standard. See the
-[solar-spectrum validation report](../nsb_components/solar-spectrum-validation.md).
+is generated offline from the checked-in CALSPEC file, which has CC BY 4.0 terms. See
+[its document](../nsb_components/solar-spectrum-validation.md).
 
 ## Local operation and recovery
 

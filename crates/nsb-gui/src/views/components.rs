@@ -332,6 +332,10 @@ fn zodiacal_model(ui: &mut Ui, scenario: &mut Scenario) {
                     ZodiacalExtinction::Noll2012Approx,
                     "Noll 2012 approximation",
                 ),
+                (
+                    ZodiacalExtinction::DirectRayleighMie,
+                    "Direct transmission, site atmosphere",
+                ),
                 (ZodiacalExtinction::None, "None (above the atmosphere)"),
             ],
         );

@@ -57,7 +57,7 @@ Typical imports from the crate root:
 | --- | --- |
 | Point evaluation | `NsbEvaluator`, `PointQuery`, `ComponentMask`, `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`, `DEG` |
 | Threshold / window search | `ThresholdQuery`, `ThresholdQueryResult`, `SiteWindowContext` |
-| Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `StarlightExtinction`, `StarlightPropagation`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
+| Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `StarlightExtinction`, `GroundStarlight`, `StarlightPropagation`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
 | Site profiles | `SiteProfile::<GenericClearSky>::generic_clear_sky()`, `SiteProfile::<P>::planning(...)` with caller-defined `P: SiteProfileTag`, `SiteProfile::custom(...)` and `SiteProfile::from_toml(...)` with a run-time name; `AtmosphericConditions` and `CustomSite` under `nsb::site` |
 | Scientific maturity | `NsbComponentMetadata`, `ComponentCalibrationStatus`, `BandDiagnostic` |
 | Errors | `NsbError`, `Result` |
@@ -154,12 +154,13 @@ selection and `starlight_product()` inspects it.
 
 `StarlightExtinction` independently selects how the map value is carried to the
 ground (`with_starlight_extinction`, `starlight_extinction()`).
-`NsbEvaluator::starlight_propagation` returns the two factors of that
-propagation for one altitude, for callers that draw whole-sky images.
+`NsbEvaluator::starlight_propagation` returns that propagation for one place and
+instant, and `GroundStarlight::towards` its two terms in any direction, for callers
+that draw whole-sky images.
 `StarlightSpectrum` states how the light of an integrated map is divided among
 wavelengths (`with_starlight_spectrum`, `starlight_spectrum()`). Sub-bands of
 Starlight are an error until the caller accepts one, and
-`NsbEvaluator::starlight_band_propagation` returns their factors.
+`NsbEvaluator::starlight_band_propagation` returns their propagation.
 
 The concrete directional `Starlight` evaluator and `StarlightOutputs` are
 runtime implementation details. Applications evaluate Starlight through
@@ -179,7 +180,8 @@ scientifically important independent propagation dimension. The
 configuration/inspection contract.
 
 `ZodiacalExtinction` is not a scientific source-model identity. It independently
-selects atmospheric propagation: `Noll2012Approx` is the default and
+selects atmospheric propagation: `Noll2012Approx` is the default,
+`DirectRayleighMie` applies direct transmission with the site atmosphere, and
 `None` disables attenuation. Callers use `with_zodiacal_extinction` and
 `zodiacal_extinction`. The evaluator reports the selected source model and
 propagation truthfully in provenance, and the CLI model audit exposes both
@@ -190,8 +192,8 @@ foundation. It provides identity transport and direct wavelength-dependent
 Beer–Lambert extinction, applied only through origin-checked spectral APIs
 (`apply_energy_spectral` / `apply_photon_spectral`). Its `single` and `multiple`
 submodules are experimental reference solvers for scattered light. Zodiacal
-evaluation does **not** yet use this module: `ZodiacalExtinction` remains a
-component-specific path. See
+evaluation uses this module with `ZodiacalExtinction::DirectRayleighMie`; its default
+remains a component-specific path. See
 [Atmospheric transport](../specifications/atmospheric-transport.md),
 [single scattering](../specifications/single-scattering.md) and
 [multiple scattering](../specifications/multiple-scattering.md).
@@ -363,13 +365,15 @@ For the frozen public baseline, CI enforces:
    match the API generated from HEAD.
 2. **SemVer gate** — when a valid frozen base revision is supplied,
    `cargo public-api diff $BASE..HEAD` runs with `--deny=removed --deny=changed`.
-   The horizontal-target migration's four exact before/after query signatures are recorded in
-   `crates/nsb/api/target-direction-migration.json`. Only when the historical
+   Reviewed changes of a signature are recorded in
+   `crates/nsb/api/signature-migrations.json`, each as one exact before/after pair:
+   the four query signatures of the horizontal targets, and two Starlight methods
+   that changed before any release had them. Only when the historical
    snapshot still contains those old signatures does the structural diff allow
    changes; an additional line-preservation check rejects every unrelated
    removed or changed historical item. Updating the current snapshot cannot
    bypass that check. Ordinary additions require no exception maintenance.
-   Comparisons whose base already includes the migration use both deny flags.
+   Comparisons whose base already includes the migrations use both deny flags.
 3. **Forbidden-API guard** — deliberately excluded public implementation
    details remain absent.
 

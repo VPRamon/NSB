@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "decision": "approved_with_conditions",
-  "reviewer_name": "Vallés Puig, Ramon (VPRamon; GitHub user ID 74069811)",
-  "reviewer_role": "NSB repository owner and authorized project release decision-maker; scoped project approval, not a new third-party rights grant or qualified legal opinion",
-  "reviewed_at_utc": "2026-10-14T21:17:15Z",
+  "decision": "pending",
+  "reviewer_name": null,
+  "reviewer_role": null,
+  "reviewed_at_utc": null,
   "candidate_sha256": "e8d31d0a04a18314e3273ffc9e2ad449014adca8710b11bda2f3b6cf2c811526",
-  "inventory_sha256": "45d07a67b4fb48e45131c75cc2d8828d203f37cc5da96b6525c819ca1f1b6ce9",
-  "review_bundle_sha256": "db23d5f5acfa9fdb7bedd992e8ab0b2aa8e0f03f6796ebc41747e8bd2e8c38e5",
+  "inventory_sha256": "4ccc4dc732897586edc66749c13d9e6c681cedb8912ca25b69b9c34d6cbb31b7",
+  "review_bundle_sha256": "7fd2b5b94b48b770e231f27100c82ae30aa774e8fbc8b06f17e04abdc0cd0d02",
   "pinned_artifacts": [
     {
       "id": "starlight-candidate-map-nside128",
@@ -24,7 +24,7 @@
     },
     {
       "id": "starlight-manifest-toml",
-      "sha256": "56db0ac1a7781a803c0ae53c4055ef83db9b13781b6a6c865e155fd0f4eba6d8",
+      "sha256": "9f87929ebe2d49473632936de75df474004e0acb32669cf3b6075fa5b058135b",
       "approved_channels": [
         "git_repository"
       ]
@@ -46,7 +46,7 @@
     },
     {
       "id": "compact-runtime-map-v1",
-      "sha256": "11479bd0b6838d06df884b76dd74575bbc42d424ec85defecf847257c0f64d7f",
+      "sha256": "f460fe310d3abb5b12f176429a003017bfaff882a2f2959e6cf6f0c92f6664ef",
       "approved_channels": [
         "crates_io",
         "git_repository",
@@ -57,7 +57,7 @@
     },
     {
       "id": "compact-runtime-sidecar-v1",
-      "sha256": "1fdaa3536520f74dd88a1ade37419234667de1cbb978b4539b4b8988b28a0cb8",
+      "sha256": "228a3af3e5e5f854260a857b7aebdc324f44d6c4249379a4af405448b2c1a3f4",
       "approved_channels": [
         "crates_io",
         "git_repository",
@@ -70,11 +70,11 @@
   "conditions": [
     {
       "id": "review-bundle-v1",
-      "description": "Pin the regenerated first-public-release Starlight v1 review bundle, while retaining the previous approval and historical input/evidence records separately in the pre-v1-reset archive.",
+      "description": "Pin the Starlight review bundle.",
       "verifier": {
         "type": "repository_file_sha256",
         "path": "docs/nsb_components/starlight/release-candidate/review-bundle-v1.toml",
-        "sha256": "db23d5f5acfa9fdb7bedd992e8ab0b2aa8e0f03f6796ebc41747e8bd2e8c38e5"
+        "sha256": "7fd2b5b94b48b770e231f27100c82ae30aa774e8fbc8b06f17e04abdc0cd0d02"
       }
     }
   ],
@@ -84,5 +84,5 @@
     "The maintainer expressly accepts the pinned rights assessment conclusions: the new integrated map does not publicly reutilize a substantial protected part of XHIP, and the independently generated numerical map retains separate scientific-data terms when embedded in the AGPL library. EU database and GNU same-executable counterarguments were disclosed. No third-party right is waived or invented; retain maintainer-provided SVO/Hipparcos correspondence. No national domicile is inferred from account or timezone.",
     "Production registration does not claim publication. Mutable publication metadata must be derived and verified against the unchanged approval snapshot, decision and exact product."
   ],
-  "notes": "Renewed approval for the exact checksum-pinned NSB-owned v1-format Starlight products in PR #240, based on the maintainer's express instruction in this conversation on 2026-10-14: 'dado que el contenido en si no ha cambiado, lo podemos aprovar. haz los cambios en el pr y deja la ci verde'. The maintainer accepts the version reset because the science/numerical content is unchanged; this new approval covers the regenerated hashes and the listed channels under the same noncommercial scientific/source-specific restrictions as the previously accepted #103 decision. The old decision and its distinct historical hashes remain archived at release-candidate/approval-history/pre-v1-reset/. This is a newly recorded project-level authorization for the v1 outputs, not a copied historical signature, an independent third-party licence, a new external validation run, or a claim that registry publication already occurred. Review-bundle-v1 and inventory-v1 pin these exact bytes; do not re-pin them after approval without renewing the decision."
+  "notes": "Not signed yet. The files listed here have new checksums because their descriptive text changed; see schema-reset-v1.md. Promotion fails until the maintainer signs this decision."
 }

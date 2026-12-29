@@ -160,7 +160,7 @@ impl DatasetPipeline for SolarPipeline {
     }
 
     fn expected_outputs(&self) -> &'static [&'static str] {
-        &["solar_spectrum.dat"]
+        &[super::solar_spectrum::OUTPUT_NAME]
     }
 
     fn output_name<'a>(&self, source_name: &'a str) -> Result<&'a str> {

@@ -70,8 +70,8 @@ radiance jumps there by far more than the fit tolerance below, so an uncut switc
 leaves a search unresolved.
 
 Moving Zodiacal targets use signed ecliptic latitude and wrapped relative
-longitude to preserve the absolute-latitude and folded-longitude cusps. The
-5-degree grid includes all three constant-fill corner edges. Additional cuts
+longitude to preserve the absolute-latitude and folded-longitude cusps, and have a
+cut at every line of the 5-degree grid. Additional cuts
 track true elongation at 30/90 degrees and the Noll brightness switches at
 log10(I500 / (1e-8 W m^-2 sr^-1 um^-1)) = 2.244/2.255. Wavelength branches are
 fixed during a query and introduce no temporal edges. Discovery probes are

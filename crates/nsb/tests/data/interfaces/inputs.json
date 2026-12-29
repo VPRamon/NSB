@@ -9,6 +9,7 @@
     "airglow_geometry": "van_rhijn; emission height 88 km",
     "zodiacal_model": "leinert-1998",
     "zodiacal_extinction": "noll2012",
+    "starlight_spectrum": "solar-shape (for sub-bands)",
     "moonlight_model": "jones2013",
     "integration": "existing component grids, top-hat 300-650 nm; no instrument response"
   },
@@ -25,7 +26,10 @@
     {"id": "zodiacal", "components": ["zodiacal"], "sfu": 100.0},
     {"id": "composition", "components": ["zodiacal", "airglow"], "sfu": 100.0},
     {"id": "moon-zero", "components": ["moon"], "sfu": 100.0},
+    {"id": "zodiacal-direct", "components": ["zodiacal"], "sfu": 100.0,
+     "zodiacal_extinction": "direct-rayleigh-mie"},
     {"id": "own-atmosphere", "components": ["airglow"], "sfu": 100.0,
-     "site_profile_toml": "schema_version = 1\nname = \"test-site\"\nprovenance = \"Test values.\"\nsurface_pressure_hpa = 870.0\n[aerosol]\noptical_depth = 0.15\nwavelength_nm = 500.0\nangstrom_exponent = 0.8\n"}
+     "site_profile_toml": "schema_version = 1\nname = \"test-site\"\nprovenance = \"Test values.\"\nsurface_pressure_hpa = 870.0\n[aerosol]\noptical_depth = 0.15\nwavelength_nm = 500.0\nangstrom_exponent = 0.8\n"},
+    {"id": "starlight", "components": ["starlight"], "sfu": 100.0}
   ]
 }

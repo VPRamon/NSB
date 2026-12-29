@@ -35,5 +35,5 @@ bytes = 3836
 [[artifacts]]
 name = "issue-207-external-cross-validation-v1.json"
 path = "docs/nsb_components/starlight/validation/results/issue-207-external-cross-validation-v1.json"
-sha256 = "15b65c4f731930e4a236ae114c8249d45afb32b6721e58d4b3dac2079a0a5ba7"
-bytes = 4456
+sha256 = "b63b4d28c8f2eb213f73d32defbe862eda1ba1cddd298b3a1e70567fc6703657"
+bytes = 3946

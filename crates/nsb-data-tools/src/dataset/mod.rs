@@ -6,6 +6,7 @@ mod airglow_palace;
 mod config;
 mod engine;
 mod execution;
+mod fits;
 mod model;
 mod moonlight_mie;
 mod moonlight_multiscatter;

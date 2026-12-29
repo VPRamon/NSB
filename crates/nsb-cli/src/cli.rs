@@ -111,7 +111,11 @@ pub enum AirglowModelArg {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ZodiacalExtinctionArg {
+    /// Noll et al. (2012) effective extinction of diffuse light.
     Noll2012,
+    /// Direct transmission through the site atmosphere, without scattered light.
+    DirectRayleighMie,
+    /// Brightness above the atmosphere.
     None,
 }
 

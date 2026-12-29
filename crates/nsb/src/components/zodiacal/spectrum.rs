@@ -6,18 +6,20 @@
 //!
 //! 1. An S10 brightness at 500 nm (from the Leinert grid, scaled to the distance
 //!    between the Earth and the Sun, or a custom source).
-//! 2. A solar spectrum (scaled to match the 500 nm S10 value).
-//! 3. A wavelength-dependent reddening factor (Leinert et al. 1998, Eq. 22).
+//! 2. The solar spectrum: one S10 is a fixed fraction of it at every wavelength.
+//! 3. A wavelength-dependent reddening factor (Leinert et al. 1998, Eq. 22), which is
+//!    one at 500 nm.
 //! 4. An optional atmospheric extinction strategy.
 //!
 //! The integration covers the 300–650 nm band. B/V surface brightnesses are
 //! computed by interpolation at exactly 445 nm and 551 nm respectively.
 
 use crate::error::{NsbError, Result};
+use crate::site::AtmosphericConditions;
 use crate::spectra::solar::SolarSpectrum;
 use crate::units::{
-    s10_for_spectral_photon_radiance, unit, Per, Quantity, ScaleFactors, SolarSpectralIrradiance,
-    SolarSpectralIrradianceUnit, WattPerSquareMeterSteradianMicrometer, S10_TO_W_M2_SR_NM,
+    s10_for_spectral_photon_radiance, PerSteradian, Quantity, SolarSpectralIrradiance,
+    WattPerSquareMeterSteradianMicrometer, S10_TO_W_M2_SR_NM,
 };
 use siderust::optica::data::Provenance;
 use siderust::optica::grid::OutOfRange;
@@ -36,14 +38,18 @@ use crate::units::radiometry::{
     PhotonPerSquareCentimeterNanosecondSteradian as BandPhotonRadianceUnit,
     PhotonPerSquareCentimeterNanosecondSteradianNanometer as SpectralBandPhotonRadianceUnit,
     PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s as S10,
-    WattsPerSquareMeterSteradianNanometer,
 };
 
 pub(super) const WL_LOW: Nanometers = Nanometers::new(300.0);
 pub(super) const WL_HIGH: Nanometers = Nanometers::new(650.0);
 pub(super) const B_FILTER: Nanometers = Nanometers::new(445.0);
 pub(super) const V_FILTER: Nanometers = Nanometers::new(551.0);
-const S10_SCALE_WAVELENGTH: Nanometers = Nanometers::new(500.0);
+
+/// Radiance of one S10 as a fraction of the solar irradiance at the same wavelength.
+///
+/// One S10 is a star of magnitude 10 and solar colour per square degree:
+/// `6.61e-12 F☉(λ) sr⁻¹` (Leinert et al. 1998, Sect. 2).
+const S10_PER_SOLAR_IRRADIANCE: PerSteradian = PerSteradian::new(6.61e-12);
 
 type FallbackRadiance = Quantity<WattPerSquareMeterSteradianMicrometer>;
 
@@ -54,9 +60,10 @@ pub(super) fn compute_outputs(
     geom: &ZodiacalGeometry,
     solar: &SolarSpectrum,
     extinction: ZodiacalExtinction,
+    atmosphere: AtmosphericConditions,
 ) -> Result<ZodiacalOutputs> {
     let s10_500 = Leinert1998Grid::brightness(geom.beta, geom.delta_lambda, geom.sun_distance)?;
-    compute_outputs_with_s10(geom, solar, extinction, s10_500)
+    compute_outputs_with_s10(geom, solar, extinction, atmosphere, s10_500)
 }
 
 /// Compute scalar zodiacal outputs from an explicit 500 nm S10 brightness.
@@ -67,12 +74,11 @@ pub(super) fn compute_outputs_with_s10(
     geom: &ZodiacalGeometry,
     solar: &SolarSpectrum,
     extinction: ZodiacalExtinction,
+    atmosphere: AtmosphericConditions,
     s10_500: S10,
 ) -> Result<ZodiacalOutputs> {
-    let k = spectral_scale_from_s10(s10_500, solar)?;
-    let zenith = geom.zenith.unwrap_or(Degrees::new(0.0));
     let (spectrum, b_zl_um, v_zl_um) =
-        zodiacal_samples(geom, solar, extinction, k, zenith, s10_500)?;
+        zodiacal_samples(geom, solar, extinction, atmosphere, s10_500)?;
 
     let integrated = integrate_photon_spectrum(&spectrum);
     let (b_flux, v_flux) = interpolate_bv(&spectrum, b_zl_um, v_zl_um);
@@ -88,19 +94,12 @@ pub(super) fn compute_band(
     geom: &ZodiacalGeometry,
     solar: &SolarSpectrum,
     extinction: ZodiacalExtinction,
+    atmosphere: AtmosphericConditions,
     lower: Nanometers,
     upper: Nanometers,
 ) -> Result<BandPhotonRadiance> {
     let s10 = Leinert1998Grid::brightness(geom.beta, geom.delta_lambda, geom.sun_distance)?;
-    let k = spectral_scale_from_s10(s10, solar)?;
-    let (spectrum, _, _) = zodiacal_samples(
-        geom,
-        solar,
-        extinction,
-        k,
-        geom.zenith.unwrap_or(Degrees::new(0.0)),
-        s10,
-    )?;
+    let (spectrum, _, _) = zodiacal_samples(geom, solar, extinction, atmosphere, s10)?;
     Ok(spectrum
         .integrate_range(lower, upper)
         .to::<BandPhotonRadianceUnit>())
@@ -110,10 +109,17 @@ fn zodiacal_samples(
     geom: &ZodiacalGeometry,
     solar: &SolarSpectrum,
     extinction: ZodiacalExtinction,
-    scale: ScaleFactors,
-    zenith: Degrees,
+    atmosphere: AtmosphericConditions,
     s10_500: S10,
 ) -> Result<(ZodiacalPhotonSpectrum, FallbackRadiance, FallbackRadiance)> {
+    if !s10_500.is_finite() || s10_500.value() < 0.0 {
+        return Err(NsbError::OutOfRange(format!(
+            "zodiacal 500 nm S10 brightness must be finite and non-negative, got {}",
+            s10_500.value()
+        )));
+    }
+    let sunlight_fraction = S10_PER_SOLAR_IRRADIANCE * s10_500.value();
+    let zenith = geom.zenith.unwrap_or(Degrees::new(0.0));
     let solar_xs = solar.xs_raw();
     let solar_ys = solar.ys_raw();
 
@@ -131,16 +137,15 @@ fn zodiacal_samples(
             continue;
         }
 
-        let solar_irradiance = SolarSpectralIrradiance::new(solar_flux);
-        let f_sun_sr = solar_irradiance_to_mean_radiance(solar_irradiance);
-        let zl = f_sun_sr
-            * scale.value()
+        let zl = SolarSpectralIrradiance::new(solar_flux)
+            * sunlight_fraction
             * reddening_factor(geom.beta, geom.delta_lambda, wavelength).value();
-        let trans = extinction.transmission_for_spectral_radiance(
+        let trans = extinction.transmission(
             S10_TO_W_M2_SR_NM * s10_500.value(),
             wavelength,
             zenith,
-        );
+            atmosphere,
+        )?;
         let zl_ext = zl * trans.value();
         let zl_ext_um = zl_ext.to::<WattPerSquareMeterSteradianMicrometer>();
 
@@ -183,42 +188,6 @@ fn integrate_photon_spectrum(spectrum: &ZodiacalPhotonSpectrum) -> BandPhotonRad
     spectrum
         .integrate_range(WL_LOW, WL_HIGH)
         .to::<BandPhotonRadianceUnit>()
-}
-
-/// Convert the solar spectral irradiance convention to the mean radiance used
-/// by the historical zodiacal model (`F_sun / π`).
-///
-/// This is a domain transform, not a unit conversion: the division by π sr
-/// encodes the model convention. Both sides remain explicitly typed, while the
-/// scalar extraction is confined to this physical boundary instead of being
-/// used to drive interpolation or integration kernels.
-fn solar_irradiance_to_mean_radiance(
-    irradiance: SolarSpectralIrradiance,
-) -> WattsPerSquareMeterSteradianNanometer {
-    let projected_solid_angle = Quantity::<unit::Steradian>::new(std::f64::consts::PI);
-    // Structural division recovers radiance with compile-time dimensions.
-    irradiance
-        / projected_solid_angle
-            .to::<Per<SolarSpectralIrradianceUnit, unit::WattPerSquareMeterSteradianNanometer>>()
-}
-
-fn spectral_scale_from_s10(s10_500: S10, solar: &SolarSpectrum) -> Result<ScaleFactors> {
-    if !s10_500.is_finite() || s10_500.value() < 0.0 {
-        return Err(NsbError::OutOfRange(format!(
-            "zodiacal 500 nm S10 brightness must be finite and non-negative, got {}",
-            s10_500.value()
-        )));
-    }
-    let target_500 = S10_TO_W_M2_SR_NM * s10_500.value();
-    let f_sun_500 = solar.interp_at(S10_SCALE_WAVELENGTH);
-    let f_sun_500_sr = solar_irradiance_to_mean_radiance(f_sun_500);
-    if !f_sun_500_sr.is_finite() || f_sun_500_sr.value() <= 0.0 {
-        return Err(NsbError::DataParse {
-            file: "solar_spectrum.dat",
-            message: "non-positive flux at 500 nm".into(),
-        });
-    }
-    Ok(target_500.ratio_to(f_sun_500_sr))
 }
 
 fn interpolate_bv(
@@ -289,35 +258,32 @@ mod tests {
             midpoint;
     }
 
+    /// Leinert et al. (1998), Table 19: zodiacal light at 90° from the Sun in the
+    /// ecliptic, where it is 202 S10 at 500 nm. The table prints two digits and used an
+    /// earlier measurement of the Sun.
     #[test]
-    fn reconstruction_agrees_with_leinert_table19_at_400_nm() {
-        // Independent published-reference check for the reconstructed in-band
-        // spectral shape. Leinert et al. (1998), Table 19, gives the zodiacal
-        // radiance at epsilon=90 deg in the ecliptic as 2.2e-6 at 400 nm and
-        // 2.6e-6 W m^-2 sr^-1 um^-1 at 500 nm.
-        //
-        // NSB uses a 5772 K analytic Planck solar spectrum rather than the solar
-        // reference underlying the 1998 compilation, so this is intentionally
-        // a tolerance check rather than an exact-value regression.
-        let solar = crate::spectra::solar::load().expect("load solar reference spectrum");
-        let solar_400 = solar.interp_at(Nanometers::new(400.0)).value();
-        let solar_500 = solar.interp_at(S10_SCALE_WAVELENGTH).value();
-
-        let beta = crate::units::angular::Radians::new(0.0);
-        let elong_90 = crate::units::angular::Radians::new(90.0_f64.to_radians());
-        let reconstructed_ratio = (solar_400 / solar_500)
-            * reddening_factor(beta, elong_90, Nanometers::new(400.0)).value();
-        let published_ratio = 2.2e-6 / 2.6e-6;
-        let relative_error = (reconstructed_ratio - published_ratio).abs() / published_ratio;
-
-        // The corrected log10 reconstruction differs by 16.57%; the former
-        // natural-log implementation differs by 26.95% and fails this bound.
-        assert!(
-            relative_error <= 0.20,
-            "400/500 nm reconstructed ratio {reconstructed_ratio:.6} differs from \
-             Leinert Table 19 ratio {published_ratio:.6} by {:.2}%",
-            100.0 * relative_error
-        );
+    fn published_radiance_at_ninety_degrees_is_reproduced() {
+        let geometry = ZodiacalGeometry {
+            beta: crate::units::angular::Radians::new(0.0),
+            delta_lambda: crate::units::angular::Radians::new(std::f64::consts::FRAC_PI_2),
+            sun_distance: siderust::qtty::AstronomicalUnits::new(1.0),
+            zenith: None,
+        };
+        let (spectrum, _, _) = zodiacal_samples(
+            &geometry,
+            &crate::spectra::solar::load().unwrap(),
+            ZodiacalExtinction::None,
+            AtmosphericConditions::paranal_average(),
+            S10::new(202.0),
+        )
+        .unwrap();
+        for (wavelength, published) in [(300.0, 5.3e-7), (400.0, 2.2e-6), (500.0, 2.6e-6)] {
+            let wavelength = Nanometers::new(wavelength);
+            let published = FallbackRadiance::new(published);
+            let expected = spectral_radiance_to_photon_radiance_ns_nm(published.to(), wavelength);
+            let ratio = spectrum.interp_at(wavelength).ratio_to(expected).value();
+            assert!((0.95..1.0).contains(&ratio), "{wavelength}: {ratio}");
+        }
     }
 
     #[test]

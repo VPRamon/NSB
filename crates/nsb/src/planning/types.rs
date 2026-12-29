@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::components::airglow;
-use crate::components::starlight::StarlightOutputs;
 use crate::evaluator::{ComponentMask, Observer, TargetDirection};
 use crate::units::angular::Degrees;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
@@ -150,7 +149,7 @@ pub(crate) enum PreparedStarlight {
     /// Fixed celestial target without propagation — one scalar for the whole search.
     Constant(BandPhotonRadiance),
     /// Fixed celestial target — one map value, propagated at each sample time.
-    Propagated(StarlightOutputs),
+    Propagated(BandPhotonRadiance),
     /// Fixed horizontal pointing — resolve and look up at each sample time.
     Dynamic,
 }

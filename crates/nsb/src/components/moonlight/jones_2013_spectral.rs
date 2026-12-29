@@ -9,14 +9,11 @@ use crate::units::radiometry::{
     PhotonPerSquareCentimeterNanosecondSteradianNanometer as SpectralBandPhotonRadianceUnit,
 };
 use crate::units::s10_for_spectral_photon_radiance;
-use crate::units::{
-    Per, Quantity, ScaleFactors, SolarSpectralIrradiance, SolarSpectralIrradianceUnit,
-};
+use crate::units::{PerSteradian, ScaleFactors, SolarSpectralIrradiance};
 
 // The upstream Rayleigh helper uses a dimensionless phase marker. At the
 // radiometric boundary its unit-integral phase density is per steradian.
-type PhaseDensity =
-    Quantity<Per<radiometry::WattPerSquareMeterSteradianNanometer, SolarSpectralIrradianceUnit>>;
+type PhaseDensity = PerSteradian;
 use siderust::optica::grid::OutOfRange;
 use siderust::optica::spectrum::{Interpolation, SampledSpectrum};
 
@@ -488,12 +485,9 @@ mod tests {
         }
     }
 
-    /// Regression pins for the bundled analytic Planck solar reference.
-    ///
-    /// The expected tuples pin the independently generated NSB Mie phase grid
-    /// with the current analytic solar reference.
+    /// Frozen results with the bundled solar spectrum and Mie phase grid.
     #[test]
-    fn analytic_solar_reference_matches_moonlight_regression() {
+    fn moonlight_does_not_change() {
         const REL_TOL: f64 = 1.0e-9;
         let cases = [
             (
@@ -502,7 +496,7 @@ mod tests {
                 36.0,
                 60.0,
                 384_400.0,
-                (0.48493586510203146, 540.0488857780191, 270.8486175836127),
+                (0.46129292454998866, 603.1364620632074, 289.98686681075026),
             ),
             (
                 85.5,
@@ -510,7 +504,7 @@ mod tests {
                 36.0,
                 40.0,
                 384_400.0,
-                (1.3357191157875907, 1512.4224354010262, 1159.7436633500593),
+                (1.3441169953611523, 1689.101007066502, 1241.6915184537868),
             ),
             (
                 85.5,
@@ -518,7 +512,7 @@ mod tests {
                 62.0,
                 15.0,
                 384_400.0,
-                (0.3624570994319541, 426.66239109431285, 255.45461658939527),
+                (0.3555209528182813, 476.5043532852082, 273.5051208235601),
             ),
         ];
         let profile = paranal_like_profile();

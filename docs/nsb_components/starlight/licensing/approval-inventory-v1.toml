@@ -1,5 +1,5 @@
-# Regenerated review snapshot; the separate active decision records v1 checksum approval.
-# Original approval snapshots: release-candidate/approval-history/pre-v1-reset/.
+# Review snapshot. The separate decision file records the approval of these checksums.
+# Earlier approvals: release-candidate/schema-reset-v1.md#earlier-approvals.
 # Starlight redistribution artifact inventory (schema v1)
 #
 # Technical scope of #88 (parent tracker #103). This inventory lists every
@@ -372,12 +372,12 @@ approval of redistribution on GitHub, crates.io, PyPI, or releases.
 calibration_status = candidate,
 runtime_embedded = false. UV model calspec-linear-log-ratio-v2. Relative
 pixel uncertainty p50 = 0.243 (uncertainty-scale-plausible passed). Human
-redistribution decision is owned by #103 (renewed checksum-specific approval recorded in the active decision; original decision archived). The invalidated #93 digest
+redistribution decision is owned by #103 (recorded in the active decision; earlier decisions archived). The invalidated #93 digest
 7b37593971d74e15c360165e49a5dce8ff60fecc49bae569e0980b055281319a is
 historical only.
 
 The frozen packed RING CSV is a staging/scientific comparison reference,
-SHA-256 d649def4ca3c36036177f35816f3defc57e365d3f341c22a4f0dbf79051367e8.
+SHA-256 2c88ec210e9e40537ea99a969945329ee2841eb9586249d8bf13d7fda7a92606.
 The proposed runtime package product is the separately pinned compact pair;
 conversion does not alter the scientific values or confer redistribution rights.
 """
@@ -389,7 +389,7 @@ source = "Packed RING runtime map derived from starlight-candidate-map-nside128 
 release = "nsb-healpix-starlight-v1 packed from UV-v2 candidate; production admission headers"
 license = "NSB-derived runtime map; Gaia DR3 CC BY-NC 3.0 IGO where applicable; CK04 CC BY 4.0; other source-specific rights and authoritative #103 distribution decision apply"
 license_url = "https://www.cosmos.esa.int/web/gaia-users/license"
-sha256 = "d649def4ca3c36036177f35816f3defc57e365d3f341c22a4f0dbf79051367e8"
+sha256 = "2c88ec210e9e40537ea99a969945329ee2841eb9586249d8bf13d7fda7a92606"
 distribution_class = "generated_derived_output"
 distributed = false
 channels = []
@@ -423,18 +423,19 @@ UV v2. The human redistribution decision is owned by #103.
 [[artifacts]]
 id = "starlight-manifest-toml"
 category = "manifest"
-source = "NSB-authored checksum/provenance registry for bundled runtime assets"
+source = "NSB-authored checksum/provenance registry for bundled runtime assets; Starlight entries only"
 release = "schema_version = 1"
 license = "NSB source licence (AGPL-3.0-only, see README.md#Licensing); contains no third-party bytes, only metadata describing third-party inputs"
-sha256 = "56db0ac1a7781a803c0ae53c4055ef83db9b13781b6a6c865e155fd0f4eba6d8"
+sha256 = "9f87929ebe2d49473632936de75df474004e0acb32669cf3b6075fa5b058135b"
 distribution_class = "repository_embedded"
 distributed = true
 channels = ["git_repository"]
 notes = """
-Path: crates/nsb/data/manifest.toml. In the immutable approval snapshot this
-pins the baseline registry. Promotion may only add the approved compact pair;
-the derived current inventory records the resulting registry digest. The
-snapshot and decision remain byte-for-byte unchanged after authorization.
+Path: crates/nsb/data/manifest.toml. The digest covers the Starlight entries,
+not those of other components. In the immutable approval snapshot this pins the
+entries without the compact pair. Promotion may only add the approved compact
+pair; the derived current inventory records the resulting digest. The snapshot
+and decision remain byte-for-byte unchanged after authorization.
 """
 
 [[artifacts]]
@@ -472,17 +473,17 @@ Records the UV-v2 candidate/report checksums. Scientific readiness is machine-ve
 [[artifacts]]
 id = "compact-runtime-map-v1"
 category = "generated-derived-output"
-source = "Lossless little-endian f64 encoding of frozen starlight_nside128.release.csv (d649def4ca3c36036177f35816f3defc57e365d3f341c22a4f0dbf79051367e8); all four fields, uncertainties and metadata preserved"
+source = "Lossless little-endian f64 encoding of frozen starlight_nside128.release.csv (2c88ec210e9e40537ea99a969945329ee2841eb9586249d8bf13d7fda7a92606); all four fields, uncertainties and metadata preserved"
 release = "nsb-healpix-starlight-binary-v1"
 license = "Gaia CC BY-NC 3.0 IGO and source-specific restrictions retained; distribution requires the authoritative #103 decision"
-sha256 = "11479bd0b6838d06df884b76dd74575bbc42d424ec85defecf847257c0f64d7f"
+sha256 = "f460fe310d3abb5b12f176429a003017bfaff882a2f2959e6cf6f0c92f6664ef"
 distribution_class = "generated_derived_output"
 distributed = false
 channels = []
 planned_channels = ["git_repository", "crates_io", "pypi_wheel", "pypi_sdist", "github_release"]
 lifecycle = "staged"
 tracking_issue = "https://github.com/VPRamon/NSB/issues/103"
-notes = "Reproducible with stage-runtime --output-csv <path>.bin. The exact regenerated compact pair has renewed checksum-specific authorization under #103; the staged approval plan is distinct from current production/publication state. Compact sidecar SHA-256 1fdaa3536520f74dd88a1ade37419234667de1cbb978b4539b4b8988b28a0cb8. Review-bundle runtime-assets identity pins both. No new grant is inferred from representation conversion. Proposed planned channels include Git, crates.io, PyPI wheel/sdist and GitHub release; only the current inventory records actual publication."
+notes = "Reproducible with stage-runtime --output-csv <path>.bin. The exact compact pair needs checksum-specific authorization under #103; the staged approval plan is distinct from current production/publication state. Compact sidecar SHA-256 228a3af3e5e5f854260a857b7aebdc324f44d6c4249379a4af405448b2c1a3f4. Review-bundle runtime-assets identity pins both. No new grant is inferred from representation conversion. Proposed planned channels include Git, crates.io, PyPI wheel/sdist and GitHub release; only the current inventory records actual publication."
 
 [[artifacts]]
 id = "compact-runtime-sidecar-v1"
@@ -490,11 +491,11 @@ category = "generated-provenance-sidecar"
 source = "Frozen runtime manifest with only map_sha256 changed to identify the compact representation"
 release = "nsb-starlight-runtime-manifest-v1"
 license = "Scientific source terms and attribution retained; #103 channel-specific decision required for the pair"
-sha256 = "1fdaa3536520f74dd88a1ade37419234667de1cbb978b4539b4b8988b28a0cb8"
+sha256 = "228a3af3e5e5f854260a857b7aebdc324f44d6c4249379a4af405448b2c1a3f4"
 distribution_class = "generated_derived_output"
 distributed = false
 channels = []
 planned_channels = ["git_repository", "crates_io", "pypi_wheel", "pypi_sdist", "github_release"]
 lifecycle = "staged"
 tracking_issue = "https://github.com/VPRamon/NSB/issues/103"
-notes = "Renewed checksum-specific approval is recorded in the active decision; promotion requires exact decision pins for this sidecar and compact-runtime-map-v1 on git_repository, crates_io, pypi_wheel and pypi_sdist. Public-law/source-specific conclusions and contacts are documented in the rights assessment and licensing README; this entry is not human approval."
+notes = "Checksum-specific approval is recorded in the active decision; promotion requires exact decision pins for this sidecar and compact-runtime-map-v1 on git_repository, crates_io, pypi_wheel and pypi_sdist. Public-law/source-specific conclusions and contacts are documented in the rights assessment and licensing README; this entry is not human approval."

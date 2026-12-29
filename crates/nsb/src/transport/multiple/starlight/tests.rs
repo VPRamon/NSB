@@ -470,12 +470,6 @@ fn wavelength_dependent_higher_orders_match_independent_full_bin_reference() {
 // Materialized #269 boundary retained only as a small-fixture oracle.
 fn boundary(sky: &StarlightSky<'_>, nside: u32) -> Result<Vec<Direction>> {
     let fine = grid(nside)?;
-    let bin = sky
-        .map
-        .bin_edges_nm()
-        .iter()
-        .position(|e| f64::from(*e) == sky.band[0].value())
-        .ok_or_else(|| invalid("missing native bin"))?;
     let width = (sky.band[1] - sky.band[0]).value();
     let mut samples = Vec::with_capacity(fine.npix() as usize);
     for i in 0..fine.npix() {
@@ -495,7 +489,7 @@ fn boundary(sky: &StarlightSky<'_>, nside: u32) -> Result<Vec<Direction>> {
                 .grid()
                 .direction_to_pixel(gal)
                 .map_err(|e| invalid(&e.to_string()))?;
-            let incoming = sky.map.spectral_bin_at_index(parent, bin)?.value() / width;
+            let incoming = sky.pixel(parent)?.value() / width;
             samples.push(Direction {
                 mu: local[2],
                 vector: local,

@@ -14,5 +14,13 @@
   {
     "before": "pub fn nsb::ThresholdQuery::new(observer: nsb::Observer, target: nsb::Target, window: tempoch_core::period::Period<tempoch_core::model::scale::UTC>, threshold: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> Self",
     "after": "pub fn nsb::ThresholdQuery::new(observer: nsb::Observer, target: impl core::convert::Into<nsb::TargetDirection>, window: tempoch_core::period::Period<tempoch_core::model::scale::UTC>, threshold: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> Self"
+  },
+  {
+    "before": "pub fn nsb::NsbEvaluator::starlight_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees) -> nsb::Result<nsb::StarlightPropagation>",
+    "after": "pub fn nsb::NsbEvaluator::starlight_propagation(&self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>) -> nsb::Result<nsb::GroundStarlight>"
+  },
+  {
+    "before": "pub fn nsb::NsbEvaluator::starlight_band_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::StarlightPropagation>",
+    "after": "pub fn nsb::NsbEvaluator::starlight_band_propagation(&self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::GroundStarlight>"
   }
 ]

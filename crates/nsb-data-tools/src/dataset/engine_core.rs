@@ -1034,16 +1034,13 @@ root = \"workspace\"\n\n\
 executor = \"local\"\n\
 concurrency = 1\n\n\
 [[sources]]\n\
-name = \"solar-planck-v1.toml\"\n\
+name = \"sun_reference_stis_002.fits\"\n\
 path = \"dummy.dat\"\n\
 sha256 = \"{}\"\n\
-product_id = \"nsb-planck-solar-reference\"\n\
-release = \"NSB analytic solar reference v1\"\n\
-metadata_url = \"https://github.com/VPRamon/NSB/blob/main/LICENSE\"\n\
-retrieved_at = \"test fixture\"\n\
-license = \"AGPL-3.0-only\"\n\
-units = \"W m^-2 nm^-1\"\n\
-reference_distance = \"1 AU\"\n",
+release = \"test fixture\"\n\
+metadata_url = \"https://example.org\"\n\
+license = \"test fixture\"\n\
+units = \"test fixture\"\n",
                 "0".repeat(64)
             ),
         )
@@ -1230,7 +1227,7 @@ reference_distance = \"1 AU\"\n",
         let tmp = tempfile::tempdir().unwrap();
         let config_source =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("config/solar-spectrum.toml");
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/solar-planck-v1.toml");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/sun_reference_stis_002.fits");
         let workspace = tmp.path().join("workspace");
         let repository = tmp.path().join("isolated-repository");
         let data_root = repository.join("crates/nsb/data");

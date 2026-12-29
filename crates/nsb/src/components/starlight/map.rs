@@ -4,6 +4,7 @@ use super::interval::{DirectStarlightBounds, SpectralMap};
 use super::output::{valid_uncertainties, StarlightOutputs};
 use super::provenance::StarlightProvenance;
 use super::validated::StarlightValidationDiagnostics;
+use super::whole_sky::{LazyWholeSky, WholeSky};
 use crate::error::{NsbError, Result};
 use crate::site::AtmosphericConditions;
 use crate::transport::DirectPathGeometry;
@@ -82,7 +83,7 @@ impl StarlightPixel {
         self
     }
 
-    fn output(self) -> StarlightOutputs {
+    pub(super) fn output(self) -> StarlightOutputs {
         StarlightOutputs {
             statistical_uncertainty: self.statistical_uncertainty,
             systematic_uncertainty: self.systematic_uncertainty,
@@ -114,6 +115,7 @@ pub struct StarlightMap {
     provenance: StarlightProvenance,
     map: HealpixMap<Galactic, StarlightPixel>,
     spectral: Option<Arc<SpectralMap>>,
+    whole_sky: LazyWholeSky,
 }
 
 impl StarlightMap {
@@ -153,6 +155,7 @@ impl StarlightMap {
             provenance,
             map,
             spectral: None,
+            whole_sky: LazyWholeSky::default(),
         })
     }
 
@@ -282,29 +285,11 @@ impl StarlightMap {
         self.top_of_atmosphere_pixel(direction)
     }
 
-    // Internal read-only access to one validated native bin by storage index.
-    // Used by geometry-aware quadrature: subpixels inherit the parent mean;
-    // no new map representation, interpolation or subpixel photometry.
-    pub(crate) fn spectral_bin_at_index(
-        &self,
-        pixel: HealpixIndex,
-        bin: usize,
-    ) -> Result<BandPhotonRadiance> {
-        let spectral = self
-            .spectral
-            .as_ref()
-            .ok_or_else(|| invalid_map("spectral bins required"))?;
-        let bins = spectral.edges_nm.len() - 1;
-        let index = usize::try_from(pixel.get())
-            .ok()
-            .filter(|_| bin < bins)
-            .and_then(|i| i.checked_mul(bins))
-            .and_then(|i| i.checked_add(bin));
-        index
-            .and_then(|i| spectral.radiance.get(i))
-            .copied()
-            .map(BandPhotonRadiance::new)
-            .ok_or_else(|| invalid_map("spectral pixel or bin index out of range"))
+    /// Stored radiance of every pixel in every bin of a spectral map, pixel by pixel, and
+    /// its statistical 1σ when the product has it.
+    pub(crate) fn spectral_bins(&self) -> Option<(&[f64], Option<&[f64]>)> {
+        let spectral = self.spectral.as_ref()?;
+        Some((&spectral.radiance, spectral.statistical_sigma.as_deref()))
     }
 
     /// Bounds on directly transmitted native-band Starlight radiance.
@@ -404,6 +389,11 @@ impl StarlightMap {
             mean.v_flux_s10 += pixel.v_flux_s10 * share;
         }
         mean.with_uncertainties_of_sum(pixels.iter().map(|pixel| (share, pixel.output())))
+    }
+
+    /// The map as a source of scattered light.
+    pub(super) fn whole_sky(&self) -> &WholeSky {
+        self.whole_sky.of(self)
     }
 
     /// Return map provenance.

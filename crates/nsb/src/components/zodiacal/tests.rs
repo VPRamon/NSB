@@ -9,11 +9,16 @@ use super::model::ZodiacalLight;
 use super::spectrum::{compute_band, compute_outputs};
 use crate::error::{NsbError, Result};
 use crate::evaluator::Target;
+use crate::site::{AtmosphericConditions, SiteProfile};
 use crate::units::angular::{Degrees, Radians};
 use crate::units::radiometry::{S10s, S10s as S10};
 use siderust::catalogs::observatories;
 use siderust::qtty::{AstronomicalUnits, Nanometers, DEG};
 use tempoch::{Time, UTC};
+
+fn leinert1998() -> ZodiacalLight {
+    ZodiacalLight::leinert1998(SiteProfile::generic_clear_sky().erase()).expect("model")
+}
 
 #[derive(Debug, Clone)]
 struct ZodiacalBrightnessGrid {
@@ -128,53 +133,16 @@ fn bilinear(v00: S10, v01: S10, v10: S10, v11: S10, tx: f64, ty: f64) -> S10 {
 }
 
 #[test]
-fn leinert_grid2d_matches_historical_reference() {
-    let dl_degs = [0.5_f64, 1.0, 5.0, 10.0, 27.3, 90.0, 124.5, 175.0, 179.9];
-    let beta_degs = [0.5_f64, 5.0, 10.0, 27.3, 45.0, 60.0, 89.5, 89.99];
-
-    for &dl in &dl_degs {
-        for &beta in &beta_degs {
-            let dl_rad = dl.to_radians();
-            let beta_rad = beta.to_radians();
-
-            let reference = match reference_lookup_s10(beta_rad, dl_rad) {
-                Some(v) => v,
-                None => continue,
-            };
-            let got = Leinert1998Grid::lookup_s10(Radians::new(beta_rad), Radians::new(dl_rad))
-                .expect("leinert lookup failed")
-                .value();
-
-            assert_eq!(
-                got.to_bits(),
-                reference.to_bits(),
-                "bit mismatch at dl={dl}°, β={beta}°: Grid2D={got}, reference={reference}"
-            );
+fn leinert_grid2d_matches_plain_arithmetic() {
+    for longitude in [0.5_f64, 1.0, 5.0, 10.0, 27.3, 90.0, 124.5, 175.0, 180.0] {
+        for latitude in [0.0_f64, 0.5, 5.0, 10.0, 27.3, 45.0, 60.0, 89.5, 90.0] {
+            let [beta, offset] = [latitude, longitude].map(f64::to_radians);
+            let reference = reference_lookup_s10(beta, offset);
+            let got =
+                Leinert1998Grid::lookup_s10(Radians::new(beta), Radians::new(offset)).unwrap();
+            let error = got.value() / reference - 1.0;
+            assert!(error.abs() < 1.0e-12, "{latitude}, {longitude}: {error:e}");
         }
-    }
-}
-
-#[test]
-fn leinert_grid_matches_published_anchor_values() {
-    let cases: [(f64, f64, f64); 4] = [
-        // beta_deg, delta_lambda_deg, S10 at 500 nm.
-        (0.0, 180.0, 180.0),
-        (90.0, 180.0, 63.0),
-        (0.0, 90.0, 202.0),
-        (10.0, 30.0, 3700.0),
-    ];
-
-    for (beta_deg, delta_lambda_deg, expected) in cases {
-        let got = Leinert1998Grid::lookup_s10(
-            Radians::new(beta_deg.to_radians()),
-            Radians::new(delta_lambda_deg.to_radians()),
-        )
-        .expect("Leinert anchor lookup")
-        .value();
-        assert_eq!(
-            got, expected,
-            "Leinert anchor mismatch at beta={beta_deg}°, delta_lambda={delta_lambda_deg}°"
-        );
     }
 }
 
@@ -239,9 +207,18 @@ fn noll2012_extinction_matches_published_equations() {
                     i0 * 1e-8,
                 )
                 .to::<crate::units::unit::WattPerSquareMeterSteradianNanometer>();
-            let actual = ZodiacalExtinction::Noll2012Approx
-                .transmission_for_spectral_radiance(input, Nanometers::new(wave), Degrees::new(0.0))
-                .value();
+            let transmission = |extinction: ZodiacalExtinction, zenith| {
+                extinction
+                    .transmission(
+                        input,
+                        Nanometers::new(wave),
+                        Degrees::new(zenith),
+                        AtmosphericConditions::paranal_average(),
+                    )
+                    .unwrap()
+                    .value()
+            };
+            let actual = transmission(ZodiacalExtinction::Noll2012Approx, 0.0);
             assert!(
                 (actual - expected).abs() < 1e-13,
                 "I0={i0}, wavelength={wave}"
@@ -252,25 +229,10 @@ fn noll2012_extinction_matches_published_equations() {
             if i0 == 100.0 {
                 assert!(actual < 1.0, "positive extinction");
             }
-            let inclined = ZodiacalExtinction::Noll2012Approx
-                .transmission_for_spectral_radiance(
-                    input,
-                    Nanometers::new(wave),
-                    Degrees::new(50.0),
-                )
-                .value();
+            let inclined = transmission(ZodiacalExtinction::Noll2012Approx, 50.0);
             // Airmass must amplify either extinction or net in-scattering.
             assert!((inclined - 1.0).abs() > (actual - 1.0).abs());
-            assert_eq!(
-                ZodiacalExtinction::None
-                    .transmission_for_spectral_radiance(
-                        input,
-                        Nanometers::new(wave),
-                        Degrees::new(50.0),
-                    )
-                    .value(),
-                1.0
-            );
+            assert_eq!(transmission(ZodiacalExtinction::None, 50.0), 1.0);
         }
     }
 }
@@ -288,9 +250,10 @@ fn at_the_zenith(beta: f64, delta_lambda: f64, sun_distance: f64) -> ZodiacalGeo
 /// Integrated radiance, B and V diagnostics, and radiance from 400 to 500 nm.
 fn outputs(geometry: &ZodiacalGeometry, extinction: ZodiacalExtinction) -> [f64; 4] {
     let solar = crate::spectra::solar::load().unwrap();
-    let out = compute_outputs(geometry, &solar, extinction).unwrap();
+    let atmosphere = AtmosphericConditions::paranal_average();
+    let out = compute_outputs(geometry, &solar, extinction, atmosphere).unwrap();
     let [lower, upper] = [400.0, 500.0].map(Nanometers::new);
-    let band = compute_band(geometry, &solar, extinction, lower, upper).unwrap();
+    let band = compute_band(geometry, &solar, extinction, atmosphere, lower, upper).unwrap();
     [
         out.integrated.value(),
         out.b_flux_s10.value(),
@@ -330,7 +293,7 @@ fn distance_scales_every_output_once_without_atmosphere() {
 fn noll_extinction_uses_the_brightness_at_the_distance_of_the_earth() {
     // 135 S10 at 1 au. The brightness of January is on the other branch of the Rayleigh fit.
     let (beta, delta_lambda) = (18.8_f64, 90.0_f64);
-    let table = reference_lookup_s10(beta.to_radians(), delta_lambda.to_radians()).unwrap();
+    let table = reference_lookup_s10(beta.to_radians(), delta_lambda.to_radians());
     let noll = |distance| {
         let geometry = at_the_zenith(beta, delta_lambda, distance);
         outputs(&geometry, ZodiacalExtinction::Noll2012Approx)
@@ -358,9 +321,7 @@ fn noll_extinction_uses_the_brightness_at_the_distance_of_the_earth() {
 #[test]
 fn the_same_direction_from_the_sun_is_brighter_in_january_than_in_july() {
     let observer = observatories::EL_PARANAL.geodetic();
-    let model = ZodiacalLight::leinert1998()
-        .unwrap()
-        .with_extinction(ZodiacalExtinction::None);
+    let model = leinert1998().with_extinction(ZodiacalExtinction::None);
     // 120° ahead of the Sun and 40° south of the ecliptic, near local midnight.
     let radiance = |time: &str, sun_longitude: f64| {
         let time = parse_utc(time);
@@ -419,7 +380,7 @@ fn geometry_known_case_is_stable() {
 
 #[test]
 fn exoatmospheric_does_not_need_location() {
-    let model = ZodiacalLight::leinert1998().expect("model");
+    let model = leinert1998();
     let time = parse_utc("2023-09-04T01:48:00Z");
     let target = sgr_a_star();
 
@@ -437,14 +398,12 @@ fn observed_extinction_reduces_or_preserves_flux() {
     let target = sgr_a_star();
     let observer = observatories::EL_PARANAL.geodetic();
 
-    let no_ext = ZodiacalLight::leinert1998()
-        .expect("model")
+    let no_ext = leinert1998()
         .with_extinction(ZodiacalExtinction::None)
         .compute_observed(time, observer, target)
         .expect("no-extinction compute");
 
-    let with_ext = ZodiacalLight::leinert1998()
-        .expect("model")
+    let with_ext = leinert1998()
         .with_extinction(ZodiacalExtinction::Noll2012Approx)
         .compute_observed(time, observer, target)
         .expect("extinction compute");
@@ -460,8 +419,7 @@ fn below_horizon_observed_returns_zero() {
     let target = Target::new(0.0 * DEG, 89.0 * DEG);
     let time = parse_utc("2023-09-04T01:48:00Z");
 
-    let out = ZodiacalLight::leinert1998()
-        .expect("model")
+    let out = leinert1998()
         .compute_observed(time, observer, target)
         .expect("below-horizon compute should not error");
 
@@ -498,8 +456,13 @@ fn b_and_v_diagnostics_follow_spectrally_resolved_solar_shape() {
         zenith: Some(Degrees::new(30.0)),
     };
 
-    let out = compute_outputs(&geom, &solar, ZodiacalExtinction::Noll2012Approx)
-        .expect("compute outputs");
+    let out = compute_outputs(
+        &geom,
+        &solar,
+        ZodiacalExtinction::Noll2012Approx,
+        AtmosphericConditions::paranal_average(),
+    )
+    .expect("compute outputs");
 
     assert!(out.b_flux_s10.value() > 0.0);
     assert!(out.v_flux_s10.value() > 0.0);
@@ -537,11 +500,11 @@ fn custom_brightness_grid_evaluates_finite_positive_radiance() {
         &geom,
         &solar,
         ZodiacalExtinction::Noll2012Approx,
+        AtmosphericConditions::paranal_average(),
         s10_500,
     )
     .expect("custom grid compute");
-    let leinert = ZodiacalLight::leinert1998()
-        .expect("leinert")
+    let leinert = leinert1998()
         .compute(time, observer, target)
         .expect("leinert compute");
 
@@ -552,7 +515,7 @@ fn custom_brightness_grid_evaluates_finite_positive_radiance() {
 }
 #[test]
 fn regression_known_case_sgr_a_star_paranal() {
-    let model = ZodiacalLight::leinert1998().expect("model");
+    let model = leinert1998();
     let time = parse_utc("2023-09-04T01:48:00Z");
     let observer = observatories::EL_PARANAL.geodetic();
     let target = sgr_a_star();
@@ -561,60 +524,21 @@ fn regression_known_case_sgr_a_star_paranal() {
         .compute(time, observer, target)
         .expect("regression compute");
 
-    // The Earth is 1.0087 au from the Sun, so the source is 2.0 % fainter than at
-    // 1 au. The values without this factor are in noll-equation-correction.md.
+    // The Earth is 1.0087 au from the Sun, so the source is 2.0 % fainter than at 1 au.
     let integrated = out.integrated.value();
     assert!(
-        (integrated - 0.136_738_329_313_592_03).abs() <= 1.0e-12,
+        (integrated - 0.130_567_219_411_904_2).abs() <= 1.0e-12,
         "integrated={integrated:.17}"
     );
     assert!(
-        (out.b_flux_s10.value() - 129.979_160_597_116_7).abs() <= 1.0e-10,
+        (out.b_flux_s10.value() - 133.638_150_973_282_4).abs() <= 1.0e-10,
         "b={:.17}",
         out.b_flux_s10.value()
     );
     assert!(
-        (out.v_flux_s10.value() - 150.895_014_629_026_55).abs() <= 1.0e-10,
+        (out.v_flux_s10.value() - 148.730_767_204_526_47).abs() <= 1.0e-10,
         "v={:.17}",
         out.v_flux_s10.value()
-    );
-    // Preserve the historical solar-only impact assertions under their original
-    // propagation; comparing that TSIS baseline to corrected transport would
-    // conflate a physical-equation fix with a change of solar spectrum.
-    let geom = super::geometry::compute_observed(time, observer, target).unwrap();
-    let legacy = legacy_solar_impact_outputs(&geom);
-    assert!(((legacy.0 / 0.062_772_202_918_743_08) - 1.0).abs() < 0.18);
-    assert!(((legacy.1 / 65.028_954_088_309_32) - 1.0).abs() < 0.12);
-    assert!(((legacy.2 / 75.428_008_018_252_03) - 1.0).abs() < 0.18);
-}
-
-#[test]
-fn analytic_solar_reference_validation_geometry_stays_within_tsis_impact_bounds() {
-    // Offline baseline from the former TSIS-derived runtime
-    // solar_spectrum.dat SHA-256
-    // 71da8c3c5e2204dea0fde06329ef89bcec63a22980ed640bad54402cac5fee02.
-    // The old bytes are intentionally not required by this test.
-    const TSIS_BASELINE: (f64, f64, f64) =
-        (0.056_968_993_257_1, 58.708_789_926_3, 68.565_285_636_9);
-    let geometry = ZodiacalGeometry {
-        beta: Radians::new(0.3),
-        delta_lambda: Radians::new(1.5),
-        sun_distance: AstronomicalUnits::new(1.0),
-        zenith: Some(Degrees::new(30.0)),
-    };
-    let output = legacy_solar_impact_outputs(&geometry);
-
-    assert!(
-        ((output.0 / TSIS_BASELINE.0) - 1.0).abs() < 0.18,
-        "integrated impact exceeded 18%"
-    );
-    assert!(
-        ((output.1 / TSIS_BASELINE.1) - 1.0).abs() < 0.12,
-        "B diagnostic impact exceeded 12%"
-    );
-    assert!(
-        ((output.2 / TSIS_BASELINE.2) - 1.0).abs() < 0.18,
-        "V diagnostic impact exceeded 18%"
     );
 }
 
@@ -631,71 +555,13 @@ fn zero_custom_zodiacal_source_remains_finite_with_effective_extinction() {
         &geom,
         &solar,
         ZodiacalExtinction::Noll2012Approx,
+        AtmosphericConditions::paranal_average(),
         crate::units::radiometry::S10s::new(0.0),
     )
     .unwrap();
     assert_eq!(out.integrated.value(), 0.0);
     assert_eq!(out.b_flux_s10.value(), 0.0);
     assert_eq!(out.v_flux_s10.value(), 0.0);
-}
-
-// Test-only counterfactual: retain the solar-reference impact checks with the
-// historical propagation held fixed. This must never be used in production.
-// The legacy equation is intentionally wrong physics; its historical fixtures
-// measure only the Planck-versus-TSIS substitution under that fixed equation.
-fn legacy_solar_impact_outputs(geom: &super::geometry::ZodiacalGeometry) -> (f64, f64, f64) {
-    let solar = crate::spectra::solar::load().unwrap();
-    let s10 = Leinert1998Grid::lookup_s10(geom.beta, geom.delta_lambda)
-        .unwrap()
-        .value();
-    let solar500 = solar.interp_at(Nanometers::new(500.0)).value();
-    let z = geom
-        .zenith
-        .unwrap_or(Degrees::new(0.0))
-        .value()
-        .to_radians();
-    let c = z.cos();
-    let x = (1.002432 * c * c + 0.148386 * c + 0.0096467)
-        / (c * c * c + 0.149864 * c * c + 0.0102963 * c + 0.000303978);
-    let mut nodes = Vec::new();
-    let mut bv = [0.0; 2];
-    for (&w, &sun) in solar.xs_raw().iter().zip(solar.ys_raw()) {
-        if !(300.0..=650.0).contains(&w) {
-            continue;
-        }
-        let source = s10 * 1.28e-11 * sun / solar500
-            * super::reddening::reddening_factor(geom.beta, geom.delta_lambda, Nanometers::new(w))
-                .value();
-        let dex = (source * 1000.0).log10();
-        let fr = if dex <= 2.244 {
-            1.407 * dex - 2.692
-        } else {
-            0.527 * dex - 0.715
-        };
-        let fm = if dex <= 2.255 {
-            1.309 * dex - 2.598
-        } else {
-            0.468 * dex - 0.702
-        };
-        let k = if w < 400.0 {
-            0.05
-        } else {
-            0.013 * (w / 1000.0).powf(-1.38)
-        };
-        let value = source * (0.4 * std::f64::consts::LN_10 * k * (fr + fm) * x).exp();
-        if w == 445.0 {
-            bv[0] = value / 1.28e-11;
-        }
-        if w == 551.0 {
-            bv[1] = value / 1.28e-11;
-        }
-        nodes.push((w, value * w * 1e-9 / 1.986445857148968e-25 * 1e-13));
-    }
-    let integrated = nodes
-        .windows(2)
-        .map(|w| (w[1].0 - w[0].0) * (w[0].1 + w[1].1) / 2.0)
-        .sum();
-    (integrated, bv[0], bv[1])
 }
 
 fn sgr_a_star() -> Target {

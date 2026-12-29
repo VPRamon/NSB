@@ -28,7 +28,7 @@ cargo run --release -p nsb-instrument --example synthetic_telescope
   `NsbModelConfig::with_starlight_spectrum`. With the efficiency of the example,
   light with the colour of a 4500 K or 10000 K blackbody would change the detected
   starlight by −7 % or +5 %. A narrow filter can be wrong by
-  [a factor of two](../../docs/nsb_components/starlight/README.md#sub-bands).
+  [a factor of three](../../docs/nsb_components/starlight/README.md#sub-bands).
 - **Bright stars:** the map spreads each star over about 0.46°. Pixels around a
   bright star share light that one or two of them should receive.
 - **Sky directions:** every pixel must be completely above the horizon, and the

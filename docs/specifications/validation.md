@@ -16,7 +16,7 @@ observations, and sanity envelopes. A broad envelope is not external validation.
 | Component sum | `end_to_end_validation.rs` | ph cm⁻² ns⁻¹ sr⁻¹, 300–650 nm | `1e-12 * max(total,1)` | Implementation error |
 | Window classification | sampled public evaluator curve | typed radiance and UTC | classification identity | Implementation error |
 | Event boundaries | independent Siderust interval intersection | UTC seconds | 120 s | Implementation error/upstream refinement |
-| Zodiacal table | Leinert selected anchors | S10 diagnostic | exact anchors | Implementation error |
+| Zodiacal table | Leinert et al. (1998), Tables 16 and 17 | S10 at 500 nm | exact at every published value | Implementation error |
 | Noll extinction | numeric formula fixture | dimensionless transmission | `1e-12` absolute | Implementation error |
 | KS91 full Moon | `external_reference_cases.csv` citing PASP 103, 1033 | approximate Johnson V mag arcsec⁻² | 0.7 mag | Model choice |
 | Airglow Automatic (v0.2.0 Oxygen) | checksum-pinned PALACE continuum plus Og/Or line assets; selection/geometry/domain equivalence against explicit Oxygen; retrospective Patat development comparisons (not independent admission) | ph cm⁻² ns⁻¹ sr⁻¹, 300–650 nm; standard geometry, zenith distance ≤60° | exact Automatic/explicit Oxygen equality; explicit errors outside domain including daytime | Implementation error or experimental-model limitation; LVM absolute admission pending |
@@ -25,7 +25,7 @@ observations, and sanity envelopes. A broad envelope is not external validation.
 | Experimental starlight | synthetic contrast and HEALPix completeness | proxy radiance plus S10 diagnostics | deterministic | Implementation error only; no science claim |
 | Validated external starlight admission | caller map plus TOML sidecar | declared calibrated integrated band plus B/V diagnostics | exact integrity/header checks; plane/pole >= 1; seam jump <= 1; declared flux tolerance | Implementation error or rejected caller evidence |
 | Jones spectral fixture | Jones-model regression rows | 300–650 nm | 20% fixture tolerance | Data limitation/regression |
-| Solar spectrum | pinned NSB Planck-model specification using IAU nominal solar values and exact SI constants | W m^-2 nm^-1, 300–650 nm | exact regeneration; input/output checksums and redistribution terms; 351-point grid and exact anchors; integral/B-V regression; Zodiacal/Jones impact bounds | Implementation, provenance, licensing, or scientific-impact regression |
+| Solar spectrum | CALSPEC solar reference spectrum (Colina et al. 1996), pinned by checksum; Leinert et al. (1998), Table 19 | W m^-2 nm^-1, 300–650 nm | exact regeneration; input/output checksums and redistribution terms; zodiacal radiance of Table 19 within 5 % | Implementation, provenance or licensing error |
 | CTAO-N/S | explicit assumptions only | atmosphere and airglow profile | none | Data limitation |
 
 ## Threshold Window Contract
@@ -107,10 +107,9 @@ the referenced catalogue license, calibration, and comparison report.
 
 The registered compact runtime map and sidecar are active in four-component
 defaults, with checksum-specific conditional redistribution approval under #103.
-The current decision, permitted channels and immutable previous approvals live in
+The current decision and permitted channels live in
 [the release-candidate bundle](../nsb_components/starlight/release-candidate/README.md).
-The bundle README and attribution are frozen approval inputs and retain historical
-pending-approval wording; the current decision controls distribution status.
+The decision covers the Starlight files only and controls their distribution status.
 Repository-only candidate CSVs remain excluded from runtime packages. Integrity,
 redistribution approval and cross-implementation agreement do not establish
 independent observational accuracy.

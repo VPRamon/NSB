@@ -11,6 +11,7 @@ mod metadata;
 mod point;
 mod spectral_starlight;
 mod target;
+pub use spectral_starlight::SpectralStarlightErrors;
 pub use spectral_starlight::SpectralStarlightMode;
 pub use spectral_starlight::SpectralStarlightResult;
 pub use spectral_starlight::StarlightDirect;

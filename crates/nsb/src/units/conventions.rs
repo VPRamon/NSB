@@ -19,6 +19,12 @@ pub(crate) type SolarSpectralIrradianceUnit = Per<Per<Watt, SquareMeter>, Nanome
 /// Spectral solar irradiance in W m⁻² nm⁻¹.
 pub(crate) type SolarSpectralIrradiance = Quantity<SolarSpectralIrradianceUnit>;
 
+/// Scattered radiance per unit of incident irradiance, in sr⁻¹.
+///
+/// Multiplying it by a [`SolarSpectralIrradiance`] gives a spectral radiance.
+pub(crate) type PerSteradian =
+    Quantity<Per<unit::WattPerSquareMeterSteradianNanometer, SolarSpectralIrradianceUnit>>;
+
 /// SkyCalc spectral photon radiance unit:
 /// photons s⁻¹ m⁻² arcsec⁻² µm⁻¹.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd, siderust::qtty::Unit)]

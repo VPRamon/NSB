@@ -12,8 +12,10 @@
 //! between the Earth and the Sun, the bundled solar reference spectrum, and the
 //! Leinert wavelength-reddening prescription.
 //! [`ZodiacalExtinction::Noll2012Approx`] is the default ground-observer
-//! propagation approximation; [`ZodiacalExtinction::None`] disables that
-//! attenuation without changing the selected scientific source model.
+//! propagation approximation; [`ZodiacalExtinction::DirectRayleighMie`] applies
+//! direct transmission with the atmosphere of the site profile, and
+//! [`ZodiacalExtinction::None`] disables attenuation. None of them changes the
+//! selected scientific source model.
 //!
 //! Concrete evaluators, component-only outputs, custom brightness grids, and
 //! solar-spectrum replacement are implementation/validation details rather

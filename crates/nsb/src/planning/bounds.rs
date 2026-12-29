@@ -75,8 +75,8 @@ pub(super) fn prepared_bounds(
         prepared.starlight,
         PreparedStarlight::Propagated(_) | PreparedStarlight::Dynamic
     ) {
-        // Propagated Starlight follows the target altitude; horizontal
-        // Starlight also varies with Earth rotation and HEALPix pixels.
+        // Propagated Starlight follows the target altitude and the sky above it;
+        // horizontal Starlight also varies with Earth rotation and HEALPix pixels.
         // Do not manufacture a constant-target certificate.
         return Ok(BoundOutcome::Unsupported);
     }

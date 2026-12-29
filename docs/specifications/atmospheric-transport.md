@@ -84,7 +84,7 @@ Identity transport accepts every origin (no atmosphere is applied).
 
 | Component | Runtime behaviour change? | Notes |
 | --- | --- | --- |
-| Zodiacal | **No** | Still uses `ZodiacalExtinction::{None,Noll2012Approx}` |
+| Zodiacal | **Opt-in** | `ZodiacalExtinction::DirectRayleighMie` applies `TransportModel::direct_rayleigh_mie` with the atmosphere of the site profile. The default is still `Noll2012Approx` ([comparison](../nsb_components/zodiacal/README.md#atmospheric-propagation)) |
 | Starlight | **No** (generic transport is not used) | Admitted HEALPix product unchanged. `StarlightExtinction::{None,SolarShapeFirstOrder}` applies component-specific band-averaged propagation; band-integrated radiance is **not** a public monochromatic transport input |
 | Moonlight | **No** | Jones/KS91 retain validated embedded scattering |
 | Airglow | **No** | Retains Noll in-atmosphere scattering and emitting-volume geometry |

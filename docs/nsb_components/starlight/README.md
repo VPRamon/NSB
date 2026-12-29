@@ -22,7 +22,6 @@ The runtime path is:
 ICRS/J2000 target direction
   -> transform to Galactic coordinates
   -> HEALPix pixel lookup in the admitted map
-  -> apply optional non-negative scale
   -> carry the radiance through the atmosphere to the observer
   -> return diagnostics and 300–650 nm photon radiance
 ```
@@ -41,50 +40,62 @@ The admitted HEALPix product is top-of-atmosphere radiance and is not modified.
 The default model is
 
 ```text
-L_ground(pixel, z) = L_toa(pixel) · T(z) + mean(L_toa) · S(z)
+L_ground(v) = L_toa(v) · T(v) + ∫ L_toa(s) K(v, s) dΩ(s)
 ```
 
-- `T(z)` is the direct transmission `exp(−τ X(z))`.
-- `S(z)` is the first-order scattering of a uniform sky of unit radiance.
+- `T(v)` is the direct transmission `exp(−τ X)` towards the line of sight `v`.
+- `K(v, s)` is the light that the air scatters once from the direction `s` into that
+  line of sight. The integral covers the sky above the observer's horizon at that
+  instant, so the scattered light follows the Milky Way through the night.
 - `τ` adds Rayleigh scattering at the local pressure (Bodhaine et al. 1999) and
   the aerosols of the site profile. `X` is the Young (1994) airmass. The aerosol
   phase function is the bundled Mie table of the moonlight component.
-- Both factors are averages over 300–650 nm. The map holds one number per pixel,
-  so its spectrum is not known; the photon spectrum of the bundled solar
-  reference, a 5772 K Planck curve, is used instead.
+- `T` and `K` are averages over 300–650 nm. The map holds one number per pixel,
+  so its spectrum is not known. The measured photon spectrum of the Sun is used
+  instead.
+
+The integral does not visit every pixel. It takes the map as spherical harmonics up to
+degree 12, which turn with the Earth in a few microseconds. The result changes smoothly
+while stars rise and set, which window search needs. In 102 directions from the two CTAO
+sites it is within 0.22 % (rms) and 0.8 % (largest) of the sum over the 196,608 pixels.
 
 B/V diagnostics, when the map has them, use the factors at 445 and 551 nm.
 
 Map uncertainties go through the same factors. Statistical errors of different
-pixels are independent and add in quadrature, so they almost vanish in the mean:
-in the bundled map a pixel has 0.6 % (median) and the mean 0.017 %. Systematic
+pixels are independent and add in quadrature, so they almost vanish in the scattered
+light: in the bundled map a pixel has 0.6 % (median) and the mean 0.017 %. Systematic
 errors add linearly, as errors that every pixel shares, and the mean keeps 6.3 %.
 Neither includes the error of the propagation itself. The
 [uncertainty contract](uncertainty-contract.md#8-runtime-evaluation) has the details.
 
-For average Paranal conditions:
+For average Paranal conditions, with `S` the scattered light of a uniform sky of unit
+radiance:
 
 | Zenith distance | `T` | `S` | `T + S` |
 | ---: | ---: | ---: | ---: |
-| 0° | 0.816 | 0.084 | 0.900 |
-| 45° | 0.756 | 0.103 | 0.859 |
-| 60° | 0.682 | 0.126 | 0.808 |
-| 75° | 0.509 | 0.178 | 0.687 |
+| 0° | 0.827 | 0.081 | 0.908 |
+| 45° | 0.768 | 0.101 | 0.870 |
+| 60° | 0.696 | 0.125 | 0.821 |
+| 75° | 0.525 | 0.178 | 0.702 |
+
+The real sky is not uniform. At the CTAO sites, the scattered light of the bundled map is
+between 0.6 and 1.4 times that of a uniform sky with the same average.
 
 Known limits:
 
-- **Assumed spectrum.** Real pixels are redder or bluer than the assumed curve.
-  With blackbodies of 4500 K and 10000 K, `T + S` moves by +2 % and −5 % at the
-  zenith, +4 % and −9 % at 60°, and +7 % and −14 % at 75°. This is a
+- **Assumed spectrum.** Real pixels are redder or bluer than the Sun. With
+  blackbodies of 4500 K and 10000 K, `T + S` moves by +2 % and −6 % at the
+  zenith, +3 % and −11 % at 60°, and +4 % and −16 % at 75°. This is a
   sensitivity, not a calibrated uncertainty.
-- **Uniform diffuse sky.** The scattered term uses the average of the map, so it
-  is too low near the Milky Way and too high far from it.
+- **Smoothed sky.** The scattered term does not see details finer than about 15°, such
+  as the halo of a very bright star. In 408 test directions it was wrong by more than
+  2 % only once: by 7 %, beside a bright star.
 - **Simplified air.** Aerosols do not absorb, the ground is black, and ozone and
   higher scattering orders are left out.
 
-The model has numerical checks only: an independent quadrature
-(`scripts/generate-starlight-propagation-reference.py`) and, for Rayleigh
-scattering, the layered solver of `nsb::transport::single`. It has not been
+The model has numerical checks only: an independent quadrature, which also adds up every
+pixel of the real sky (`scripts/generate-starlight-propagation-reference.py`), and, for
+Rayleigh scattering, the layered solver of `nsb::transport::single`. It has not been
 compared with observations, so the component is labelled `generic-clear-sky` by
 default. With `None`, an admitted map keeps its `production` label.
 
@@ -97,7 +108,7 @@ the light of a pixel is divided among wavelengths, and the map does not say.
 | Choice | Identity | Result |
 | --- | --- | --- |
 | `Unknown` (default) | `unknown` | Sub-bands of starlight are an error |
-| `SolarShape` | `solar-shape` | Every pixel has the photon spectrum of the solar reference |
+| `SolarShape` | `solar-shape` | Every pixel has the photon spectrum of the Sun |
 
 `SolarShape` is the assumption that the default propagation already makes, but
 here its error is much larger. It partly cancels over the full band and not in a
@@ -106,31 +117,32 @@ each band would differ from the assumed one by:
 
 | Band | 4500 K | 5000 K | 7000 K | 10000 K |
 | --- | ---: | ---: | ---: | ---: |
-| 300–350 nm | −52 % | −33 % | +51 % | +152 % |
-| 400–450 nm | −21 % | −12 % | +11 % | +21 % |
-| 500–550 nm | +7 % | +5 % | −8 % | −23 % |
-| 600–650 nm | +32 % | +17 % | −19 % | −42 % |
+| 300–350 nm | −37 % | −12 % | +98 % | +229 % |
+| 400–450 nm | −24 % | −14 % | +8 % | +17 % |
+| 500–550 nm | +4 % | +1 % | −11 % | −25 % |
+| 600–650 nm | +28 % | +14 % | −21 % | −44 % |
 
-These are sensitivities, not uncertainties. Each result names the assumed spectrum
+Blackbodies have no absorption lines. Real stars have them, above all in the
+ultraviolet, so these figures are only a guide. They are sensitivities, not
+uncertainties. Each result names the assumed spectrum
 in its provenance. `evaluate` does not use this choice.
-`NsbEvaluator::starlight_band_propagation` gives the two factors of a sub-band for
-one altitude.
+`NsbEvaluator::starlight_band_propagation` gives the two terms of a sub-band for any
+direction at one instant.
 
 Spectral maps do not use this approximation. They have their own bins and go
 through the experimental evaluator listed at the end of this page.
 
 ## Approved, registered and published configurations
 
-The active [redistribution decision](release-candidate/redistribution-review-decision-v1.json)
-is `approved_with_conditions` for the exact regenerated v1 artifact hashes.
-The approved compact binary and provenance sidecar are registered for offline
-four-component Rust/Python defaults. Approval remains scoped to the recorded
+The [redistribution decision](release-candidate/redistribution-review-decision-v1.json)
+approves files by checksum. It covers the Starlight entries of the asset registry and
+no other component. The compact binary and its provenance sidecar are registered for
+offline four-component Rust/Python defaults. Approval remains scoped to the recorded
 channels, Gaia noncommercial restrictions and source-specific attribution; it
 is separate from the AGPL code license and does not establish publication.
 `validated_external` and explicitly experimental map APIs remain available.
-See the [reset record](release-candidate/schema-reset-v1.md) for the recorded
-byte equivalence and the checksum-bound external evidence still required before
-release.
+The [regeneration record](release-candidate/schema-reset-v1.md) shows that the
+radiances and uncertainties never changed.
 
 Production registration does not claim an upload. The immutable approval
 inventory records planned channels; the current inventory records registration

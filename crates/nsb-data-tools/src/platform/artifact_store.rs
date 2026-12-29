@@ -8,6 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use tempfile::NamedTempFile;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -86,10 +87,33 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     result
 }
 
+/// Write a new file and never replace one. Readers see the complete file or none, and only
+/// one of several writers succeeds.
+pub fn publish_new(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut staged = NamedTempFile::new_in(parent).context("cannot stage immutable output")?;
+    staged
+        .write_all(bytes)
+        .context("cannot write staged output")?;
+    staged
+        .as_file()
+        .sync_all()
+        .context("cannot sync staged output")?;
+    staged
+        .persist_noclobber(path)
+        .map_err(|error| error.error)
+        .context("cannot publish new immutable output")?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde::{Deserialize, Serialize};
+    use std::sync::Barrier;
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -115,6 +139,32 @@ mod tests {
             store.read_json::<Record>("state/run.json").unwrap(),
             expected
         );
+    }
+
+    #[test]
+    fn concurrent_publication_preserves_one_complete_immutable_report() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("report.json");
+        let barrier = Barrier::new(8);
+        let winners: Vec<_> = std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..8)
+                .map(|id| {
+                    let (output, barrier) = (&output, &barrier);
+                    scope.spawn(move || {
+                        let bytes = format!("{id}: {}", "x".repeat(4096));
+                        barrier.wait();
+                        publish_new(output, bytes.as_bytes()).map(|()| bytes)
+                    })
+                })
+                .collect();
+            let results = writers.into_iter().map(|writer| writer.join().unwrap());
+            results.filter_map(Result::ok).collect()
+        });
+        assert_eq!(winners.len(), 1);
+        assert_eq!(fs::read_to_string(&output).unwrap(), winners[0]);
+        assert!(publish_new(&output, b"replacement").is_err());
+        assert_eq!(fs::read_to_string(&output).unwrap(), winners[0]);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]

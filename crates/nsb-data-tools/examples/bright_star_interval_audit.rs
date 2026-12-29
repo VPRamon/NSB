@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Re-integrate checksum-pinned original bright-star templates; never merge blindly.
 use anyhow::{bail, Context, Result};
+use nsb_data_tools::platform::artifact_store::publish_new;
 use nsb_data_tools::platform::checksum_io;
 use nsb_data_tools::starlight::bright_stars::SpectralReconstructionModel;
 use nsb_data_tools::starlight::bright_stars::{
@@ -94,10 +95,5 @@ fn main() -> Result<()> {
         "status":"template_reintegration_verified_not_merged",
         "reason":"Gaia replacement reconciliation and template wavelength-convention admission must precede a population-completed interval product",
         "uncertainty_status":model.uncertainty_calibration_status});
-    let p = Path::new(&args[5]);
-    if p.exists() {
-        bail!("new immutable output required");
-    }
-    std::fs::write(p, serde_json::to_vec_pretty(&report)?)?;
-    Ok(())
+    publish_new(Path::new(&args[5]), &serde_json::to_vec_pretty(&report)?)
 }

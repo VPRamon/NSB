@@ -1,23 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! Solar spectral irradiance loader.
+//! Measured spectrum of the Sun at 1 au, outside the atmosphere.
 //!
-//! Loads `data/solar_spectrum.dat` (CSV: `wavelength_nm, irradiance_W_m2_nm`)
-//! shipped with the crate, embedded via `include_str!`.
+//! Zodiacal light and moonlight are scattered sunlight and take their spectrum from
+//! it. Starlight uses its shape inside each of its bands.
 //!
-//! Scientific role:
-//! zodiacal light is modelled as scattered sunlight, so the spectral shape of
-//! the Sun is the starting point for the zodiacal component.
+//! `data/solar_spectrum.dat` holds the CALSPEC solar reference spectrum in steps of
+//! 1 nm, as `wavelength_nm, irradiance_W_m2_nm`. Its header names the source and its
+//! licence. Wavelengths are in vacuum.
 //!
-//! Contribution to the science:
-//! this file loads the bundled solar reference spectrum that is rescaled and
-//! reddened in `components::zodiacal`. Without it, the crate could only model
-//! zodiacal light as a scalar brightness rather than as a physically motivated
-//! spectrum integrated over the NSB band.
-//!
-//! Provenance:
-//! the bundled solar spectrum is owned by `spectra::solar` and shared by
-//! components that model scattered sunlight.
+//! Reference: Colina, Bohlin & Castelli (1996), AJ 112, 307.
 
 use crate::error::{NsbError, Result};
 use crate::units::length::Nanometer;
@@ -63,7 +55,7 @@ mod tests {
         use siderust::checksum::{sha256, to_hex};
         assert_eq!(
             to_hex(&sha256(RAW.as_bytes())),
-            "1cc24671052b7623752eb41dd99a84520393b2845442b8bbde217610fe5ed949",
+            "eb1ee7f316e928bef1532876d240ba5eeb31edcb7bd468ecf91d27fcdd4a4b80",
         );
     }
 }

@@ -95,7 +95,11 @@ impl NsbEvaluator {
                 BandContribution::Zodiacal(value) => (
                     "zodiacal",
                     value,
-                    zodiacal_metadata(config.zodiacal_model(), config.zodiacal_extinction()),
+                    zodiacal_metadata(
+                        config.zodiacal_model(),
+                        config.zodiacal_extinction(),
+                        config.site_profile(),
+                    ),
                 ),
                 BandContribution::Starlight(value) => {
                     ("starlight", value, starlight_band_metadata(self))
@@ -553,7 +557,7 @@ mod tests {
             .unwrap()
             .value();
         assert!(
-            (value - 0.119_294_531_829_410_22).abs() < 1e-14,
+            (value - 0.116_874_545_634_986_53).abs() < 1e-14,
             "{value:?}"
         );
     }
@@ -566,7 +570,11 @@ mod tests {
             ComponentMask::ZODIACAL | ComponentMask::AIRGLOW,
             "2023-09-15T05:00:00Z",
         );
-        for extinction in [ZodiacalExtinction::None, ZodiacalExtinction::Noll2012Approx] {
+        for extinction in [
+            ZodiacalExtinction::None,
+            ZodiacalExtinction::Noll2012Approx,
+            ZodiacalExtinction::DirectRayleighMie,
+        ] {
             let evaluator = NsbEvaluator::with_config(
                 NsbModelConfig::generic_clear_sky()
                     .with_zodiacal_extinction(extinction)

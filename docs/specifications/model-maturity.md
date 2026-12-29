@@ -14,7 +14,7 @@ site calibration are separate axes.
 |---|---|---|---|
 | Evaluator composition and units | Production software | Typed deterministic composition and component-sum identity | Yes, for software behaviour |
 | Atmospheric transport (`nsb::transport`) | Foundation / planning software | Identity exactness; Beer–Lambert direct path with Siderust Rayleigh/Mie/(optional) ozone; origin-rejection for airglow/moonlight | Planning / software only; does not imply site calibration |
-| Zodiacal component | Generic clear sky | Leinert anchors and Noll-style formula checks | Planning only |
+| Zodiacal component | Generic clear sky | Published brightness tables and Noll-style formula checks | Planning only |
 | Airglow Automatic (v0.2.0 PALACE Oxygen) | Experimental | Paranal-derived continuum plus Og/Or oxygen lines, 300–650 nm, standard continuum geometry and zenith distance ≤60°; no independent absolute admission | Planning / experimental only |
 | Airglow explicit continuum (`ParanalPalaceV1`) | Generic/planning | Paranal-derived unresolved continuum with broader geometric coverage; custom validated vertical profiles require explicit continuum selection | Planning only |
 | Jones 2013 moonlight | Generic/planning | Spectral computation and deterministic regression cases | Planning only |

@@ -43,14 +43,11 @@ pub(crate) fn evaluate_integrated(
         PreparedStarlight::Disabled => {}
         PreparedStarlight::Constant(value) => total += value,
         PreparedStarlight::Propagated(source) => {
-            total += evaluator
-                .starlight_at_ground(source, prepared.observer, time, target)?
-                .integrated;
+            total += evaluator.integrated_starlight(source, prepared.observer, time, target)?;
         }
         PreparedStarlight::Dynamic => {
-            total += evaluator
-                .evaluate_starlight(prepared.observer, time, target)?
-                .integrated;
+            let source = evaluator.starlight_source(target)?.integrated;
+            total += evaluator.integrated_starlight(source, prepared.observer, time, target)?;
         }
     }
     if prepared.components.contains(ComponentMask::AIRGLOW) {

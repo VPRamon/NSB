@@ -38,12 +38,16 @@ defaults with deliberate partial sums.
 The zodiacal component uses the component-owned scientific selector
 `ZodiacalModel`. The deterministic default is `ZodiacalModel::Leinert1998`,
 whose stable audit identity is `leinert-1998`. Its Leinert brightness table,
-scaled to the distance between the Earth and the Sun, the bundled solar reference
-spectrum, and the wavelength reddening form the celestial source implementation.
+scaled to the distance between the Earth and the Sun, the measured
+[solar spectrum](../nsb_components/solar-spectrum-validation.md) and the wavelength
+reddening form the celestial source implementation.
 
 Atmospheric propagation is configured independently through
-`ZodiacalExtinction`. `Noll2012Approx` is the default; `None` disables
-attenuation without selecting a different scientific source model. `None`
+`ZodiacalExtinction`. `Noll2012Approx` is the default. `DirectRayleighMie` applies
+direct transmission through the atmosphere of the site profile, without the light
+scattered into the view, so its result is too low
+([comparison](../nsb_components/zodiacal/README.md#atmospheric-propagation)). `None`
+disables attenuation without selecting a different scientific source model. `None`
 still uses ground-observer geometry and horizon gating; it is not an
 exoatmospheric evaluation mode. Library callers configure both choices through
 `NsbModelConfig` and evaluate with `NsbEvaluator`; there is no separate public
@@ -56,8 +60,9 @@ CLI selection:
 --zodiacal-extinction noll2012
 ```
 
-Use `--zodiacal-extinction none` only when the caller intentionally wants the
-unattenuated model contribution. The CLI model audit reports both
+Use `--zodiacal-extinction direct-rayleigh-mie` for direct transmission, and `none`
+only when the caller intentionally wants the unattenuated model contribution. The CLI
+model audit reports both
 `zodiacal_model` and the existing `zodiacal_extinction` field. The default
 component metadata describes a generic clear-sky scientific surface rather than
 an observatory-specific calibration, and its provenance reflects the propagation

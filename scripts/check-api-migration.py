@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Vallés Puig, Ramon
-"""Check frozen snapshot compatibility, allowing only PR #314's exact migration.
+"""Check frozen snapshot compatibility, allowing only the exact reviewed migrations.
 
 Additions require no allowlist updates. Every historical line must survive,
-with the four reviewed TargetDirection substitutions as the only exceptions.
+with the reviewed before/after pairs of the third argument as the only exceptions.
 This supplements cargo-public-api's structural comparison during migration.
 """
 import json

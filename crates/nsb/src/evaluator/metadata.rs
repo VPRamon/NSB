@@ -135,16 +135,27 @@ pub(super) fn component_status_for_site_profile(
 pub(crate) fn zodiacal_metadata(
     model: ZodiacalModel,
     extinction: ZodiacalExtinction,
+    site_profile: &SiteProfileConfig,
 ) -> NsbComponentMetadata {
-    let (propagation, validated_domain) = match model {
+    let (propagation, validated_domain): (Cow<'static, str>, _) = match model {
         ZodiacalModel::Leinert1998 => match extinction {
             ZodiacalExtinction::None => (
-                "atmospheric propagation none",
+                "atmospheric propagation none".into(),
                 "ground-observer Leinert table geometry with horizon gating; no atmospheric attenuation applied",
             ),
             ZodiacalExtinction::Noll2012Approx => (
-                "atmospheric propagation noll-2012-approximation (Noll+2012 approximate extinction)",
+                "atmospheric propagation noll-2012-approximation (Noll+2012 approximate extinction)"
+                    .into(),
                 "ground-observer Leinert table geometry with horizon gating plus generic Noll-style clear-sky attenuation",
+            ),
+            ZodiacalExtinction::DirectRayleighMie => (
+                format!(
+                    "atmospheric propagation direct-rayleigh-mie (Young+1994 airmass); site profile {}; atmosphere: {}",
+                    site_profile.name(),
+                    site_profile.atmosphere_provenance()
+                )
+                .into(),
+                "ground-observer Leinert table geometry with horizon gating plus direct Rayleigh and aerosol transmission; too faint, because the light scattered into the view is not added; no ozone absorption; the site profile does not calibrate the zodiacal light",
             ),
         },
     };
@@ -152,7 +163,7 @@ pub(crate) fn zodiacal_metadata(
     NsbComponentMetadata {
         status: ComponentCalibrationStatus::GenericClearSky,
         provenance: Cow::Owned(format!(
-            "scientific model {}; Leinert+1998 zodiacal S10 table; Leinert+1981 r^-2.3 Earth-Sun distance scaling; bundled solar spectrum; {propagation}",
+            "scientific model {}; Levasseur-Regourd+1980 and Leinert+1998 zodiacal S10 tables; Leinert+1981 r^-2.3 Earth-Sun distance scaling; bundled solar spectrum; {propagation}",
             model.as_str()
         )),
         validated_domain: validated_domain.into(),
@@ -324,7 +335,7 @@ pub(super) fn starlight_metadata(
                 metadata.status = ComponentCalibrationStatus::GenericClearSky;
             }
             metadata.validated_domain.to_mut().push_str(
-                "; ground radiance adds an approximate propagation without observational validation: assumed solar spectral shape, uniform diffuse sky, first-order Rayleigh/Mie scattering, no molecular absorption",
+                "; ground radiance adds an approximate propagation without observational validation: assumed solar spectral shape, first-order Rayleigh/Mie scattering of the map smoothed to spherical harmonics of degree 12, no molecular absorption",
             );
             format!(
                 "atmospheric propagation {}; atmosphere: {}",

@@ -309,6 +309,45 @@ fn point_json_reports_none_zodiacal_extinction_without_noll_provenance() {
 }
 
 #[test]
+fn point_json_names_the_site_atmosphere_of_the_direct_zodiacal_extinction() {
+    let output = Command::cargo_bin("nsb")
+        .unwrap()
+        .args([
+            "--format",
+            "json",
+            "point",
+            "--time",
+            "2023-09-04T01:48:00Z",
+            "--site",
+            "PARANAL",
+            "--site-profile",
+            "cta-south",
+            "--ra",
+            "266.41683",
+            "--dec",
+            "-29.00781",
+            "--components",
+            "zodiacal",
+            "--zodiacal-extinction",
+            "direct-rayleigh-mie",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let value: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(value["model"]["zodiacal_extinction"], "direct-rayleigh-mie");
+    let provenance = value["components"][0]["metadata"]["provenance"]
+        .as_str()
+        .unwrap();
+    assert!(provenance.contains("atmospheric propagation direct-rayleigh-mie"));
+    assert!(provenance.contains("site profile ctao-south-planning"));
+    assert!(!provenance.contains("Noll+2012"));
+}
+
+#[test]
 fn horizontal_point_json_preserves_frame_identity() {
     let mut cmd = Command::cargo_bin("nsb").unwrap();
     let output = cmd

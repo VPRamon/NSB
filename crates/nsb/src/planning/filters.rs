@@ -151,8 +151,8 @@ fn zodiacal_boundaries_fixed_ecliptic(
     let ecl: Direction<EclipticMeanJ2000> = target.to_frame();
     let lon = ecl.lon().value();
     let beta = ecl.lat().value().to_radians();
-    // All 5-degree Leinert cells, folding points, and constant-fill corner
-    // edges. Latitude is fixed. Reddening changes slope at elongation 30/90.
+    // All 5-degree cells of the brightness table and its folding points. Latitude is
+    // fixed. Reddening changes slope at elongation 30/90.
     let mut edges: Vec<_> = (0..72)
         .map(|i| (lon + i as f64 * 5.0).rem_euclid(360.0))
         .collect();
@@ -247,8 +247,7 @@ fn noll_branches(
 }
 
 /// Partition the model's actual variables. Signed latitude and relative
-/// longitude retain the |beta| and 0/180-degree folding cusps. All rectangular
-/// corner-fill edges are already on the 5-degree grid. Reddening depends on
+/// longitude retain the |beta| and 0/180-degree folding cusps. Reddening depends on
 /// true elongation, and Noll extinction on the 500 nm brightness.
 /// This is sampled discovery; sub-probe grazing excursions are not certified.
 fn zodiacal_boundaries_moving_target(
@@ -455,7 +454,7 @@ mod zodiacal_partition_tests {
                         .transform(t.to::<tempoch::JD>());
                 let [x, y] = [sun.x().value(), sun.y().value()];
                 let offset = (lon - y.atan2(x)).cos().acos();
-                let s10 = reference_lookup_s10(lat, offset).unwrap() * x.hypot(y).powf(-2.3);
+                let s10 = reference_lookup_s10(lat, offset) * x.hypot(y).powf(-2.3);
                 (s10 * 1.28).log10()
             };
             let mut cuts = zodiacal_boundaries_fixed_ecliptic(window, target, true).unwrap();
@@ -490,11 +489,11 @@ mod zodiacal_partition_tests {
     }
 
     #[test]
-    fn model_regimes_cover_folds_corner_edges_reddening_and_extinction() {
+    fn model_regimes_cover_folds_table_cells_reddening_and_extinction() {
         use crate::components::zodiacal::leinert::test_support::reference_lookup_s10;
-        // Independent scalar historical lookup provides the extinction reference.
-        // Positive/negative latitude, signed longitude wrap/folds, corner edges,
-        // and true (rather than longitude-only) elongation transitions.
+        // A lookup in plain arithmetic provides the extinction reference. The cases
+        // cover both signs of latitude, wraps and folds of longitude, cells next to
+        // the Sun and transitions of the true elongation.
         for (beta_a, beta_b, lon_a, lon_b) in [
             (22.0, 22.0, 1.0, 35.0),
             (-12.0, -28.0, 18.0, 18.0),
@@ -524,7 +523,7 @@ mod zodiacal_partition_tests {
             .unwrap();
             let reference = |t| {
                 let (beta, lon) = coords(t);
-                let s10 = reference_lookup_s10(beta.to_radians(), lon.abs().to_radians()).unwrap();
+                let s10 = reference_lookup_s10(beta.to_radians(), lon.abs().to_radians());
                 let dex = (s10 * 0.9833_f64.powf(-2.3) * 1.28).log10();
                 let elongation = (beta.to_radians().cos() * lon.to_radians().cos())
                     .acos()

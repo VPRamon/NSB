@@ -8,8 +8,8 @@ use crate::{invalid, optics::Optics, Camera, InstrumentError, Result};
 use nsb::units::angular::Degrees;
 use nsb::units::{length::Nanometers, qtty::Hertzs};
 use nsb::{
-    ComponentMask, HorizontalTarget, NsbComponentDescriptor, NsbEvaluator, PointQuery,
-    StarlightExtinction, TargetDirection,
+    ComponentMask, GroundStarlight, HorizontalTarget, NsbComponentDescriptor, NsbEvaluator,
+    PointQuery, StarlightExtinction, TargetDirection,
 };
 use rayon::prelude::*;
 use siderust::event::horizontal::star_horizontal;
@@ -174,10 +174,17 @@ impl<O: Optics> InstrumentEvaluator<O> {
             described.metadata = evaluated.metadata;
         }
         let stars = query.components.contains(ComponentMask::STARLIGHT);
+        let starlight = |bin: &Bin| {
+            let (site, time) = (query.observer, query.time);
+            let band = model.starlight_band_propagation(site, time, bin.lower, bin.upper)?;
+            Ok((band, bin.efficiency))
+        };
+        let bands = bins.par_iter().filter(|_| stars).map(starlight);
+        let bands = bands.collect::<Result<Vec<_>>>()?;
         let air = directions
             .par_iter()
             .filter(|_| stars)
-            .map(|&[alt, _]| star_air(model, query, alt, &bins))
+            .map(|&direction| star_air(&bands, direction))
             .collect::<Result<Vec<_>>>()?;
         let smooth = query
             .clone()
@@ -224,14 +231,13 @@ fn towards(query: &PointQuery, [alt, az]: [f64; 2]) -> PointQuery {
     query
 }
 
-/// What the air and the efficiency do to starlight seen at one altitude.
-fn star_air(sky: &NsbEvaluator, query: &PointQuery, alt: f64, bins: &[Bin]) -> Result<StarAir> {
+/// What the air and the efficiency of each band do to starlight seen in one direction.
+fn star_air(bands: &[(GroundStarlight, f64)], [alt, az]: [f64; 2]) -> Result<StarAir> {
+    let direction = HorizontalTarget::new(Degrees::new(alt), Degrees::new(az));
     let mut air = StarAir::default();
-    for bin in bins {
-        let altitude = Degrees::new(alt);
-        let band =
-            sky.starlight_band_propagation(query.observer, altitude, bin.lower, bin.upper)?;
-        for (i, efficiency) in [1.0, bin.efficiency].into_iter().enumerate() {
+    for (band, efficiency) in bands {
+        let band = band.towards(direction)?;
+        for (i, efficiency) in [1.0, *efficiency].into_iter().enumerate() {
             air.direct[i] += band.direct.value() * efficiency;
             air.scattered[i] += band.scattered.value() * efficiency;
         }

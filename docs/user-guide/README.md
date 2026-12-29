@@ -78,11 +78,11 @@ rights. Credits do not imply endorsement by ESA, DPAC, CDS or the authors.
 The registered compact Starlight map has checksum-specific conditional approval
 under #103 and is active in four-component Rust/Python defaults. The approval
 covers specified distribution channels and data terms; it does not certify
-observational accuracy. See the current redistribution decision and retained
-approval history under `docs/nsb_components/starlight/release-candidate/`.
+observational accuracy. The current redistribution decision is in
+`docs/nsb_components/starlight/release-candidate/`.
 
 See the [source terms, attribution, public contact directory and concern procedure](../nsb_components/starlight/licensing/README.md)
-and the distributed `THIRD_PARTY_NOTICES.md`. Cite the original scientific
+and the distributed `STARLIGHT_DATA_NOTICES.md`. Cite the original scientific
 sources, preserve their notices and assess the data terms for your actual use.
 
 - [Registered observatory Airglow calibration](airglow-calibration.md): independent

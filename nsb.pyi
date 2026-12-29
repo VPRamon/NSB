@@ -43,6 +43,7 @@ class AirglowModel:
 class ZodiacalExtinction:
     NONE: Final[ZodiacalExtinction]
     NOLL2012_APPROX: Final[ZodiacalExtinction]
+    DIRECT_RAYLEIGH_MIE: Final[ZodiacalExtinction]
     def as_str(self) -> str: ...
 
 class StarlightExtinction:

@@ -169,7 +169,7 @@ Airglow, Moonlight and Zodiacal Light. The exact bundled product is subject to t
 scientific evidence and source-specific noncommercial data restrictions.
 
 See the [source terms, attribution, public contact directory and concern procedure](https://github.com/VPRamon/NSB/blob/main/docs/nsb_components/starlight/licensing/README.md)
-and the distributed `THIRD_PARTY_NOTICES.md`. Cite the original scientific
+and the distributed [`STARLIGHT_DATA_NOTICES.md`](STARLIGHT_DATA_NOTICES.md). Cite the original scientific
 sources, preserve their notices and assess the data terms for your actual use.
 
 ### Experimental single scattering

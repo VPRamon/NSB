@@ -175,9 +175,9 @@ fn prepare_starlight(
     }
     match query.target {
         TargetDirection::Equatorial(target) => {
-            let source = evaluator.starlight_source(target)?;
+            let source = evaluator.starlight_source(target)?.integrated;
             Ok(match evaluator.config().starlight_extinction() {
-                StarlightExtinction::None => PreparedStarlight::Constant(source.integrated),
+                StarlightExtinction::None => PreparedStarlight::Constant(source),
                 StarlightExtinction::SolarShapeFirstOrder => PreparedStarlight::Propagated(source),
             })
         }

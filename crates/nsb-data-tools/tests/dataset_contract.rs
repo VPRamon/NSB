@@ -115,7 +115,7 @@ fn maintained_code_has_no_python_shell_usb_or_recursive_cargo_orchestration() {
 #[test]
 fn lifecycle_publishes_only_unchanged_validated_bytes() {
     let temporary = tempfile::tempdir().unwrap();
-    let source = crate_root().join("data/solar-planck-v1.toml");
+    let source = crate_root().join("data/sun_reference_stis_002.fits");
     let source_checksum = nsb_data_tools::platform::checksum_io::sha256_file(&source).unwrap();
     let repository = temporary.path().join("repository");
     fs::create_dir_all(repository.join("crates/nsb/data")).unwrap();
@@ -123,7 +123,7 @@ fn lifecycle_publishes_only_unchanged_validated_bytes() {
     fs::write(
         &config,
         format!(
-            "schema_version = 1\ndataset = \"solar-spectrum\"\n\n[workspace]\nroot = \"work\"\n\n[[sources]]\nname = \"solar-planck-v1.toml\"\npath = \"{}\"\nsha256 = \"{source_checksum}\"\nproduct_id = \"nsb-planck-solar-reference\"\nrelease = \"NSB analytic solar reference v1\"\nmetadata_url = \"https://github.com/VPRamon/NSB/blob/main/LICENSE\"\nretrieved_at = \"fixture\"\nlicense = \"AGPL-3.0-only\"\nunits = \"W m^-2 nm^-1\"\nreference_distance = \"1 AU\"\n\n[publish]\nrepository_root = \"{}\"\n",
+            "schema_version = 1\ndataset = \"solar-spectrum\"\n\n[workspace]\nroot = \"work\"\n\n[[sources]]\nname = \"sun_reference_stis_002.fits\"\npath = \"{}\"\nsha256 = \"{source_checksum}\"\nrelease = \"fixture\"\nmetadata_url = \"https://example.org\"\nlicense = \"fixture\"\nunits = \"fixture\"\n\n[publish]\nrepository_root = \"{}\"\n",
             source.display(),
             repository.display()
         ),
@@ -148,13 +148,12 @@ fn lifecycle_publishes_only_unchanged_validated_bytes() {
         manifest["software_commit"].as_str().unwrap(),
         env!("NSB_DATA_TOOLS_COMMIT")
     );
-    let copied_source = temporary.path().join("work/sources/solar-planck-v1.toml");
-    let original_source = fs::read_to_string(&copied_source).unwrap();
-    fs::write(
-        &copied_source,
-        format!("{original_source}\n# tampered after verified update\n"),
-    )
-    .unwrap();
+    let copied_source = temporary
+        .path()
+        .join("work/sources/sun_reference_stis_002.fits");
+    let mut tampered = fs::read(&copied_source).unwrap();
+    tampered.push(0);
+    fs::write(&copied_source, tampered).unwrap();
     command(&config, "build").assert_success();
     command(&config, "validate").assert_failure();
 

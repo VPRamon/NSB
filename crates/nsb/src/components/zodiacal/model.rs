@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::error::Result;
 use crate::evaluator::Target;
+use crate::site::{AtmosphericConditions, SiteProfileConfig};
 use crate::spectra::solar;
 use crate::units::length::Nanometer;
 use crate::units::SolarSpectralIrradianceUnit;
@@ -46,14 +47,16 @@ pub(crate) struct ZodiacalLight {
     brightness_model: ZodiacalBrightnessModel,
     solar_spectrum: SampledSpectrum<Nanometer, SolarSpectralIrradianceUnit>,
     extinction: ZodiacalExtinction,
+    site: SiteProfileConfig,
 }
 
 impl ZodiacalLight {
-    pub(crate) fn leinert1998() -> Result<Self> {
+    pub(crate) fn leinert1998(site: SiteProfileConfig) -> Result<Self> {
         Ok(Self {
             brightness_model: ZodiacalBrightnessModel::Leinert1998,
             solar_spectrum: solar::load()?,
             extinction: ZodiacalExtinction::Noll2012Approx,
+            site,
         })
     }
 
@@ -78,10 +81,7 @@ impl ZodiacalLight {
         target: Target,
     ) -> Result<ZodiacalOutputs> {
         let geom = geometry::compute_observed(time, location, target)?;
-        if is_below_horizon(&geom) {
-            return Ok(zero_outputs());
-        }
-        self.evaluate_geometry(&geom, self.extinction)
+        self.evaluate_observed(&geom, location)
     }
 
     pub(crate) fn compute_band(
@@ -98,7 +98,14 @@ impl ZodiacalLight {
                 crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian::new(0.0),
             );
         }
-        zl_spectrum::compute_band(&geom, &self.solar_spectrum, self.extinction, lower, upper)
+        zl_spectrum::compute_band(
+            &geom,
+            &self.solar_spectrum,
+            self.extinction,
+            self.site.atmosphere_at(location),
+            lower,
+            upper,
+        )
     }
 
     pub(crate) fn compute_with_sun(
@@ -109,20 +116,29 @@ impl ZodiacalLight {
         sun: geometry::SunPosition,
     ) -> Result<ZodiacalOutputs> {
         let geom = geometry::compute_observed_with_sun(time, location, target, sun)?;
-        if is_below_horizon(&geom) {
+        self.evaluate_observed(&geom, location)
+    }
+
+    fn evaluate_observed(
+        &self,
+        geom: &geometry::ZodiacalGeometry,
+        location: Geodetic<ECEF>,
+    ) -> Result<ZodiacalOutputs> {
+        if is_below_horizon(geom) {
             return Ok(zero_outputs());
         }
-        self.evaluate_geometry(&geom, self.extinction)
+        self.evaluate_geometry(geom, self.extinction, self.site.atmosphere_at(location))
     }
 
     fn evaluate_geometry(
         &self,
         geom: &geometry::ZodiacalGeometry,
         extinction: ZodiacalExtinction,
+        atmosphere: AtmosphericConditions,
     ) -> Result<ZodiacalOutputs> {
         match &self.brightness_model {
             ZodiacalBrightnessModel::Leinert1998 => {
-                zl_spectrum::compute_outputs(geom, &self.solar_spectrum, extinction)
+                zl_spectrum::compute_outputs(geom, &self.solar_spectrum, extinction, atmosphere)
             }
         }
     }
@@ -155,6 +171,10 @@ pub(super) mod test_support {
         target: Target,
     ) -> Result<ZodiacalOutputs> {
         let geom = geometry::test_support::compute_exoatmospheric(time, target)?;
-        model.evaluate_geometry(&geom, ZodiacalExtinction::None)
+        model.evaluate_geometry(
+            &geom,
+            ZodiacalExtinction::None,
+            AtmosphericConditions::paranal_average(),
+        )
     }
 }

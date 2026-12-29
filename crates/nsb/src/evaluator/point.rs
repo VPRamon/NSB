@@ -46,6 +46,7 @@ pub(crate) fn evaluate(
             metadata: zodiacal_metadata(
                 evaluator.model_config().zodiacal_model(),
                 evaluator.model_config().zodiacal_extinction(),
+                evaluator.model_config().site_profile(),
             ),
         });
     }

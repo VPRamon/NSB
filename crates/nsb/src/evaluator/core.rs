@@ -6,17 +6,17 @@ use super::metadata::{
     airglow_selection_metadata, moonlight_metadata, starlight_metadata, zodiacal_metadata,
 };
 use super::point;
+use super::target::{horizontal_direction, validate_observer, HorizontalTarget};
 use super::types::*;
 use crate::components::airglow::AirglowContinuum;
 use crate::components::moonlight::MoonlightModel;
 use crate::components::zodiacal::{self, ZodiacalLight};
 use crate::components::{airglow, moonlight, starlight};
 use crate::error::{NsbError, Result};
-use crate::units::angular::Degrees;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian;
 use std::sync::Arc;
-use tempoch::{Time, UTC};
+use tempoch::{Time, JD, TT, UTC};
 
 /// Reusable evaluator with parsed immutable component data.
 #[cfg_attr(feature = "python", pyo3::pyclass(frozen, module = "nsb"))]
@@ -45,7 +45,9 @@ impl NsbEvaluator {
             return Err(NsbError::Unsupported("registered continuum fits and experimental oxygen require the standard continuum geometry; oxygen uses separate source heights".into()));
         }
         let zodiacal = match config.zodiacal_model() {
-            zodiacal::ZodiacalModel::Leinert1998 => ZodiacalLight::leinert1998()?,
+            zodiacal::ZodiacalModel::Leinert1998 => {
+                ZodiacalLight::leinert1998(config.site_profile().clone())?
+            }
         }
         .with_extinction(config.zodiacal_extinction());
         let airglow_continuum = airglow::load_continuum_for_model(airglow_resolved.model)?;
@@ -90,6 +92,7 @@ impl NsbEvaluator {
                 metadata: zodiacal_metadata(
                     self.config.zodiacal_model(),
                     self.config.zodiacal_extinction(),
+                    self.config.site_profile(),
                 ),
             });
         }
@@ -148,33 +151,40 @@ impl NsbEvaluator {
         point::evaluate(self, &prepared, query.time)
     }
 
-    /// Effect of the configured propagation on Starlight seen at `altitude`.
+    /// Effect of the configured propagation on Starlight, for any direction.
     ///
     /// Applied to the values of the same configuration with
     /// [`crate::StarlightExtinction::None`], it gives what [`Self::evaluate`]
-    /// reports for that altitude. Use it for images of the whole sky, where the
-    /// altitude of each pixel is already known.
+    /// reports. Use it for images of the whole sky, where the altitude and azimuth
+    /// of each pixel are already known.
     ///
     /// # Errors
-    /// Fails when no Starlight product is configured or `altitude` is not finite.
+    /// Fails when no Starlight product is configured, the map is spectral, the
+    /// observer is not finite, or the time is beyond the UT1 predictions.
     pub fn starlight_propagation(
         &self,
         observer: Observer,
-        altitude: Degrees,
-    ) -> Result<starlight::StarlightPropagation> {
-        if !altitude.is_finite() {
-            return Err(NsbError::OutOfRange("altitude must be finite".into()));
-        }
-        let model = self
-            .starlight
-            .as_ref()
-            .ok_or_else(|| NsbError::Unsupported("no starlight product is configured".into()))?;
+        time: Time<UTC>,
+    ) -> Result<starlight::GroundStarlight> {
+        validate_observer(observer)?;
+        crate::time_range::validate_time(time)?;
+        self.ground_starlight(observer, time)
+    }
+
+    /// [`Self::starlight_propagation`] of a validated query.
+    pub(crate) fn ground_starlight(
+        &self,
+        observer: Observer,
+        time: Time<UTC>,
+    ) -> Result<starlight::GroundStarlight> {
+        let model = self.integrated_starlight_model()?;
         match self.config.starlight_extinction() {
             starlight::StarlightExtinction::None => {
-                Ok(starlight::StarlightPropagation::above_atmosphere())
+                Ok(starlight::GroundStarlight::above_atmosphere(1.0))
             }
             starlight::StarlightExtinction::SolarShapeFirstOrder => {
-                model.propagation(self.config.site_profile().atmosphere_at(observer), altitude)
+                let atmosphere = self.config.site_profile().atmosphere_at(observer);
+                model.propagation(atmosphere, observer, time)
             }
         }
     }
@@ -187,47 +197,50 @@ impl NsbEvaluator {
     /// Starlight of [`Self::integrate_band_components`].
     ///
     /// # Errors
-    /// Fails when the band leaves 300–650 nm, `altitude` is not finite, the
-    /// configured map is spectral or absent, or the configuration does not accept
-    /// an assumed spectrum; see [`NsbModelConfig::with_starlight_spectrum`].
+    /// Fails as [`Self::starlight_propagation`] does, when the band leaves
+    /// 300–650 nm, or when the configuration does not accept an assumed spectrum;
+    /// see [`NsbModelConfig::with_starlight_spectrum`].
     pub fn starlight_band_propagation(
         &self,
         observer: Observer,
-        altitude: Degrees,
+        time: Time<UTC>,
         lower: Nanometers,
         upper: Nanometers,
-    ) -> Result<starlight::StarlightPropagation> {
+    ) -> Result<starlight::GroundStarlight> {
+        validate_observer(observer)?;
+        crate::time_range::validate_time(time)?;
         crate::band::validate_band(lower, upper)?;
-        if !altitude.is_finite() {
-            return Err(NsbError::OutOfRange("altitude must be finite".into()));
-        }
         let model = self.starlight_with_sub_bands()?;
         match self.config.starlight_extinction() {
             starlight::StarlightExtinction::None => {
-                let mut air = starlight::StarlightPropagation::above_atmosphere();
-                air.direct *= starlight::source_fraction(lower, upper)?;
-                Ok(air)
+                Ok(starlight::GroundStarlight::above_atmosphere(
+                    starlight::source_fraction(lower, upper)?,
+                ))
             }
-            starlight::StarlightExtinction::SolarShapeFirstOrder => model.band_propagation(
-                self.config.site_profile().atmosphere_at(observer),
-                altitude,
-                lower,
-                upper,
-            ),
+            starlight::StarlightExtinction::SolarShapeFirstOrder => {
+                let atmosphere = self.config.site_profile().atmosphere_at(observer);
+                model.band_propagation(atmosphere, observer, time, [lower, upper])
+            }
         }
     }
 
-    /// The Starlight model, when its sub-bands have a declared spectral basis.
-    pub(crate) fn starlight_with_sub_bands(&self) -> Result<&starlight::Starlight> {
+    /// The Starlight model, when its map holds one value for the whole band.
+    fn integrated_starlight_model(&self) -> Result<&starlight::Starlight> {
         let model = self
             .starlight
             .as_ref()
             .ok_or_else(|| NsbError::Unsupported("no starlight product is configured".into()))?;
         if model.map().is_spectral() {
             return Err(NsbError::Unsupported(
-                "sub-bands of spectral starlight need evaluate_spectral_starlight".into(),
+                "spectral starlight needs evaluate_spectral_starlight".into(),
             ));
         }
+        Ok(model)
+    }
+
+    /// The Starlight model, when its sub-bands have a declared spectral basis.
+    pub(crate) fn starlight_with_sub_bands(&self) -> Result<&starlight::Starlight> {
+        let model = self.integrated_starlight_model()?;
         match self.config.starlight_spectrum() {
             starlight::StarlightSpectrum::SolarShape => Ok(model),
             starlight::StarlightSpectrum::Unknown => Err(NsbError::Unsupported(
@@ -245,10 +258,9 @@ impl NsbEvaluator {
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
-        let altitude = airglow::target_altitude(time, observer, target);
-        let air = self.starlight_band_propagation(observer, altitude, lower, upper)?;
-        let source = self.starlight_source(target)?.integrated;
-        Ok(source * air.direct.value() + air.scattered)
+        let air = self.starlight_band_propagation(observer, time, lower, upper)?;
+        let air = air.towards(seen_from(observer, time, target))?;
+        Ok(self.starlight_source(target)?.integrated * air.direct.value() + air.scattered)
     }
 
     /// Moonlight between two wavelengths.
@@ -331,25 +343,30 @@ impl NsbEvaluator {
         time: Time<UTC>,
         target: Target,
     ) -> Result<starlight::StarlightOutputs> {
-        self.starlight_at_ground(self.starlight_source(target)?, observer, time, target)
-    }
-
-    /// Apply the configured propagation to a [`Self::starlight_source`] value.
-    pub(crate) fn starlight_at_ground(
-        &self,
-        source: starlight::StarlightOutputs,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-    ) -> Result<starlight::StarlightOutputs> {
+        let source = self.starlight_source(target)?;
         match (self.config.starlight_extinction(), &self.starlight) {
             (starlight::StarlightExtinction::SolarShapeFirstOrder, Some(model)) => model.at_ground(
                 source,
                 self.config.site_profile().atmosphere_at(observer),
-                airglow::target_altitude(time, observer, target),
+                observer,
+                time,
+                seen_from(observer, time, target),
             ),
             _ => Ok(source),
         }
+    }
+
+    /// The integrated part of [`Self::evaluate_starlight`], for a known map value.
+    pub(crate) fn integrated_starlight(
+        &self,
+        source: PhotonsPerSquareCentimeterNanosecondSteradian,
+        observer: Observer,
+        time: Time<UTC>,
+        target: Target,
+    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
+        let air = self.ground_starlight(observer, time)?;
+        let air = air.towards(seen_from(observer, time, target))?;
+        Ok(source * air.direct.value() + air.scattered)
     }
 
     /// Map value above the atmosphere. It does not depend on place or time.
@@ -404,6 +421,11 @@ impl NsbEvaluator {
             }
         }
     }
+}
+
+/// Where an observer sees a target.
+fn seen_from(observer: Observer, time: Time<UTC>, target: Target) -> HorizontalTarget {
+    horizontal_direction(target, &observer, time.to::<TT>().to::<JD>())
 }
 
 #[cfg(test)]

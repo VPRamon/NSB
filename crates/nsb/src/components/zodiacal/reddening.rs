@@ -123,6 +123,23 @@ mod tests {
         );
     }
 
+    /// Leinert et al. (1998), Table 19: the brightness at 90° from the Sun in S10.
+    #[test]
+    fn reddening_gives_the_published_brightness_at_every_wavelength() {
+        let ninety_degrees = Radians::new(std::f64::consts::FRAC_PI_2);
+        for (wavelength_nm, published) in [
+            (300.0, 162.0),
+            (400.0, 184.0),
+            (500.0, 202.0),
+            (700.0, 220.0),
+            (900.0, 233.0),
+            (1000.0, 238.0),
+        ] {
+            let factor = reddening_factor(Radians::new(0.0), ninety_degrees, wavelength_nm);
+            assert_eq!((202.0 * factor).round(), published, "{wavelength_nm} nm");
+        }
+    }
+
     #[test]
     fn reddening_uses_published_500_nm_branch_boundary() {
         let beta = Radians::new(0.0);
