@@ -9,6 +9,7 @@
 //! Observatory- or project-named planning markers belong at an application or
 //! data layer; the core crate only provides the generic mechanism.
 
+pub(crate) mod aerosol;
 pub(crate) mod air_column;
 /// Portable registered continuum calibration workflow.
 pub mod airglow_profile;

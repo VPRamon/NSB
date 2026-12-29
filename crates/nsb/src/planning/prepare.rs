@@ -52,11 +52,12 @@ pub(crate) fn prepare_site_context(
             .sun_altitude_ceiling
             .is_none_or(|ceiling| ceiling > airglow::temporal::HIGHEST_SUN);
     let night_periods = needs_nights.then(|| ephemeris.sun_below(airglow::temporal::HIGHEST_SUN));
-    let moon_visible_periods = query
-        .components
-        .contains(ComponentMask::MOON)
-        .then(|| ephemeris.moon_up());
+    let uses_moonlight = query.components.contains(ComponentMask::MOON);
+    let moon_visible_periods = uses_moonlight.then(|| ephemeris.moon_up());
     let air = evaluator.air_column(query.observer)?;
+    let moonlight = uses_moonlight
+        .then(|| evaluator.config().moonlight_model().in_air(air.conditions))
+        .transpose()?;
     let airglow_model = uses_airglow.then(|| evaluator.airglow_at(query.observer, &air));
     let solar_activity_cache = uses_airglow
         .then(|| {
@@ -78,6 +79,7 @@ pub(crate) fn prepare_site_context(
         air,
         airglow_model,
         solar_activity_cache,
+        moonlight,
         moon_visible_periods: moon_visible_periods.map(Arc::from),
     })
 }
@@ -137,6 +139,7 @@ pub(crate) fn prepare_target_threshold(
         air: Arc::clone(&context.air),
         airglow_model: context.airglow_model.clone(),
         solar_activity_cache: context.solar_activity_cache.clone(),
+        moonlight: context.moonlight.clone(),
         moon_visible_periods: context.moon_visible_periods.clone(),
     };
     Ok(prepared)

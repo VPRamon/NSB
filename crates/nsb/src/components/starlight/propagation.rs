@@ -51,19 +51,20 @@
 use super::harmonics::{polar_parts, term, turns, Complex, Harmonics, DEGREE, ORDERS, TERMS};
 use super::output::StarlightOutputs;
 use super::whole_sky::WholeSky;
-use crate::components::moonlight::mie_phase_grid;
 use crate::error::{NsbError, Result};
 use crate::evaluator::HorizontalTarget;
 use crate::recent::Recent;
+use crate::site::aerosol::AerosolPhase;
 use crate::site::AtmosphericConditions;
 use crate::spectra::{self, solar, wavelength, BAND, SAMPLES};
 use crate::transport::gauss_unit_interval;
+use crate::transport::slant::{airmass_at, mean_attenuation, polynomials, zenith_nodes};
 use crate::units::angular::{Degrees, Radians};
 use crate::units::dimensionless::Transmittances;
 use crate::units::radiometry::{
     PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s,
 };
-use siderust::atmosphere::{airmass, rayleigh_phase, Young1994};
+use siderust::atmosphere::rayleigh_phase;
 use siderust::qtty::{Nanometers, Radian};
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::{Arc, OnceLock};
@@ -251,9 +252,7 @@ impl Channel {
     fn new(lines: Vec<Line>) -> Result<Self> {
         let zenith_rule = gauss_unit_interval(ZENITH_NODES)?;
         let azimuth_rule = gauss_unit_interval(AZIMUTH_NODES)?;
-        let nodes = cheby::nodes_mapped::<SCATTER_COEFFICIENTS>(0.0, horizon_log_airmass());
-        let values = nodes.map(|log_airmass| {
-            let zenith = zenith_at_airmass(log_airmass.exp());
+        let values = zenith_nodes::<SCATTER_COEFFICIENTS>().map(|zenith| {
             let mut kernel =
                 scattering_kernel(&lines, zenith, airmass_at, &zenith_rule, &azimuth_rule);
             scale_odd_orders(&mut kernel, zenith.sin().recip());
@@ -304,13 +303,11 @@ impl Channel {
         for line in &self.lines {
             view.direct += line.weight * (-line.depth() * airmass).exp();
         }
-        let position = (2.0 * airmass.ln() / horizon_log_airmass() - 1.0).clamp(-1.0, 1.0);
-        let (mut now, mut next) = (1.0, position);
-        for row in &self.kernel {
+        let polynomials = polynomials::<SCATTER_COEFFICIENTS>(airmass);
+        for (polynomial, row) in polynomials.into_iter().zip(&self.kernel) {
             for (sum, coefficient) in view.kernel.iter_mut().zip(row) {
-                *sum += now * coefficient;
+                *sum += polynomial * coefficient;
             }
-            (now, next) = (next, 2.0 * position * next - now);
         }
         scale_odd_orders(&mut view.kernel, zenith.sin());
         view
@@ -567,28 +564,6 @@ fn legendre(t: f64) -> [f64; BAND_NODES] {
     p
 }
 
-fn airmass_at(zenith: f64) -> f64 {
-    airmass::<Young1994>(Radians::new(zenith)).value()
-}
-
-fn horizon_log_airmass() -> f64 {
-    airmass_at(FRAC_PI_2).ln()
-}
-
-/// Inverse of [`airmass_at`], which grows monotonically from the zenith.
-fn zenith_at_airmass(target: f64) -> f64 {
-    let (mut low, mut high) = (0.0, FRAC_PI_2);
-    for _ in 0..60 {
-        let middle = 0.5 * (low + high);
-        if airmass_at(middle) < target {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    0.5 * (low + high)
-}
-
 /// First-order radiance towards `view` for each harmonic of the sky, at azimuth zero.
 ///
 /// Integrates over the zenith distance and azimuth of the incoming light. Cubic
@@ -601,7 +576,7 @@ fn scattering_kernel(
     zenith_rule: &[(f64, f64)],
     azimuth_rule: &[(f64, f64)],
 ) -> [f64; TERMS] {
-    let phase_grid = mie_phase_grid();
+    let phase_function = AerosolPhase::bundled();
     let view_airmass = airmass(view);
     let (view_sin, view_cos) = view.sin_cos();
     let mut kernel = [0.0; TERMS];
@@ -634,7 +609,8 @@ fn scattering_kernel(
                     .iter()
                     .zip(&paths)
                     .map(|(line, path)| {
-                        let aerosol = phase_grid.lookup(angle.to(), line.wavelength) / (4.0 * PI);
+                        let aerosol = phase_function.lookup(angle.to(), line.wavelength);
+                        let aerosol = aerosol / (4.0 * PI);
                         path * (line.rayleigh * rayleigh + line.aerosol * aerosol)
                     })
                     .sum();
@@ -651,15 +627,6 @@ fn scattering_kernel(
         }
     }
     kernel
-}
-
-/// `(1 − e^{−x}) / x`, the mean of `e^{−t}` over `0..x`.
-fn mean_attenuation(x: f64) -> f64 {
-    if x.abs() < 1e-9 {
-        1.0
-    } else {
-        -(-x).exp_m1() / x
-    }
 }
 
 #[cfg(test)]

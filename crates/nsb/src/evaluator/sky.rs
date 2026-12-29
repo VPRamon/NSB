@@ -13,7 +13,7 @@ use crate::band::{validate_band, RestrictedBandComponent, RestrictedBandResult};
 use crate::components::airglow::{
     temporal::is_airglow_night, Airglow, AirglowModel, AirglowMoment, OxygenF107DomainDiagnostic,
 };
-use crate::components::moonlight::MoonlightSky;
+use crate::components::moonlight::{Moon, MoonlightSky};
 use crate::components::starlight::StarlightSky;
 use crate::components::sun::SunPosition;
 use crate::error::Result;
@@ -112,6 +112,10 @@ impl NsbEvaluator {
                 solar,
             })
         });
+        let moonlight = has(ComponentMask::MOON).then(|| {
+            let moon = Moon::at(jd, &orientation, *sun);
+            self.config().moonlight_model().sky(moon, air.conditions)
+        });
         Ok(Sky {
             evaluator: self.clone(),
             time,
@@ -119,7 +123,7 @@ impl NsbEvaluator {
             zodiacal: has(ComponentMask::ZODIACAL).then(|| *sun),
             starlight: starlight.transpose()?,
             airglow: airglow.transpose()?,
-            moonlight: has(ComponentMask::MOON).then(|| MoonlightSky::at(jd, &orientation, *sun)),
+            moonlight: moonlight.transpose()?,
             orientation,
             air,
         })
@@ -147,9 +151,8 @@ impl Sky {
         if let Some(AirglowSky { model, now, .. }) = &self.airglow {
             total += model.compute_band(*now, sight.direction.alt(), BAND)?;
         }
-        if let Some(moon) = &self.moonlight {
-            let model = self.evaluator.config().moonlight_model();
-            total += model.light(sight.direction, moon, &self.air)?.integrated;
+        if let Some(moonlight) = &self.moonlight {
+            total += moonlight.light(sight.direction)?.integrated;
         }
         Ok(total)
     }
@@ -227,11 +230,10 @@ impl Sky {
     }
 
     fn moonlight(&self, sight: Sight) -> Result<Option<NsbComponent>> {
-        let Some(moon) = &self.moonlight else {
+        let Some(moonlight) = &self.moonlight else {
             return Ok(None);
         };
-        let model = self.evaluator.config().moonlight_model();
-        let light = model.light(sight.direction, moon, &self.air)?;
+        let light = moonlight.light(sight.direction)?;
         let metadata = moonlight_metadata(&self.evaluator, self.observer());
         Ok(Some(NsbComponent::new("moon", light, metadata)))
     }
@@ -313,10 +315,7 @@ impl Sky {
         let airglow = |AirglowSky { model, now, .. }: &AirglowSky| {
             model.compute_band(*now, sight.direction.alt(), band)
         };
-        let moonlight = |moon: &MoonlightSky| {
-            let model = self.evaluator.config().moonlight_model();
-            model.light_between(sight.direction, moon, &self.air, band)
-        };
+        let moonlight = |moonlight: &MoonlightSky| moonlight.between(sight.direction, band);
         Ok([
             self.zodiacal.map(zodiacal).transpose()?,
             self.starlight.as_ref().map(starlight).transpose()?,

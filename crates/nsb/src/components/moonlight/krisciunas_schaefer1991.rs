@@ -6,26 +6,28 @@ use super::*;
 use crate::units::radiometry::S10s;
 use crate::units::{MagnitudesPerAirmass, Nanolamberts};
 use crate::NSB_S10_ZP;
+use siderust::atmosphere::{airmass, KrisciunasSchaefer1991 as KrisciunasSchaeferAirmass};
 
 /// V-band extinction of the published example.
 const K_EXT: MagnitudesPerAirmass = MagnitudesPerAirmass::new(0.172);
 
 const S10_V_TO_INTEGRATED_PH: BandPhotonRadiance = BandPhotonRadiance::new(1.242e-3);
 
-/// Published analytic V-band moonlight reference model.
-pub(super) fn v_band_moonlight(geometry: &MoonlightGeometry) -> Result<BandLight> {
-    geometry.validate()?;
-    if geometry.has_no_moonlight() {
+/// Published analytic V-band moonlight reference model, for a Moon and a line of sight
+/// above the horizon.
+pub(super) fn v_band_moonlight(
+    phase_angle: Radians,
+    separation: Degrees,
+    moon_zenith: Degrees,
+    view_zenith: Degrees,
+) -> Result<BandLight> {
+    if separation <= Degrees::new(0.0) {
+        // The line of sight is the Moon itself, and not the sky.
         return Ok(BandLight::NONE);
     }
 
-    let b_nl = scattered_brightness_nanolamberts(
-        geometry.phase.phase_angle,
-        geometry.separation,
-        geometry.moon_zenith,
-        geometry.source_zenith,
-        K_EXT,
-    );
+    let b_nl =
+        scattered_brightness_nanolamberts(phase_angle, separation, moon_zenith, view_zenith, K_EXT);
 
     if !b_nl.is_finite() {
         return Err(crate::NsbError::OutOfRange(
@@ -95,27 +97,11 @@ mod tests {
     use super::*;
     use crate::units::angular::Radians;
     use crate::units::photometry::s10_to_surface_brightness;
-    use siderust::qtty::IlluminationFractions;
 
-    fn make_phase(alpha_deg: f64) -> MoonPhaseGeometry {
-        MoonPhaseGeometry {
-            phase_angle: Radians::new(alpha_deg.to_radians()),
-            illuminated_fraction: IlluminationFractions::new(
-                0.5 * (1.0 + alpha_deg.to_radians().cos()),
-            ),
-            elongation: Radians::new(0.0),
-            waxing: true,
-        }
-    }
-
-    fn inputs(alpha_deg: f64, rho_deg: f64, z_moon: f64, z_src: f64) -> MoonlightGeometry {
-        MoonlightGeometry {
-            separation: Degrees::new(rho_deg),
-            moon_zenith: Degrees::new(z_moon),
-            phase: make_phase(alpha_deg),
-            source_zenith: Degrees::new(z_src),
-            moon_distance: siderust::event::lunar::photometry::MEAN_MOON_DISTANCE,
-        }
+    fn light(alpha_deg: f64, rho_deg: f64, z_moon: f64, z_src: f64) -> BandLight {
+        let phase_angle = Radians::new(alpha_deg.to_radians());
+        let [separation, moon_zenith, view_zenith] = [rho_deg, z_moon, z_src].map(Degrees::new);
+        v_band_moonlight(phase_angle, separation, moon_zenith, view_zenith).unwrap()
     }
 
     fn v_mag_arcsec2(out: &BandLight) -> f64 {
@@ -136,7 +122,7 @@ mod tests {
         let expected: f64 = columns[6].parse().expect("expected value");
         let tolerance: f64 = columns[7].parse().expect("absolute tolerance");
 
-        let out = v_band_moonlight(&inputs(0.0, 90.0, 45.0, 45.0)).unwrap();
+        let out = light(0.0, 90.0, 45.0, 45.0);
         assert!(out.v_flux_s10 > S10s::zero());
         let v_mag = v_mag_arcsec2(&out);
         assert!(
@@ -147,8 +133,8 @@ mod tests {
 
     #[test]
     fn new_moon_contribution_is_negligible_relative_to_full() {
-        let out_new = v_band_moonlight(&inputs(180.0, 90.0, 45.0, 45.0)).unwrap();
-        let out_full = v_band_moonlight(&inputs(0.0, 90.0, 45.0, 45.0)).unwrap();
+        let out_new = light(180.0, 90.0, 45.0, 45.0);
+        let out_full = light(0.0, 90.0, 45.0, 45.0);
         assert!(out_full.v_flux_s10 > S10s::zero());
         assert!(
             out_new.v_flux_s10 < out_full.v_flux_s10 * 1e-3,
@@ -160,7 +146,7 @@ mod tests {
 
     #[test]
     fn scattering_function_exhibits_expected_behavior() {
-        let inputs_at_rho = |rho| v_band_moonlight(&inputs(45.0, rho, 30.0, 60.0)).unwrap();
+        let inputs_at_rho = |rho| light(45.0, rho, 30.0, 60.0);
 
         let b5 = inputs_at_rho(5.0).v_flux_s10;
         let b90 = inputs_at_rho(90.0).v_flux_s10;
@@ -188,13 +174,6 @@ mod tests {
             b175 < b5,
             "backscattering should be weaker than forward scattering"
         );
-    }
-
-    #[test]
-    fn moon_below_horizon_returns_zero() {
-        let out = v_band_moonlight(&inputs(0.0, 30.0, 95.0, 30.0)).unwrap();
-        assert_eq!(out.v_flux_s10, S10s::zero());
-        assert_eq!(out.integrated.value(), 0.0);
     }
 
     #[test]

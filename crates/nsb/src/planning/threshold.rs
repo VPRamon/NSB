@@ -9,7 +9,7 @@ use super::types::{
     ThresholdQueryResult,
 };
 use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
-use crate::components::moonlight::MoonlightSky;
+use crate::components::moonlight::Moon;
 use crate::error::Result;
 use crate::evaluator::{ComponentMask, NsbEvaluator};
 use crate::spectra::BAND;
@@ -65,13 +65,9 @@ pub(crate) fn evaluate_integrated(
         };
         total += airglow.compute_band(now, sight.direction.alt(), BAND)?;
     }
-    if prepared.components.contains(ComponentMask::MOON) {
-        let moon = prepared.ephemeris.moon(mjd_tt);
-        let sky = MoonlightSky::from_positions(&orientation, moon, *sun);
-        let model = evaluator.config().moonlight_model();
-        total += model
-            .light(sight.direction, &sky, &prepared.air)?
-            .integrated;
+    if let Some(moonlight) = &prepared.moonlight {
+        let moon = Moon::from_positions(&orientation, prepared.ephemeris.moon(mjd_tt), *sun);
+        total += moonlight.sky(moon)?.light(sight.direction)?.integrated;
     }
 
     Ok(total)

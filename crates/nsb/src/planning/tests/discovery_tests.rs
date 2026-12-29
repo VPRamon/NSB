@@ -1235,7 +1235,7 @@ fn adaptive_adjacent_mjd_native_window_is_resolved_without_endpoint_rounding() {
 }
 
 #[test]
-fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() {
+fn adaptive_airglow_moon_resolves_ten_second_accepted_island_missed_by_scan30() {
     let evaluator =
         super::test_fixtures::evaluator_with_moon(true, false, MoonlightModel::Jones2013Spectral);
     let mut q = query(12);
@@ -1244,13 +1244,13 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
         crate::units::angular::Degrees::new(28.762),
         siderust::qtty::Meters::new(2200.0),
     );
-    q.window.end = q.window.start + Seconds::new(7.0 * 86400.0);
+    q.target = Target::new(110.0 * DEG, -10.0 * DEG).into();
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
-    // The sky is this dark for about 2.4 s around a minimum. The rounding of the lunar
-    // series, 1e-10 of the radiance, moves each edge by a tenth of a second.
-    let trough = Interval::new(Mjd::new(61046.9275), Mjd::new(61046.9285));
-    q.threshold = radiance_near_extremum(&evaluator, &p, trough, -1.0, Seconds::new(1.2));
+    // The sky is this dark for 10 s around a minimum, where the radiance changes by 6e-8.
+    // The distance that a search keeps from its limit takes 0.04 s from each edge.
+    let trough = Interval::new(Mjd::new(61043.065), Mjd::new(61043.066));
+    q.threshold = radiance_near_extremum(&evaluator, &p, trough, -1.0, Seconds::new(5.0));
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)
         .unwrap()
@@ -1264,7 +1264,7 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
         .find(|w| w.start > trough.start && w.end < trough.end)
         .expect("corrected physical trough must be discovered");
     let (left, right) = (island.start, island.end);
-    assert!((2.0..2.8).contains(&((right - left).value() * 86400.0)));
+    assert!((9.8..10.0).contains(&((right - left).value() * 86400.0)));
     assert!(fine.iter().all(|w| w.end <= left || w.start >= right));
     let local = Interval::new(left - Seconds::new(1.0), right + Seconds::new(1.0));
     let above = super::reference_scan::above_threshold_periods_precise(
@@ -1295,7 +1295,7 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
         &q,
         &actual,
         &fine,
-        "PALACE/Jones 2.4 s accepted island",
+        "PALACE/Jones 10 s accepted island",
         false,
     );
     assert_eq!(comparison.fine_missed_accepted_excursions, 1);
@@ -1309,7 +1309,7 @@ fn adaptive_rejects_eighty_seven_seconds_that_a_scan_accepts() {
         super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral);
     let mut q =
         query((ComponentMask::ZODIACAL | ComponentMask::AIRGLOW | ComponentMask::MOON).bits());
-    q.window.end = q.window.start + Seconds::new(5.0 * 86400.0);
+    q.window.end = q.window.start + Seconds::new(6.0 * 86400.0);
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
     let f = |t| threshold::evaluate_integrated(&evaluator, &p, t);
@@ -1704,7 +1704,8 @@ fn a_point_evaluation_accepts_the_edges_of_a_period() {
             (5_400.0, 353.0)
         } else {
             query.sun_altitude_ceiling = None;
-            (0.0, 2_100.0)
+            // At the start of the search the radiance would only reach the limit.
+            (60.0, 2_100.0)
         };
         let context = evaluator.prepare_site_window_context(&query).unwrap();
         let radiance = |time: Time<UTC>| {

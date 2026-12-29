@@ -53,23 +53,9 @@ impl PhotonSpectrum {
         SpectralBandPhotonRadiance::new(self.0[sample])
     }
 
-    /// Light from one wavelength of the band to a longer one, with straight lines between
-    /// the samples.
+    /// Light from one wavelength of the band to a longer one.
     pub(crate) fn between(&self, band: [Nanometers; 2]) -> BandPhotonRadiance {
-        let [lower, upper] = band.map(|end| (end - BAND[0]).value());
-        // Light of the cell between one sample and the next, from one position to another.
-        let part = |cell: usize, from: f64, to: f64| {
-            let middle = 0.5 * (from + to) - cell as f64;
-            (to - from) * (self.0[cell] + middle * (self.0[cell + 1] - self.0[cell]))
-        };
-        let (first, last) = (lower as usize, upper.ceil() as usize - 1);
-        BandPhotonRadiance::new(if first == last {
-            part(first, lower, upper)
-        } else {
-            let inside = &self.0[first + 1..=last];
-            part(first, lower, (first + 1) as f64) + part(last, last as f64, upper) + sum(inside)
-                - 0.5 * (self.0[first + 1] + self.0[last])
-        })
+        BandPhotonRadiance::new(between(&self.0, band))
     }
 
     /// Light of the whole band.
@@ -88,6 +74,24 @@ impl PhotonSpectrum {
             v_flux_s10: s10(V),
         }
     }
+}
+
+/// Integral over the wavelength from one of the band to a longer one, with straight lines
+/// between the samples.
+pub(crate) fn between(samples: &Samples, band: [Nanometers; 2]) -> f64 {
+    let [lower, upper] = band.map(|end| (end - BAND[0]).value());
+    // The cell between one sample and the next, from one position to another.
+    let part = |cell: usize, from: f64, to: f64| {
+        let middle = 0.5 * (from + to) - cell as f64;
+        (to - from) * (samples[cell] + middle * (samples[cell + 1] - samples[cell]))
+    };
+    let (first, last) = (lower as usize, upper.ceil() as usize - 1);
+    if first == last {
+        return part(first, lower, upper);
+    }
+    let inside = &samples[first + 1..=last];
+    part(first, lower, (first + 1) as f64) + part(last, last as f64, upper) + sum(inside)
+        - 0.5 * (samples[first + 1] + samples[last])
 }
 
 /// Sum of many values, eight at a time.

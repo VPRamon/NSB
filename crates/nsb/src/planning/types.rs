@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::components::airglow;
+use crate::components::moonlight::Moonlight;
 use crate::components::starlight::StarlightPlace;
 use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, TargetDirection};
 use crate::site::air_column::AirColumn;
@@ -107,6 +108,7 @@ pub struct SiteWindowContext {
     pub(crate) air: Arc<AirColumn>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
+    pub(crate) moonlight: Option<Moonlight>,
     /// When the Moon is up, for moonlight. Its edges cut the search.
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
 }
@@ -181,5 +183,6 @@ pub(crate) struct PreparedThresholdQuery {
     pub(crate) air: Arc<AirColumn>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
+    pub(crate) moonlight: Option<Moonlight>,
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
 }
