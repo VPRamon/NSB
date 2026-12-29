@@ -6,24 +6,19 @@ use crate::{NsbError, Result};
 use siderust::qtty::Days;
 use tempoch::{ModifiedJulianDate, Time, TimeContext, DELTA_T_PREDICTION_HORIZON_MJD, UT1, UTC};
 
-/// How far outside a window its nights are followed.
+/// How long before the last UT1 prediction a query must end.
 ///
-/// The edges of a night do not belong to it, but an edge of the window may.
-pub(crate) const NIGHT_REACH: Days = Days::new(1.0);
+/// A search follows the Earth some hours past its window, and Siderust interpolates
+/// between whole days. The rest is margin.
+const REACH: Days = Days::new(3.0);
 
-/// How far past its window a solar search needs UT1. Siderust predicts whole
-/// days, up to the one after the window.
-const SEARCH_REACH: Days = Days::new(2.0);
-
-/// Reject instants that cannot be placed on the sky, or whose nights cannot be
-/// searched.
+/// Reject instants that cannot be placed on the sky, or around which no search is possible.
 ///
 /// UT1 is only predicted some years ahead. Siderust panics when a transform
 /// needs it later than that, so queries are checked before any transform.
 pub(crate) fn validate_time(time: Time<UTC>) -> Result<()> {
     let context = TimeContext::new().allow_pre_definition_utc();
-    let last_needed = time + NIGHT_REACH + SEARCH_REACH;
-    if last_needed.to_scale_with::<UT1>(&context).is_ok() {
+    if (time + REACH).to_scale_with::<UT1>(&context).is_ok() {
         return Ok(());
     }
     let built_in_end = ModifiedJulianDate::<UTC>::try_new(DELTA_T_PREDICTION_HORIZON_MJD)

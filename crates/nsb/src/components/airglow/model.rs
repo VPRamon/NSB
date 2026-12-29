@@ -248,7 +248,7 @@ pub(crate) mod test_support {
 
     pub(crate) fn is_night_at(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
         let jd = time.to::<TT>().to::<JD>();
-        is_airglow_night(SunPosition::at(jd).seen_from(location, jd))
+        is_airglow_night(SunPosition::at(jd).seen_from(&Orientation::at(location, jd)))
     }
 
     impl Airglow {

@@ -100,11 +100,12 @@ pub struct SiteWindowContext {
     pub(crate) sun_altitude_ceiling: Option<Degrees>,
     pub(crate) tt_window: TimePeriod<ModifiedJulianDate>,
     pub(crate) sun_filter_periods: Arc<[TimePeriod<ModifiedJulianDate>]>,
-    /// Nights with airglow. `None` when no airglow is selected, or when the ceiling of
-    /// the Sun leaves only nights.
+    /// Nights with airglow, whose edges cut the search. `None` when no airglow is
+    /// selected, or when the ceiling of the Sun leaves only nights.
     pub(crate) night_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
+    /// When the Moon is up, for moonlight. Its edges cut the search.
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
 }
 

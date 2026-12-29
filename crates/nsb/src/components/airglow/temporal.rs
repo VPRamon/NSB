@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::evaluator::HorizontalTarget;
-use crate::time_range::NIGHT_REACH;
 use crate::units::angular::Degrees;
 use chrono::{Datelike, Timelike};
-use siderust::bodies::Sun as SunBody;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
-use siderust::event::altitude::{AltitudeEventsExt, SearchOpts};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
 use tempoch::{Time, MJD, UTC};
 
@@ -89,32 +86,6 @@ pub(crate) fn is_airglow_night(sun: HorizontalTarget) -> bool {
     sun.alt() < HIGHEST_SUN
 }
 
-/// Nights with airglow that overlap a window, not clipped to it.
-///
-/// A night that is under way at an edge of the window extends beyond that edge.
-pub(crate) fn airglow_nights_for_window(
-    window: TimePeriod<ModifiedJulianDate>,
-    location: Geodetic<ECEF>,
-) -> Vec<TimePeriod<ModifiedJulianDate>> {
-    if window.start >= window.end {
-        return Vec::new();
-    }
-    let search = TimePeriod::new(window.start - NIGHT_REACH, window.end + NIGHT_REACH);
-    sun_below_threshold_periods(search, location, HIGHEST_SUN)
-        .into_iter()
-        .filter(|night| night.end > window.start && night.start < window.end)
-        .collect()
-}
-
-/// Delegate solar-event discovery, exact validation, and fallback to Siderust.
-pub(crate) fn sun_below_threshold_periods(
-    window: TimePeriod<ModifiedJulianDate>,
-    location: Geodetic<ECEF>,
-    threshold: Degrees,
-) -> Vec<TimePeriod<ModifiedJulianDate>> {
-    SunBody.below_threshold(&location, window, threshold, SearchOpts::default())
-}
-
 fn utc_time_to_tt_mjd(time: Time<UTC>) -> ModifiedJulianDate {
     ModifiedJulianDate::from(time.to::<TT>().to::<MJD>())
 }
@@ -134,63 +105,8 @@ fn observer_local_mean_solar_datetime(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::sun::SunPosition;
     use chrono::{TimeZone, Utc};
-    use siderust::qtty::{Days, Meters};
-    use tempoch::JD;
-
-    fn utc(year: i32, month: u32, day: u32) -> Time<UTC> {
-        Time::<UTC>::from_chrono(
-            Utc.with_ymd_and_hms(year, month, day, 12, 0, 0)
-                .single()
-                .unwrap(),
-        )
-    }
-
-    fn equator() -> Geodetic<ECEF> {
-        Geodetic::new_raw(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0))
-    }
-
-    fn cta_south() -> Geodetic<ECEF> {
-        Geodetic::new_raw(
-            Degrees::new(-70.3147),
-            Degrees::new(-24.6834),
-            Meters::new(2_147.0),
-        )
-    }
-
-    fn period(start: (i32, u32, u32), days: i64) -> TimePeriod<ModifiedJulianDate> {
-        let start = utc(start.0, start.1, start.2);
-        let end =
-            Time::<UTC>::from_chrono(start.to_chrono().unwrap() + chrono::Duration::days(days));
-        TimePeriod::new(utc_time_to_tt_mjd(start), utc_time_to_tt_mjd(end))
-    }
-
-    /// The Sun of a point evaluation crosses the threshold within one second of each edge.
-    fn assert_edges_match_the_solar_altitude(
-        location: Geodetic<ECEF>,
-        window: TimePeriod<ModifiedJulianDate>,
-        threshold: Degrees,
-    ) {
-        let second = Days::new(1.0 / 86_400.0);
-        let below = |time: ModifiedJulianDate| {
-            let jd = time.to::<JD>();
-            SunPosition::at(jd).seen_from(location, jd).alt() < threshold
-        };
-        let periods = sun_below_threshold_periods(window, location, threshold);
-        let mut edges = 0;
-        for period in &periods {
-            if period.start > window.start {
-                assert!(!below(period.start - second) && below(period.start + second));
-                edges += 1;
-            }
-            if period.end < window.end {
-                assert!(below(period.end - second) && !below(period.end + second));
-                edges += 1;
-            }
-        }
-        assert!(edges > 0, "no edge of {threshold} to check");
-    }
+    use siderust::qtty::Meters;
 
     #[test]
     fn palace_planning_transfer_uses_observer_local_mean_solar_clock() {
@@ -207,45 +123,5 @@ mod tests {
             Some((9, 5))
         );
         assert_eq!(palace_climatology_coordinates(time, east_30), Some((9, 7)));
-    }
-
-    #[test]
-    fn edges_of_a_night_match_the_solar_altitude_at_one_instant() {
-        for (location, window, threshold) in [
-            (cta_south(), period((2026, 1, 1), 31), Degrees::new(-18.0)),
-            (cta_south(), period((2026, 6, 1), 31), Degrees::new(0.0)),
-            (equator(), period((2026, 3, 15), 20), Degrees::new(-12.0)),
-            (equator(), period((2026, 12, 30), 5), Degrees::new(0.0)),
-            (
-                Geodetic::new_raw(
-                    Degrees::new(18.9553),
-                    Degrees::new(69.6492),
-                    Meters::new(0.0),
-                ),
-                // The last nights of the season.
-                period((2026, 3, 10), 40),
-                Degrees::new(-18.0),
-            ),
-        ] {
-            assert_edges_match_the_solar_altitude(location, window, threshold);
-        }
-    }
-
-    #[test]
-    fn nights_under_way_at_a_window_edge_extend_beyond_it() {
-        let pole = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(89.0), Meters::new(0.0));
-        let hours = |hours: f64| Days::new(hours / 24.0);
-        // Midnight at both sites: the first night has two edges, the second none.
-        for (location, day) in [(equator(), (2026, 3, 20)), (pole, (2026, 12, 21))] {
-            let midnight = period(day, 1).start + hours(12.0);
-            let window = TimePeriod::new(midnight - hours(1.0), midnight + hours(1.0));
-            let nights = airglow_nights_for_window(window, location);
-            assert_eq!(nights.len(), 1);
-            assert!(nights[0].start < window.start && window.end < nights[0].end);
-        }
-        let noon = period((2026, 3, 20), 1).start;
-        let daylight = TimePeriod::new(noon - hours(1.0), noon + hours(1.0));
-        assert!(airglow_nights_for_window(daylight, equator()).is_empty());
-        assert!(airglow_nights_for_window(TimePeriod::new(noon, noon), equator()).is_empty());
     }
 }

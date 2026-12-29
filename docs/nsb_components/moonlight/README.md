@@ -46,6 +46,18 @@ not part of the supported contract.
 For non-observable geometries, including a Moon or target below the horizon,
 the component returns zero.
 
+### Where the Moon is
+
+The Moon goes through the same rotation to the horizon of the observer as every target,
+and then the place of the observer is subtracted. The light time and the refraction of
+the air are left out. In 144 positions of JPL Horizons at six observatories, the largest
+error is 0.0006° from 1990 to 2028. The rotation of the Earth is only predicted after
+that, and the error reaches 0.008° in 2033.
+
+NSB does not use the horizontal position of the Moon of Siderust 0.15.1. It subtracts the
+place of the observer with the wrong sign of the Earth's rotation, which moves the Moon by
+up to 1.8°.
+
 ## Atmospheric inputs and site profiles
 
 The two scientific models deliberately treat atmospheric configuration

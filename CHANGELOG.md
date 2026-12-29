@@ -45,6 +45,8 @@ tag-triggered publication workflow succeeds.
   One year of 40 targets takes 10.6 s instead of 13.5 s on 8 cores. The starlight that
   the air scatters now follows the precession of the equinoxes, which changes starlight
   by less than 0.05 % and moves the edges of a period by less than 4 s.
+- Preparing a search of one year takes 0.1 s instead of 1.3 s, because the rises and sets
+  come from the polynomials too. One year of 40 targets takes 8.3 s instead of 10.6 s.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a
@@ -103,6 +105,18 @@ tag-triggered publication workflow succeeds.
 
 ### Fixed
 
+- The Moon is where it should be. It was up to 1.8° away, because its parallax used the
+  wrong sign of the rotation of the Earth. It is now within 0.0006° of the positions of
+  JPL Horizons until 2028, and within 0.008° until 2033. Moonlight rises by 1.5 to 1.8 %
+  on average and changes by −4 to +5 % in nine of ten directions. It changes by more when
+  the Moon is low. Moonrise and moonset move by up to 9 minutes at the CTAO sites.
+- Window searches no longer lose a moonrise, a night or a time when a target is visible.
+  The event search of Siderust 0.15 can miss them. Of the moonrises and moonsets of a year
+  it lost 2 in 1,000 at CTAO-South, and at 70° of latitude 6 % of the starts and ends of
+  the astronomical nights.
+- A point evaluation accepts both ends of every period. When airglow or moonlight started
+  exactly there, the radiance of the end could be up to 1 % above the limit. It needed a
+  search without a Sun filter.
 - Window search no longer stops with "polynomial fit budget" when the Moon passes
   near the target. At the CTAO sites, 58 of 400 one-week searches with the Moon
   within 5° of the target failed, and 14 of 120 of thirty days. Searches that

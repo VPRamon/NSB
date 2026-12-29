@@ -395,13 +395,17 @@ fn polar_winter_night_preserves_airglow() {
 
 #[test]
 fn airglow_lasts_until_the_sun_is_ten_degrees_below_the_horizon() {
-    use super::temporal::sun_below_threshold_periods;
+    use siderust::bodies::Sun;
+    use siderust::event::altitude::{AltitudeEventsExt, SearchOpts};
     use siderust::qtty::{Day, Minutes};
     use siderust::time::{Interval, ModifiedJulianDate, TT};
     let continuum = load_builtin_standard().unwrap();
     let noon = ModifiedJulianDate::from(t("2023-09-04T16:00:00Z").to::<TT>().to::<tempoch::MJD>());
     let day = Interval::new(noon, noon + siderust::qtty::Days::new(1.0));
-    let dusk = |sun: f64| sun_below_threshold_periods(day, paranal(), Degrees::new(sun))[0].start;
+    let dusk = |sun: f64| {
+        let nights = Sun.below_threshold(&paranal(), day, Degrees::new(sun), SearchOpts::default());
+        nights[0].start
+    };
     // One minute before and after an instant, always toward the same altitude.
     let around = |instant: ModifiedJulianDate| {
         [-1.0, 1.0].map(|minutes| {

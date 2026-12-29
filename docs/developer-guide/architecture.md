@@ -88,7 +88,7 @@ metadata.
 | `evaluator::types` | Point query/result types, component masks, and immutable model configuration |
 | `evaluator::core` | Evaluator construction and the public point-evaluation facade |
 | `evaluator::point` | Per-component evaluation and composition for one observing instant |
-| `evaluator::orientation` | The horizon of an observer among the stars at one instant, and the one direction that every component reads |
+| `evaluator::orientation` | The horizon of an observer among the stars at one instant; the one direction that every component reads, and the places of the Sun and the Moon |
 | `evaluator::metadata` | Maturity, provenance, uncertainty, and diagnostic-band metadata |
 
 ### Planning modules
@@ -96,6 +96,7 @@ metadata.
 | Module | Responsibility |
 | --- | --- |
 | `planning::types` | Threshold queries/results and reusable `SiteWindowContext` |
+| `planning::ephemeris` | Polynomials of the Sun, the Moon and the observer over a window, and when a body rises and sets |
 | `planning::prepare` | Site/window and target-specific preparation |
 | `planning::filters` | Candidate-window smoothing and airglow phase helpers |
 | `planning::intervals` | Interval coalescing and inward UTC/TT conversion |
@@ -186,8 +187,10 @@ reviewed release explicitly admits the required runtime artifact and metadata.
 
 ## Dependency and ownership rules
 
-- Siderust owns general astronomy, time, coordinates, events, atmosphere,
+- Siderust owns general astronomy, time, coordinates, atmosphere,
   ephemerides, passbands, and HEALPix primitives.
+- The planner finds rises and sets itself, because the event search of Siderust 0.15 can
+  lose some of them.
 - NSB owns night-sky component composition, NSB-specific empirical data,
   atmospheric-transport orchestration (`transport`), observing-window planning,
   and maturity-bearing metadata.

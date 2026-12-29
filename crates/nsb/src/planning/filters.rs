@@ -8,7 +8,7 @@ use crate::components::airglow;
 use crate::components::zodiacal::extinction::noll_branch_limits;
 use crate::components::zodiacal::leinert::Leinert1998Grid;
 use crate::evaluator::{ComponentMask, TargetDirection};
-use crate::units::angular::Radians;
+use crate::units::angular::{Degrees, Radians};
 use crate::NsbEvaluator;
 use siderust::qtty::{AstronomicalUnits, Days, Radian};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
@@ -20,8 +20,6 @@ pub(crate) fn adaptive_threshold_windows(
     prepared: &PreparedThresholdQuery,
 ) -> crate::Result<Vec<TimePeriod<ModifiedJulianDate>>> {
     use super::intervals::{tt_mjd_to_utc_time, utc_time_to_tt_mjd};
-    use siderust::coordinates::{spherical::direction, transform::TransformFrame};
-    use siderust::event::altitude::{above_threshold, SearchOpts};
     let mut windows = threshold_windows(prepared);
     if windows.is_empty() {
         return Ok(windows);
@@ -48,15 +46,8 @@ pub(crate) fn adaptive_threshold_windows(
     // always below the geometric horizon — no time-varying horizon cuts.
     match prepared.target {
         TargetDirection::Equatorial(target) => {
-            let target_icrs: direction::ICRS = target.to_frame();
-            let horizon = above_threshold(
-                &target_icrs,
-                &prepared.observer,
-                prepared.tt_window,
-                crate::units::angular::Degrees::new(0.0),
-                SearchOpts::default(),
-            );
-            cuts.extend(horizon.iter().flat_map(|p| [p.start, p.end]));
+            let up = prepared.ephemeris.target_above(target, Degrees::new(0.0));
+            cuts.extend(up.iter().flat_map(|p| [p.start, p.end]));
         }
         TargetDirection::Horizontal(_) => {}
     }
@@ -301,15 +292,6 @@ fn zodiacal_regime(beta: f64, relative: f64, noll: [bool; 2]) -> ([i32; 3], [boo
     (cell, noll)
 }
 
-pub(crate) fn contains_time(
-    periods: &[TimePeriod<ModifiedJulianDate>],
-    time: ModifiedJulianDate,
-) -> bool {
-    periods
-        .iter()
-        .any(|period| period.start <= time && time <= period.end)
-}
-
 pub(super) fn threshold_windows(
     prepared: &PreparedThresholdQuery,
 ) -> Vec<TimePeriod<ModifiedJulianDate>> {
@@ -360,17 +342,6 @@ fn collect_internal_boundaries(
             boundaries.push(boundary);
         }
     }
-}
-
-/// Whether airglow is evaluated at an instant of the search.
-///
-/// The edges of a night are outside it, as in [`airglow::temporal::is_airglow_night`].
-pub(crate) fn is_night(prepared: &PreparedThresholdQuery, time: ModifiedJulianDate) -> bool {
-    prepared.night_periods.as_ref().is_none_or(|nights| {
-        nights
-            .iter()
-            .any(|night| night.start < time && time < night.end)
-    })
 }
 
 #[cfg(test)]

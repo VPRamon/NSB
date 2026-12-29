@@ -52,7 +52,8 @@ impl BoundOutcome {
 /// Only two proofs are currently admitted:
 /// - cached constant Starlight is exactly the same scalar added by
 ///   evaluate_integrated (equatorial targets without propagation only);
-/// - the prepared evaluator skips Moonlight outside its closed visibility set.
+/// - there is no Moonlight while the Moon is down. The search for its rises and sets
+///   loses none that lasts a millisecond.
 ///
 /// Dynamic (horizontal) Starlight has no whole-interval constant certificate:
 /// HEALPix nearest-pixel jumps make a smooth enclosure invalid, and adaptive
@@ -60,8 +61,8 @@ impl BoundOutcome {
 /// [`BoundOutcome::Unsupported`] rather than a false enclosure.
 ///
 /// No interpolation, geometry, sum rounding, or new physical assumptions are
-/// involved. This certifies the prepared planning signal, conditional on the
-/// existing Siderust visibility partitions, not independently the true sky.
+/// involved. This certifies the prepared planning signal, not independently the
+/// true sky.
 /// Airglow still validates inputs outside night, so it cannot use a zero shortcut.
 pub(super) fn prepared_bounds(
     prepared: &PreparedThresholdQuery,
@@ -84,7 +85,7 @@ pub(super) fn prepared_bounds(
         let Some(visible) = &prepared.moon_visible_periods else {
             return Ok(BoundOutcome::Unsupported);
         };
-        // Touching a boundary is an overlap: contains_time is inclusive.
+        // Touching a boundary is an overlap: it is known to some microseconds.
         if visible
             .iter()
             .any(|p| p.start <= window.start && window.end <= p.end)

@@ -295,7 +295,7 @@ impl AirglowCalibrationProfile {
             let now = AirglowMoment {
                 time,
                 solar_radio_flux: SolarFluxUnits::new(o.solar_flux_sfu),
-                night: is_airglow_night(SunPosition::at(jd).seen_from(d.observer(), jd)),
+                night: is_airglow_night(SunPosition::at(jd).seen_from(&orientation)),
             };
             let x = Airglow::with_shared_continuum(d.observer(), std::sync::Arc::clone(&continuum))
                 .with_atmosphere(atmosphere)

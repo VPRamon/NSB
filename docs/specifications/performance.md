@@ -43,8 +43,10 @@ performance of every future release.
   repeat the series within the rounding of the series.
 - One evaluation finds the direction of its target once. Every component receives that
   direction, and what depends only on the place is prepared before a search.
-- Astronomical event finding remains in Siderust. Adaptive fits require
-  authoritative validation and cannot substitute for interval certificates.
+- The search for rises and sets steps over the time in which an altitude cannot change
+  its sign. A faster search must keep that guarantee.
+- Adaptive fits require authoritative validation and cannot substitute for interval
+  certificates.
 
 ## General benchmark commands
 

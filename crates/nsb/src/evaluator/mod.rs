@@ -26,7 +26,6 @@ pub use metadata::{
     BandDiagnostic, ComponentCalibrationStatus as CalibrationStatus, NsbComponentMetadata,
 };
 pub(crate) use orientation::{Orientation, Sight};
-pub(crate) use target::horizontal_position;
 pub use target::{HorizontalTarget, TargetDirection};
 pub(crate) use types::validate_geometry;
 pub use types::{

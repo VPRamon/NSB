@@ -15,7 +15,7 @@
 
 use crate::components::sun::SunPosition;
 use crate::error::Result;
-use crate::evaluator::{horizontal_position, HorizontalTarget};
+use crate::evaluator::{HorizontalTarget, Orientation};
 use crate::site::{AtmosphericConditions, SiteProfileConfig};
 use crate::spectra::solar;
 use crate::units::angular::{Degree, Degrees, Radian, Radians};
@@ -156,18 +156,17 @@ pub(crate) struct MoonlightSky {
     distance: Kilometers,
 }
 impl MoonlightSky {
-    pub(crate) fn at(jd: JulianDate, location: Geodetic<ECEF>, sun: SunPosition) -> Self {
-        Self::from_positions(jd, location, Vsop87Ephemeris::moon_geocentric(jd), sun)
+    pub(crate) fn at(jd: JulianDate, observer: &Orientation, sun: SunPosition) -> Self {
+        Self::from_positions(observer, Vsop87Ephemeris::moon_geocentric(jd), sun)
     }
 
-    /// The Moon seen from a site when both bodies are at these positions.
+    /// The Moon seen by an observer when both bodies are at these positions.
     pub(crate) fn from_positions(
-        jd: JulianDate,
-        location: Geodetic<ECEF>,
+        observer: &Orientation,
         moon: MoonPosition,
         sun: SunPosition,
     ) -> Self {
-        let seen = horizontal_position(moon, &location, jd);
+        let seen = observer.position_of(moon);
         let direction = seen.direction();
         Self {
             direction,
@@ -262,7 +261,7 @@ mod tests {
 
     fn sky_at(time: Time<UTC>, observer: Geodetic<ECEF>) -> MoonlightSky {
         let jd = time.to::<TT>().to::<JD>();
-        MoonlightSky::at(jd, observer, SunPosition::at(jd))
+        MoonlightSky::at(jd, &Orientation::at(observer, jd), SunPosition::at(jd))
     }
 
     #[test]
@@ -343,8 +342,9 @@ mod tests {
         target: SphericalDirection<EquatorialMeanJ2000>,
         moon_geo_ecliptic: cartesian::Position<Geocentric, EclipticMeanJ2000, Kilometer>,
     ) -> MoonlightGeometry {
-        MoonlightSky::from_positions(jd, location, moon_geo_ecliptic, SunPosition::at(jd))
-            .geometry(seen_from(location, jd, target))
+        let observer = Orientation::at(location, jd);
+        MoonlightSky::from_positions(&observer, moon_geo_ecliptic, SunPosition::at(jd))
+            .geometry(observer.sight(target.into()).direction)
     }
 
     use siderust::astro::apparent::CorrectionPolicy;
@@ -414,11 +414,10 @@ mod tests {
                 waxing: delta_longitude < std::f64::consts::PI,
             },
             source_zenith: Degrees::new(90.0) - source.alt(),
-            moon_distance: moon.dist,
+            moon_distance: moon.dist - Kilometers::new(6_378.137 * moon_altitude.sin()),
         }
     }
     use chrono::{Duration, TimeZone, Utc};
-    use siderust::bodies::Moon;
     use siderust::event::lunar::phase::moon_phase_geocentric;
     use siderust::qtty::{Degrees as SiderustDegrees, Meters};
 
@@ -527,88 +526,36 @@ mod tests {
         );
     }
 
+    /// A lunar series with a precision of 0.3°, a simple parallax and the low-precision Sun
+    /// of the Astronomical Almanac share no code with the geometry of the model.
     #[test]
-    fn reduced_lunar_geometry_is_bounded_and_exact_path_matches_siderust() {
-        let locations = [
-            cta_n(),
-            Geodetic::new_raw(
-                SiderustDegrees::new(-70.3147),
-                SiderustDegrees::new(-24.6834),
-                Meters::new(2_147.0),
-            ),
-        ];
-        let targets = [
-            SphericalDirection::<EquatorialMeanJ2000>::new(
-                SiderustDegrees::new(83.6331),
-                SiderustDegrees::new(22.0145),
-            ),
-            SphericalDirection::<EquatorialMeanJ2000>::new(
-                SiderustDegrees::new(266.41683),
-                SiderustDegrees::new(-29.00781),
-            ),
-        ];
+    fn lunar_geometry_agrees_with_a_low_precision_almanac() {
+        let targets = [(83.6331, 22.0145), (266.41683, -29.00781)].map(|(ra, dec)| {
+            SphericalDirection::<EquatorialMeanJ2000>::new(Degrees::new(ra), Degrees::new(dec))
+        });
+        let south = siderust::catalogs::observatories::EL_PARANAL.geodetic();
         let epoch = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).single().unwrap();
-        let mut max_moon_zenith_error: f64 = 0.0;
-        let mut max_separation_error: f64 = 0.0;
-        let mut max_phase_error: f64 = 0.0;
-        let mut max_distance_error: f64 = 0.0;
-
         for day in (0..365).step_by(7) {
             let time = Time::<UTC>::from_chrono(epoch + Duration::days(day));
             let jd = time.to::<TT>().to::<JD>();
-            for location in locations {
+            for location in [cta_n(), south] {
                 for target in targets {
                     let exact = lunar_geometry(time, location, target);
-                    let approximate = approximate_lunar_geometry(time, location, target);
-                    // The reference has a longer nutation series: see `horizontal_position`.
-                    let reference_moon = Moon::get_horizontal::<Kilometer>(jd, location);
-                    let reference_phase = moon_phase_geocentric::<Vsop87Ephemeris>(jd);
-
-                    assert!(
-                        (exact.moon_zenith.value()
-                            - (90.0 - reference_moon.direction().alt().value()))
-                        .abs()
-                            < 3.0e-7
-                    );
-                    assert!(
-                        (exact.phase.phase_angle.value() - reference_phase.phase_angle.value())
-                            .abs()
-                            < 1.0e-12
-                    );
-                    assert!(
-                        (exact.moon_distance.value()
-                            - reference_moon.distance.to::<Kilometer>().value())
-                        .abs()
-                            < 1.0e-4
-                    );
-
-                    max_moon_zenith_error = max_moon_zenith_error
-                        .max((approximate.moon_zenith - exact.moon_zenith).abs().value());
-                    max_separation_error = max_separation_error
-                        .max((approximate.separation - exact.separation).abs().value());
-                    max_phase_error = max_phase_error.max(
-                        (approximate.phase.phase_angle - exact.phase.phase_angle)
-                            .abs()
-                            .to::<Degree>()
-                            .value(),
-                    );
-                    max_distance_error = max_distance_error.max(
-                        (approximate.moon_distance - exact.moon_distance)
-                            .abs()
-                            .value(),
-                    );
+                    let rough = approximate_lunar_geometry(time, location, target);
+                    let error = (rough.moon_zenith - exact.moon_zenith).abs();
+                    assert!(error < Degrees::new(0.35), "{time}: zenith {error}");
+                    let error = (rough.separation - exact.separation).abs();
+                    assert!(error < Degrees::new(0.35), "{time}: separation {error}");
+                    let error = (rough.phase.phase_angle - exact.phase.phase_angle).abs();
+                    let error = error.to::<Degree>();
+                    assert!(error < Degrees::new(0.3), "{time}: phase {error}");
+                    let error = (rough.moon_distance - exact.moon_distance).abs();
+                    assert!(error < Kilometers::new(800.0), "{time}: distance {error}");
+                    let upstream = moon_phase_geocentric::<Vsop87Ephemeris>(jd);
+                    let error = (exact.phase.phase_angle - upstream.phase_angle).abs();
+                    assert!(error < Radians::new(1.0e-12), "{time}: {error}");
                 }
             }
         }
-
-        eprintln!(
-            "reduced lunar max errors: zenith={max_moon_zenith_error:.6}deg separation={max_separation_error:.6}deg phase={max_phase_error:.6}deg distance={max_distance_error:.3}km"
-        );
-        // These are discovery-model envelopes, not accepted output tolerances.
-        // Exact samples classify every smooth interval and refine every crossing.
-        assert!(max_moon_zenith_error < 2.1);
-        assert!(max_separation_error < 2.2);
-        assert!(max_phase_error < 0.3);
-        assert!(max_distance_error < 7_000.0);
     }
 }

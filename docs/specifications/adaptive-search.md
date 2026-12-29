@@ -6,15 +6,15 @@ models. In the current production build, `DEFAULT`/`ALL` includes the four
 components (bits 15) because an approved Starlight map is bundled. A build
 without an admitted bundled map retains the three-component default (bits 13);
 explicit Starlight selection requires an admitted or experimental map.
-Model formulas, spectral integration, atmospheric treatment and Siderust
-astronomical event calculations retain their scientific meaning.
+Model formulas, spectral integration and atmospheric treatment retain their
+scientific meaning.
 
 ## Responsibility boundaries
 
 | Module | Responsibility |
 | --- | --- |
 | Scientific components | Authoritative geometry, radiance, spectra and atmosphere |
-| `ephemeris` | Polynomials of the Sun, the Moon and the horizon of the observer over the window |
+| `ephemeris` | Polynomials of the Sun, the Moon and the horizon of the observer over the window; when they rise and set |
 | `prepare` | Query/context validation, model preparation and eligibility |
 | `filters` | Physical regime and calendar partitions |
 | `discovery` / `bounds` | Empirical numerical discovery / admitted strict enclosures |
@@ -38,12 +38,10 @@ calibrations; they must not be treated as generic SI conversions.
 Rust queries accept [`TargetDirection`](../../crates/nsb/src/evaluator/target.rs):
 fixed equatorial (`Direction<EquatorialMeanJ2000>`) or fixed geometric horizontal
 Alt/Az. Python and CLI equatorial inputs are ICRS and transform into that native
-type; horizontal inputs keep Alt/Az and resolve per sample time. Planning
-transforms resolved equatorial targets through `TransformFrame` before calling
-Siderust's ICRS altitude-event provider; copying RA/Dec into a differently tagged
-direction would omit frame bias. The evaluator computes altitudes from the same ICRS
-direction, so a cut at the horizon lies within the 1 ms inset of the jump that it
-marks. For horizontal Starlight, adaptive discovery
+type; horizontal inputs keep Alt/Az and resolve per sample time. The search for the
+rises and sets of a target reads the direction that every evaluation reads, so a cut at
+the horizon lies within the 1 ms inset of the jump that it marks. For horizontal
+Starlight, adaptive discovery
 inserts sampled HEALPix pixel-transition partitions before fitting smooth
 interiors. Only eligible intervals are probed, and empty eligibility skips
 partition discovery. The grid is streamed with constant sample memory and
@@ -87,8 +85,8 @@ for propagated Starlight and for horizontal targets
 (`PreparedStarlight::Dynamic`); only equatorial Starlight with
 `StarlightExtinction::None` retains that enclosure. Zodiacal geometry rotates targets into mean
 J2000 ecliptic axes shared by solar longitude. Lunar positions start
-geocentric/ecliptic, rotate to J2000 equatorial axes, and use Siderust's apparent
-topocentric and horizontal transformations. Moon/source separation uses Affn
+geocentric/ecliptic. The rotation of the observer takes them to the horizon, and the
+place of the observer is then subtracted. Moon/source separation uses Affn
 direction geometry at the same observer; lunar distance is topocentric, while the
 published phase triangle is geocentric. No tag-only center or frame substitution
 is used.
@@ -101,9 +99,11 @@ Qtty supplies the AU scale while preserving division order. An hourly full
 lunation checks all phase fields against the authoritative upstream API, including
 near-new/full Moon and both waxing conventions.
 
-The position of the Moon uses the IAU 2000B nutation, like that of a target. Siderust
-uses the longer IAU 2006A series by default. Between 1961 and 2033 both agree within
-0.001″ for the Moon, and the short one takes a tenth of the time.
+The Moon and the Sun go through the same rotation as a target. JPL Horizons gives where
+they are for an observer without air. In 144 positions of each at six observatories, the
+Moon is at most 0.0006° away from 1990 to 2028. The rotation of the Earth has no
+measurement after that, and the prediction moves the Moon by up to 0.008° in 2033. The
+Sun is up to 0.0061° away, because its aberration (0.0057°) is left out.
 
 ## Discovery
 
@@ -127,7 +127,8 @@ uses the longer IAU 2006A series by default. Between 1961 and 2033 both agree wi
 5. Refine crossings with safeguarded Illinois/secant steps and periodic
    bisection until the authoritative bracket is at most 0.1 s. Export its
    accepted side, which stays inside the threshold by at least 1e-9 of it, more than
-   the difference between a search and a point evaluation. Inclusive minimum/maximum
+   the difference between a search and a point evaluation. A period that ends at a cut,
+   where the radiance jumps, keeps 1 ms away from it. Inclusive minimum/maximum
    bands share the fit and exact cache; both final endpoints must satisfy both
    thresholds.
 6. Preserve split coordinates through physical partitions. Native UTC, Python
@@ -140,7 +141,7 @@ The series of Siderust for the Earth and the Moon (VSOP87 and ELP2000) take long
 the rest of an evaluation, and every target needs the same positions. A context
 evaluates each series once, at the nodes of Chebyshev polynomials with 12 terms, and
 the search reads the polynomials. One polynomial covers 8 days of the Earth or 4 days
-of the Moon. A context has only those that its components need.
+of the Moon. The Moon has them only when moonlight is selected.
 
 One rotation per place and instant takes the stars to the horizon of the observer
 (`evaluator::orientation`). It is the rotation of Siderust's `star_horizontal`, with
@@ -164,6 +165,20 @@ runs: the checks see a change, but they do not pin the bundle inside the upstrea
 and cannot see an update that was undone between two checks. Concurrent searches have
 the same condition. Python result validation and its lazy datetime getter additionally
 share one immutable upstream `TimeContext` for consistent civil representation.
+
+## Rises and sets
+
+The Sun filter, the nights with airglow, the moonrises and the visibility of a target
+come from one search on these polynomials. It cannot lose a rise or a set, because the
+speed of an altitude has a limit. The Earth turns 361° per day, and less counts for an
+observer or a target near a pole. The motion of the Moon adds up to 16° and its parallax
+up to 7°. An altitude 10° above its limit therefore keeps its sign for at least half an
+hour, and the search steps over that time. Near the limit the steps shrink to one
+millisecond, so only a change of sign shorter than that can go unseen. One year of one
+body takes about 4 ms.
+
+Whether the Moon is up and whether there is airglow is decided at each instant from the
+same positions. The rises and sets only cut the search, because the radiance jumps there.
 
 ## Resource bounds
 
@@ -211,14 +226,14 @@ searches return explicit errors; no partial schedule is published as complete.
 Adaptive discovery has an empirical resolved-model contract. Agreement at fit
 nodes is not a continuous-time enclosure. Arbitrarily hidden sub-node events
 remain possible; local extremum searches assume a resolved unimodal basin.
-Physical partition correctness is conditional on the existing astronomical event
-calculations and represented branch boundaries. The validation corpus provides
-observed scientific coverage, not universal mathematical completeness.
+Physical partition correctness is conditional on the represented branch boundaries. The
+validation corpus provides observed scientific coverage, not universal mathematical
+completeness.
 
 Strict certified methods reuse the same orchestration and accept only sound
 whole-interval enclosures. They remain useful for the empty sum, the cached
-Starlight scalar without atmospheric propagation, and Moon-down interiors where the prepared evaluator skips
-Moonlight. Inclusive Moon visibility edges cannot be certified as zero.
+Starlight scalar without atmospheric propagation, and the time when the Moon is down.
+An interval that touches a moonrise or a moonset cannot be certified as zero.
 Active Zodiacal, Airglow and either Moon model lack validated temporal envelopes
 and return `Unsupported`; sampling never substitutes for proof. No second
 certificate search engine is maintained.

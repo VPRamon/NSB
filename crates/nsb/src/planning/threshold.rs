@@ -8,14 +8,13 @@ use super::types::{
     PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery,
     ThresholdQueryResult,
 };
-use crate::components::airglow::AirglowMoment;
+use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
 use crate::components::moonlight::MoonlightSky;
 use crate::error::Result;
 use crate::evaluator::{ComponentMask, NsbEvaluator};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::ModifiedJulianDate;
 use std::cell::LazyCell;
-use tempoch::JD;
 
 pub(crate) fn evaluate_integrated(
     evaluator: &NsbEvaluator,
@@ -63,23 +62,16 @@ pub(crate) fn evaluate_integrated(
         let now = AirglowMoment {
             time,
             solar_radio_flux,
-            night: super::filters::is_night(prepared, mjd_tt),
+            night: is_airglow_night(sun.seen_from(&orientation)),
         };
         total += airglow.compute_integrated(now, sight.direction.alt())?;
     }
     if prepared.components.contains(ComponentMask::MOON) {
-        let moon_visible = prepared
-            .moon_visible_periods
-            .as_ref()
-            .is_none_or(|periods| super::filters::contains_time(periods, mjd_tt));
-        if moon_visible {
-            let moon = prepared.ephemeris.moon(mjd_tt);
-            let sky =
-                MoonlightSky::from_positions(mjd_tt.to::<JD>(), prepared.observer, moon, *sun);
-            total += evaluator
-                .evaluate_moonlight(prepared.observer, sight.direction, &sky)?
-                .integrated;
-        }
+        let moon = prepared.ephemeris.moon(mjd_tt);
+        let sky = MoonlightSky::from_positions(&orientation, moon, *sun);
+        total += evaluator
+            .evaluate_moonlight(prepared.observer, sight.direction, &sky)?
+            .integrated;
     }
 
     Ok(total)
@@ -226,8 +218,8 @@ impl NsbEvaluator {
     ///
     /// This method never uses a scan fallback for discovery.
     /// Currently certificates cover Starlight without atmospheric propagation
-    /// ([`crate::StarlightExtinction::None`]), the empty sum, and Moon skipped
-    /// outside the prepared visibility set (conditional on Siderust's events).
+    /// ([`crate::StarlightExtinction::None`]), the empty sum, and intervals with
+    /// the Moon below the horizon.
     /// Propagated Starlight, active Zodiacal, Airglow and either active
     /// Moonlight model lack validated temporal envelopes and return
     /// [`crate::NsbError::Unsupported`].

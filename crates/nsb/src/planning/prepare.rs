@@ -7,10 +7,6 @@ use super::types::{PreparedStarlight, PreparedThresholdQuery, SiteWindowContext,
 use crate::components::airglow;
 use crate::error::{NsbError, Result};
 use crate::evaluator::{ComponentMask, NsbEvaluator, TargetDirection};
-use siderust::bodies::Moon as MoonBody;
-use siderust::coordinates::{spherical::direction, transform::TransformFrame};
-use siderust::event::altitude::{above_threshold as altitude_above_threshold, SearchOpts};
-use siderust::qtty::Degrees;
 use siderust::time::{intersect_periods, Interval as TimePeriod, ModifiedJulianDate};
 use std::sync::Arc;
 
@@ -44,43 +40,22 @@ pub(crate) fn prepare_site_context(
     tt_window: TimePeriod<ModifiedJulianDate>,
 ) -> Result<SiteWindowContext> {
     let time_data = tempoch::time_data_status();
-    let ephemeris = Arc::new(WindowEphemeris::new(
-        tt_window,
-        query.observer,
-        query.components,
-    ));
+    let ephemeris = WindowEphemeris::new(tt_window, query.observer, query.components);
+    let sun_filter_periods = match query.sun_altitude_ceiling {
+        Some(ceiling) => ephemeris.sun_below(ceiling),
+        None => vec![tt_window],
+    };
     let uses_airglow = query.components.contains(ComponentMask::AIRGLOW);
-    let uses_moon = query.components.contains(ComponentMask::MOON);
     // Under a low enough ceiling there is airglow whenever the search looks.
     let needs_nights = uses_airglow
         && query
             .sun_altitude_ceiling
-            .is_none_or(|sun_max| sun_max > airglow::temporal::HIGHEST_SUN);
-    let prepare_nights = || {
-        needs_nights
-            .then(|| airglow::temporal::airglow_nights_for_window(tt_window, query.observer))
-    };
-    let prepare_sun_filter = || match query.sun_altitude_ceiling {
-        Some(sun_max) => {
-            airglow::temporal::sun_below_threshold_periods(tt_window, query.observer, sun_max)
-        }
-        None => vec![tt_window],
-    };
-    let prepare_moon = || {
-        uses_moon.then(|| {
-            altitude_above_threshold(
-                &MoonBody,
-                &query.observer,
-                tt_window,
-                Degrees::new(0.0),
-                SearchOpts::default(),
-            )
-        })
-    };
-    let (sun_filter_periods, (night_periods, moon_visible_periods)) =
-        rayon::join(prepare_sun_filter, || {
-            rayon::join(prepare_nights, prepare_moon)
-        });
+            .is_none_or(|ceiling| ceiling > airglow::temporal::HIGHEST_SUN);
+    let night_periods = needs_nights.then(|| ephemeris.sun_below(airglow::temporal::HIGHEST_SUN));
+    let moon_visible_periods = query
+        .components
+        .contains(ComponentMask::MOON)
+        .then(|| ephemeris.moon_up());
     let airglow_model = uses_airglow.then(|| evaluator.airglow_at(query.observer));
     let solar_activity_cache = uses_airglow
         .then(|| {
@@ -93,7 +68,7 @@ pub(crate) fn prepare_site_context(
     Ok(SiteWindowContext {
         evaluator_identity: Arc::clone(evaluator.identity()),
         time_data,
-        ephemeris,
+        ephemeris: Arc::new(ephemeris),
         observer: query.observer,
         window: query.window,
         components: query.components,
@@ -147,7 +122,7 @@ pub(crate) fn prepare_target_threshold(
     query: &ThresholdQuery,
 ) -> Result<PreparedThresholdQuery> {
     let starlight = prepare_starlight(evaluator, query)?;
-    let target_visible_periods = target_visible_periods(query, context.tt_window)?;
+    let target_visible_periods = target_visible_periods(query, context);
     let candidate_windows =
         intersect_periods(context.sun_filter_periods.as_ref(), &target_visible_periods);
     let prepared = PreparedThresholdQuery {
@@ -186,36 +161,19 @@ fn prepare_starlight(
     })
 }
 
-/// Target altitude eligibility over the search window.
-///
-/// Fixed equatorial targets use Siderust ICRS altitude-event periods. Fixed
-/// horizontal targets have constant altitude, so the filter is all-or-nothing
-/// for the whole TT window (equality at the floor remains eligible).
+/// When the target is above its floor.
 fn target_visible_periods(
     query: &ThresholdQuery,
-    tt_window: TimePeriod<ModifiedJulianDate>,
-) -> Result<Vec<TimePeriod<ModifiedJulianDate>>> {
-    let Some(target_min) = query.target_altitude_floor else {
-        return Ok(vec![tt_window]);
-    };
-    match query.target {
-        TargetDirection::Equatorial(target) => {
-            let target_dir: direction::ICRS = target.to_frame();
-            Ok(altitude_above_threshold(
-                &target_dir,
-                &query.observer,
-                tt_window,
-                target_min,
-                SearchOpts::default(),
-            ))
+    context: &SiteWindowContext,
+) -> Vec<TimePeriod<ModifiedJulianDate>> {
+    match (query.target, query.target_altitude_floor) {
+        (TargetDirection::Equatorial(target), Some(floor)) => {
+            context.ephemeris.target_above(target, floor)
         }
-        TargetDirection::Horizontal(direction) => {
-            let alt = direction.alt();
-            if alt >= target_min {
-                Ok(vec![tt_window])
-            } else {
-                Ok(Vec::new())
-            }
+        // A horizontal target does not move.
+        (TargetDirection::Horizontal(direction), Some(floor)) if direction.alt() < floor => {
+            Vec::new()
         }
+        _ => vec![context.tt_window],
     }
 }

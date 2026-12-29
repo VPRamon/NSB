@@ -607,5 +607,28 @@ where
         }
     }
     coalesce_periods(&mut periods);
+    keep_off_cuts(&mut periods, windows);
     Ok((periods, total))
+}
+
+/// Move the edges that lie on a cut between two physical intervals into their period.
+///
+/// A period ends at a cut when the radiance jumps there. The cut is known to some
+/// microseconds, so a point evaluation could find its edge after the jump.
+fn keep_off_cuts(periods: &mut Vec<Interval<Mjd>>, windows: &[Interval<Mjd>]) {
+    let inset = siderust::qtty::Days::new(INSET);
+    let is_cut = |edge: Mjd| {
+        windows
+            .binary_search_by(|window| window.start.partial_cmp(&edge).expect("finite instants"))
+            .is_ok_and(|next| next > 0 && windows[next - 1].end == edge)
+    };
+    periods.retain_mut(|period| {
+        if is_cut(period.start) {
+            period.start += inset;
+        }
+        if is_cut(period.end) {
+            period.end -= inset;
+        }
+        period.start < period.end
+    });
 }

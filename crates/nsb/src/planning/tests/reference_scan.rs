@@ -5,7 +5,7 @@
 //! uses millisecond roots and one-sided physical partition endpoints.
 use super::intervals::tt_mjd_to_utc_time;
 use super::types::PreparedThresholdQuery;
-use crate::components::airglow::AirglowMoment;
+use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
 use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
 use crate::evaluator::Orientation;
@@ -250,20 +250,14 @@ pub(crate) fn evaluate_integrated(
         let now = AirglowMoment {
             time,
             solar_radio_flux,
-            night: super::filters::is_night(prepared, mjd_tt),
+            night: is_airglow_night(sun.seen_from(&orientation)),
         };
         total += airglow.compute_integrated(now, sight.direction.alt())?;
     }
     if prepared.components.contains(ComponentMask::MOON) {
-        let moon_visible = prepared
-            .moon_visible_periods
-            .as_ref()
-            .is_none_or(|periods| super::filters::contains_time(periods, mjd_tt));
-        if moon_visible {
-            let sky = MoonlightSky::at(jd, observer, sun);
-            let out = evaluator.evaluate_moonlight(observer, sight.direction, &sky)?;
-            total += out.integrated;
-        }
+        let sky = MoonlightSky::at(jd, &orientation, sun);
+        let out = evaluator.evaluate_moonlight(observer, sight.direction, &sky)?;
+        total += out.integrated;
     }
 
     Ok(total)

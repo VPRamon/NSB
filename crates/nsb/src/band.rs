@@ -208,7 +208,7 @@ impl NsbEvaluator {
             let now = AirglowMoment {
                 time: query.time,
                 solar_radio_flux: solar.value,
-                night: is_airglow_night(sun.seen_from(observer, jd)),
+                night: is_airglow_night(sun.seen_from(&orientation)),
             };
             let value = self.airglow_at(observer).compute_band(
                 now,
@@ -219,7 +219,7 @@ impl NsbEvaluator {
             emit(BandContribution::Airglow(value, &solar));
         }
         if query.components.contains(ComponentMask::MOON) {
-            let sky = MoonlightSky::at(jd, observer, *sun);
+            let sky = MoonlightSky::at(jd, &orientation, *sun);
             let value = self.evaluate_moonlight_band(observer, sight.direction, &sky, band)?;
             total += value;
             emit(BandContribution::Moon(value));

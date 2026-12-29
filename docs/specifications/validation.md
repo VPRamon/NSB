@@ -16,6 +16,7 @@ observations, and sanity envelopes. A broad envelope is not external validation.
 | Component sum | `end_to_end_validation.rs` | ph cm⁻² ns⁻¹ sr⁻¹, 300–650 nm | `1e-12 * max(total,1)` | Implementation error |
 | Window classification | sampled public evaluator curve | typed radiance and UTC | classification identity | Implementation error |
 | Event boundaries | independent Siderust interval intersection | UTC seconds | 120 s | Implementation error/upstream refinement |
+| Position of the Moon and the Sun | JPL Horizons, eleven positions at six observatories from 1993 to 2025, without refraction | degrees | 0.001 for the Moon; 0.007 for the Sun, whose aberration is left out | Implementation error |
 | Zodiacal table | Leinert et al. (1998), Tables 16 and 17 | S10 at 500 nm | exact at every published value | Implementation error |
 | Noll extinction | numeric formula fixture | dimensionless transmission | `1e-12` absolute | Implementation error |
 | KS91 full Moon | `external_reference_cases.csv` citing PASP 103, 1033 | approximate Johnson V mag arcsec⁻² | 0.7 mag | Model choice |
@@ -36,8 +37,8 @@ event work:
 - Sun-altitude and target-visible periods define candidate windows;
 - nights, with the Sun more than 10° below the horizon, decide when airglow is
   evaluated;
-- Moon-up periods skip moonlight evaluation only when the Moon is below the
-  horizon by the same Siderust event machinery used elsewhere.
+- moonrises and moonsets are edges too, because moonlight jumps there. Whether the
+  Moon is up is decided at each instant.
 
 These intervals are search acceleration, not replacement science. When a sample
 or crossing is evaluated inside a relevant interval, NSB calls the exact
@@ -46,9 +47,9 @@ night, at PALACE hour changes and at Moon-visibility boundaries before adaptive
 search, so no smoothness assumption crosses a physical regime boundary. An
 interval that the adaptive search cannot resolve is an error; there is no scan
 fallback (see the [adaptive search contract](adaptive-search.md)). Boundary
-refinements remain bounded by the documented event/crossing tolerance; changes
+refinements remain bounded by the documented crossing tolerance; changes
 larger than that are treated as implementation defects unless a reviewed
-upstream event-refinement change explains them.
+change of a model explains them.
 
 ## Independent reference fixture
 

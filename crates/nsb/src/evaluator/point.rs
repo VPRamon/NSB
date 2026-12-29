@@ -83,7 +83,7 @@ pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<N
         let now = AirglowMoment {
             time,
             solar_radio_flux: solar.value,
-            night: is_airglow_night(sun.seen_from(observer, jd)),
+            night: is_airglow_night(sun.seen_from(&orientation)),
         };
         let out = evaluator
             .airglow_at(observer)
@@ -128,7 +128,7 @@ pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<N
         });
     }
     if query.components.contains(ComponentMask::MOON) {
-        let sky = MoonlightSky::at(jd, observer, *sun);
+        let sky = MoonlightSky::at(jd, &orientation, *sun);
         let out = evaluator.evaluate_moonlight(observer, sight.direction, &sky)?;
         total += out.integrated;
         b_total += out.b_flux_s10;

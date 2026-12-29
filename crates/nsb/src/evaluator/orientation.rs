@@ -9,10 +9,12 @@ use siderust::astro::earth_rotation::jd_ut1_from_tt_eop;
 use siderust::astro::nutation::nutation_iau2000b;
 use siderust::astro::precession::precession_nutation_matrix;
 use siderust::astro::sidereal::gast_iau2006;
-use siderust::coordinates::cartesian::Direction;
-use siderust::coordinates::frames::{EquatorialMeanJ2000, Horizontal, ICRS};
+use siderust::coordinates::cartesian::{Direction, Position};
+use siderust::coordinates::centers::{Geocentric, Topocentric};
+use siderust::coordinates::frames::{EclipticMeanJ2000, EquatorialMeanJ2000, Horizontal, ICRS};
+use siderust::coordinates::spherical;
 use siderust::coordinates::transform::{AstroContext, TransformFrame};
-use siderust::qtty::{Radian, Radians};
+use siderust::qtty::{LengthUnit, Meter, Meters, Radian, Radians};
 use siderust::time::JulianDate;
 
 /// Turns of the Earth among the stars in one day of UT1 (IAU 2000 Resolution B1.8).
@@ -28,6 +30,9 @@ const TURNS_PER_DAY: f64 = 1.002_737_811_911_354_5;
 pub(crate) struct Orientation {
     /// From the axes of the ICRS to south, east and zenith.
     rotation: Rotation3,
+    observer: Observer,
+    /// The observer from the centre of the Earth, towards south, east and zenith.
+    place: [Meters; 3],
 }
 
 impl Orientation {
@@ -40,11 +45,18 @@ impl Orientation {
         // Sidereal time takes the date as one number, which has a resolution of 40 µs.
         let rest = ut1 - tempoch::JulianDate::new(ut1.raw().value());
         let greenwich = greenwich + Radians::FULL_TURN * (TURNS_PER_DAY * rest.value());
-        let meridian = greenwich + observer.lon.to::<Radian>();
+        // From the axes that turn with the Earth to those of the horizon.
         let from_pole = Radians::QUARTER_TURN - observer.lat.to::<Radian>();
+        let horizon = Rotation3::ry(-from_pole) * Rotation3::rz(-observer.lon.to::<Radian>());
         Self {
-            rotation: Rotation3::ry(-from_pole) * Rotation3::rz(-meridian) * equator_of_date,
+            rotation: horizon * Rotation3::rz(-greenwich) * equator_of_date,
+            observer,
+            place: horizon * *observer.to_cartesian::<Meter>().as_array(),
         }
+    }
+
+    pub(crate) fn observer(&self) -> &Observer {
+        &self.observer
     }
 
     /// The matrix by rows. Its elements are smooth functions of time.
@@ -56,10 +68,11 @@ impl Orientation {
         ]
     }
 
-    /// The opposite of [`Self::elements`], also for a matrix with small errors.
-    pub(crate) fn from_elements([a, b, c, d, e, f, g, h, i]: [f64; 9]) -> Self {
+    /// The same observer when the matrix has these elements, also with small errors.
+    pub(crate) fn with_elements(self, [a, b, c, d, e, f, g, h, i]: [f64; 9]) -> Self {
         Self {
             rotation: Rotation3::from_matrix_unchecked([[a, b, c], [d, e, f], [g, h, i]]),
+            ..self
         }
     }
 
@@ -83,7 +96,23 @@ impl Orientation {
         }
     }
 
-    fn direction_of(&self, target: Target) -> HorizontalTarget {
+    /// Where the observer sees a body of the solar system, without refraction.
+    ///
+    /// The body is where it was at this instant: the time of its light is left out.
+    pub(crate) fn position_of<U: LengthUnit>(
+        &self,
+        body: Position<Geocentric, EclipticMeanJ2000, U>,
+    ) -> spherical::Position<Topocentric, Horizontal, U> {
+        let body: Position<Geocentric, ICRS, U> = body.to_frame();
+        let [south, east, up] = self.rotation * *body.as_array();
+        let [to_south, to_east, to_up] = self.place.map(|length| length.to::<U>());
+        let from_observer = [to_south - south, east - to_east, up - to_up];
+        Position::<Topocentric, Horizontal, U>::from_array(self.observer, from_observer)
+            .to_spherical()
+    }
+
+    /// Altitude and azimuth of a target, without refraction.
+    pub(crate) fn direction_of(&self, target: Target) -> HorizontalTarget {
         let star: Direction<ICRS> = target.to_cartesian().to_frame();
         let [south, east, up] = self.rotation.apply_array(star.as_array());
         Direction::<Horizontal>::from_array([-south, east, up]).to_spherical()
@@ -109,16 +138,18 @@ pub(crate) struct Sight {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::sun::SunPosition;
     use crate::DEG;
     use siderust::catalogs::observatories::{EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS};
     use siderust::coordinates::frames::EquatorialTrueOfDate;
     use siderust::coordinates::spherical::{direction, Direction as SphericalDirection};
     use siderust::coordinates::transform::SphericalDirectionAstroExt;
+    use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
     use siderust::event::altitude::AltitudeProvider;
     use siderust::event::horizontal::star_horizontal;
-    use siderust::qtty::{Degree, Meters};
+    use siderust::qtty::{Days, Degree, Meters};
     use siderust::time::ModifiedJulianDate;
-    use tempoch::JD;
+    use tempoch::{JD, TT, UTC};
 
     /// Times from 1961 to 2033 and directions over the whole sky.
     fn cases() -> impl Iterator<Item = (Observer, ModifiedJulianDate, Target)> {
@@ -183,6 +214,58 @@ mod tests {
             let expected = HorizontalTarget::new(altitude * DEG, azimuth * DEG);
             let separation = expected.angular_separation(&seen).value();
             assert!(separation < 5.0e-7, "{date}: {separation}");
+        }
+    }
+
+    /// Azimuth and altitude without refraction from JPL Horizons (DE441), retrieved on
+    /// 2026 December 26. Credit: NASA/JPL Solar System Dynamics,
+    /// <https://ssd.jpl.nasa.gov/horizons>.
+    #[test]
+    fn the_moon_and_the_sun_are_where_horizons_puts_them() {
+        let site = |lon: f64, lat: f64, height: f64| {
+            Observer::new(lon * DEG, lat * DEG, Meters::new(height))
+        };
+        let dome_c = site(123.35, -75.1, 3_233.0);
+        let gamsberg = site(16.5003, -23.2717, 1_800.0);
+        let mauna_kea = site(-155.4681, 19.8260, 4_205.0);
+        let paranal = site(-70.4045, -24.6272, 2_635.0);
+        let roque = site(-17.8925, 28.7543, 2_396.0);
+        // Universal time as a modified Julian date.
+        let moon = [
+            (dome_c, 49_967.656_985, 338.158_86, 21.874_71),
+            (site(0.0, 0.0, 0.0), 50_659.236_647, 65.919_64, 40.358_10),
+            (roque, 52_042.080_970, 126.658_31, 13.966_56),
+            (gamsberg, 52_733.345_632, 67.402_74, 14.110_96),
+            (mauna_kea, 54_808.454_617, 274.839_24, 20.872_73),
+            (paranal, 57_574.869_263, 310.038_46, 30.707_14),
+            (roque, 59_649.978_248, 278.077_97, 49.753_47),
+            (paranal, 61_032.822_572, 353.725_30, 83.916_68),
+        ];
+        let sun = [
+            (paranal, 49_275.981_323, 254.899_47, -10.993_65),
+            (roque, 51_350.090_308, 16.189_08, -36.044_49),
+            (gamsberg, 60_341.242_910, 102.193_56, 16.155_87),
+        ];
+        let error = |(observer, date, azimuth, altitude), see: &dyn Fn(&_, _) -> _| {
+            let date = tempoch::ModifiedJulianDate::<UTC>::try_new(Days::new(date)).unwrap();
+            let time = date.to::<TT>().to::<JD>();
+            let seen: HorizontalTarget = see(&Orientation::at(observer, time), time);
+            let expected = HorizontalTarget::new(altitude * DEG, azimuth * DEG);
+            expected.angular_separation(&seen)
+        };
+        for case in moon {
+            let error = error(case, &|observer: &Orientation, time| {
+                let moon = Vsop87Ephemeris::moon_geocentric(time);
+                observer.position_of(moon).direction()
+            });
+            assert!(error < 0.001 * DEG, "Moon, {}: {error}", case.1);
+        }
+        for case in sun {
+            // Aberration, which is left out, moves the Sun by 20.5″ (0.0057°).
+            let error = error(case, &|observer: &Orientation, time| {
+                SunPosition::at(time).seen_from(observer)
+            });
+            assert!(error < 0.007 * DEG, "Sun, {}: {error}", case.1);
         }
     }
 
