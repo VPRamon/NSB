@@ -94,7 +94,7 @@ checksum-pinned approvals and historical evaluated revisions are preserved.
 
 Experimental single/multiple scattering remains opt-in. Generic Airglow model
 admission and independent CTAO calibration are not implied by a registry migration.
-Retain the component [Moonlight](../nsb_components/moonlight/scattering-column-correction.md),
+Retain the component [Moonlight](../nsb_components/moonlight/README.md),
 [Zodiacal](../nsb_components/zodiacal/noll-equation-correction.md),
 [model maturity](model-maturity.md) and [validation](validation.md) caveats.
 

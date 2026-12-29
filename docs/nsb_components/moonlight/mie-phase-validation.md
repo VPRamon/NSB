@@ -7,16 +7,9 @@ phase-function table for the Jones et al. (2013) scattered-moonlight runtime.
 The runtime grid is NSB-owned; the ESO-lineage `mie_m15s1.dat` bytes are neither
 an input nor a generation target.
 
-The runtime keeps aerosol optical depth and angular redistribution separate:
-
-```text
-scatter = tau_R P_R(theta) + tau_M(lambda) JONES_MIE_WEIGHT P_M(theta, lambda)
-```
-
-`tau_M` therefore remains the site-profile extinction law. This product only
-supplies `P_M`; it does not encode aerosol column density or optical depth.
-The multiple-scattering correction is a separate multiplicative
-table and is tracked for replacement in #217.
+The grid supplies the angular redistribution of a single scattering event.
+The site profile sets the optical depth. See the [runtime calculation](README.md)
+for how NSB combines molecular and aerosol scattering.
 
 ## Published assumptions and independent choices
 
@@ -66,13 +59,10 @@ independently checks the resulting grid using trapezoidal quadrature of
 `P(theta) sin(theta)` at the native angle nodes. This is not the exact
 solid-angle integral of the runtime piecewise-linear `P(theta)` interpolant.
 The latter has a measured maximum relative normalization deviation of
-`1.685e-4` (about 0.017%); see `scattering-column-correction.md`.
+`1.685e-4` (about 0.017%).
 
-The runtime Rayleigh phase integrates to one. The inherited aerosol coefficient
-`JONES_MIE_WEIGHT = 0.05` was defined against the raw 4-pi-normalized Mie table.
-With `p_M = P_M/(4*pi)`, its equivalent empirical weight is `4*pi*0.05`,
-about 0.6283. Making this convention explicit preserves the coefficient product;
-it neither retunes the model nor changes the admitted data.
+NSB divides the tabulated phase by 4π for a probability density per steradian.
+The aerosol single-scattering albedo is 0.97.
 
 ## Numerical grid and integration
 
@@ -152,27 +142,10 @@ The discrepancy is expected because the reference solver details, radius
 cutoffs, refractive-index treatment, normalization processing, and exact bytes'
 provenance are not fully documented. No generator input was changed in response.
 
-## Jones 2013 end-to-end impact
-
-Using the same `main` solar spectrum, optical-depth code, empirical
-`JONES_MIE_WEIGHT`, and reference multiple-scattering table, the admitted
-artifact produces these regression outputs:
-
-| Separation | integrated 300--650 nm | B diagnostic | V diagnostic |
-|---:|---:|---:|---:|
-| 97.523 deg | 0.09807135342489255 | 81.15667280395974 | 23.99613366393292 |
-| 4.000 deg | 0.25448852391269283 | 263.7537714985368 | 111.0051406728119 |
-| 52.216 deg | 0.08025208520210352 | 72.16654291788724 | 23.77908352554552 |
-
-These values are pinned by the runtime regression test; no retuning of
-`JONES_MIE_WEIGHT` is performed.
-
 ## Integration policy and limitations
 
-Issue #217 now consumes this exact aerosol configuration and phase-grid hash to
-generate `moonlight_multiscatter_nsb_v1.dat`. Runtime/build validation rejects a
-Mie/correction pair whose recorded identities differ. The reference correction
-table is no longer shipped.
+See the [scattering tests](README.md#numerical-validation) for the numerical
+checks of this grid in the current runtime.
 
 Spherical particles, constant real refractive index, the eight-sigma cutoff, and
 the paper's underspecified log-width notation are known limitations. Jones also

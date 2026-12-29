@@ -120,11 +120,6 @@ in turn cites Warneck & Williams (2012), using equations from Bohren & Huffman
 (1983). It contains newly calculated numeric output and no third-party table or
 solver bytes.
 
-The bundled `moonlight_multiscatter_nsb_v1.dat` is newly calculated by NSB's
-AGPL-3.0-only scalar radiative-transfer implementation from the Jones et al.
-(2013) equations and the compatible NSB Mie product. It contains no historical
-ESO correction-table bytes and no third-party solver or dataset bytes.
-
 ## Native GUI runtime dependencies
 
 The optional native `nsb-gui` workspace application uses `egui`/`eframe` and

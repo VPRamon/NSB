@@ -430,7 +430,7 @@ pub(super) fn moonlight_metadata(
             NsbComponentMetadata {
                 status: component_status_for_site_profile(site_profile),
                 provenance: Cow::Owned(format!(
-                    "Jones+2013 wavelength-resolved lunar radiance with Siderust lunar geometry; site profile {}; atmosphere: {}",
+                    "Jones+2013 wavelength-resolved lunar radiance with Siderust lunar geometry and site-dependent layered scattering; site profile {}; atmosphere: {}",
                     profile.name, profile.atmosphere_provenance
                 )),
                 validated_domain: Cow::Owned(format!(

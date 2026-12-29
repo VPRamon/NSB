@@ -17,7 +17,7 @@ fn versioned_source_configs_are_portable_and_complete() {
         (
             "moonlight-scattering.toml",
             DatasetName::MoonlightScattering,
-            3,
+            1,
         ),
     ];
     for (name, dataset, sources) in cases {

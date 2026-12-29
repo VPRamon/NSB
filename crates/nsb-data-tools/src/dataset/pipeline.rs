@@ -197,37 +197,20 @@ impl DatasetPipeline for MoonlightPipeline {
         DatasetName::MoonlightScattering
     }
 
-    fn supports_partitions(&self) -> bool {
-        true
-    }
-
     fn expected_outputs(&self) -> &'static [&'static str] {
-        &[
-            super::moonlight_mie::OUTPUT,
-            super::moonlight_multiscatter::OUTPUT,
-        ]
-    }
-
-    fn available_partitions(&self, config: &RunConfig) -> Result<Option<Vec<String>>> {
-        Ok(Some(super::moonlight_multiscatter::partitions(config)?))
+        &[super::moonlight_mie::OUTPUT]
     }
 
     fn is_build_source(&self, source_name: &str) -> bool {
-        source_name == super::moonlight_mie::OUTPUT
+        source_name == super::moonlight_mie::MODEL_SOURCE
     }
 
     fn validate_config(&self, config: &RunConfig) -> Result<()> {
-        super::moonlight_multiscatter::validate_config(config)
+        super::moonlight_mie::validate_config(config)
     }
 
-    fn build(&self, config: &RunConfig, partitions: &[String]) -> Result<Option<Vec<Artifact>>> {
-        Ok(Some(super::moonlight_multiscatter::build(
-            config, partitions,
-        )?))
-    }
-
-    fn finalize(&self, config: &RunConfig) -> Result<Option<Vec<Artifact>>> {
-        Ok(Some(super::moonlight_multiscatter::finalize(config)?))
+    fn build(&self, config: &RunConfig, _partitions: &[String]) -> Result<Option<Vec<Artifact>>> {
+        Ok(Some(super::moonlight_mie::build(config)?))
     }
 
     fn validation_gates(
@@ -235,18 +218,18 @@ impl DatasetPipeline for MoonlightPipeline {
         config: &RunConfig,
         artifacts: &[Artifact],
     ) -> Result<Vec<ValidationGate>> {
-        super::moonlight_multiscatter::validation_gates(config, artifacts)
+        super::moonlight_mie::validation_gates(config, artifacts)
     }
 
     fn output_name<'a>(&self, source_name: &'a str) -> Result<&'a str> {
         match source_name {
-            super::moonlight_mie::OUTPUT => Ok(super::moonlight_mie::OUTPUT),
+            super::moonlight_mie::MODEL_SOURCE => Ok(super::moonlight_mie::OUTPUT),
             _ => bail!("unexpected moonlight source {source_name:?}"),
         }
     }
 
     fn validate_artifact(&self, name: &str, path: &Path) -> Result<()> {
-        super::moonlight_multiscatter::validate_artifact(name, path)
+        super::moonlight_mie::validate_artifact(name, path)
     }
 }
 
@@ -276,7 +259,7 @@ mod tests {
 
         assert!(pipeline.validate_config(&config).is_err());
         assert!(pipeline.build(&config, &[]).is_err());
-        assert!(pipeline.finalize(&config).is_err());
+        assert!(pipeline.finalize(&config).unwrap().is_none());
         assert!(pipeline.validation_gates(&config, &[]).is_err());
         assert!(pipeline
             .validate_artifact("unexpected", Path::new("/does/not/matter"))
@@ -287,17 +270,11 @@ mod tests {
     fn moonlight_pipeline_routes_model_and_runtime_artifacts() {
         let pipeline = pipeline_for(DatasetName::MoonlightScattering);
         assert_eq!(pipeline.dataset(), DatasetName::MoonlightScattering);
-        assert!(pipeline.supports_partitions());
+        assert!(!pipeline.supports_partitions());
+        assert_eq!(pipeline.expected_outputs(), &[moonlight_mie::OUTPUT]);
+        assert!(pipeline.is_build_source(moonlight_mie::MODEL_SOURCE));
         assert_eq!(
-            pipeline.expected_outputs(),
-            &[
-                moonlight_mie::OUTPUT,
-                super::super::moonlight_multiscatter::OUTPUT
-            ]
-        );
-        assert!(pipeline.is_build_source(moonlight_mie::OUTPUT));
-        assert_eq!(
-            pipeline.output_name(moonlight_mie::OUTPUT).unwrap(),
+            pipeline.output_name(moonlight_mie::MODEL_SOURCE).unwrap(),
             moonlight_mie::OUTPUT
         );
         assert!(pipeline.output_name("unexpected").is_err());

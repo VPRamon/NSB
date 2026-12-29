@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `airglow-continuum` | `airglow_palace_v1.dat` | local |
 | `solar-spectrum` | `solar_spectrum.dat` | local |
-| `moonlight-scattering` | `moonlight_mie_nsb_v1.dat`, `moonlight_multiscatter_nsb_v1.dat` | local |
+| `moonlight-scattering` | `moonlight_mie_nsb_v1.dat` | local |
 | `starlight` | validated HEALPix map artifacts | local or Slurm |
 
 The supported lifecycle is `update → build → validate → publish`. `update`
@@ -56,9 +56,8 @@ repository_root = "/checkout/nsb"
 The Airglow product is reproducibly generated from the checksum-pinned PALACE
 v1.0 CC-BY-4.0 model-data archive; see the
 [PALACE runtime report](../nsb_components/airglow/validation/palace-v1-runtime-product.md).
-The moonlight Mie and multiple-scattering products are NSB-generated from the
-committed aerosol and radiative-transfer configurations; their validation
-reports record the scientific assumptions and limitations. The solar spectrum
+The Moonlight Mie grid comes from the committed aerosol configuration. The runtime
+computes repeated scattering for each atmosphere. The solar spectrum
 is generated offline from the checked-in CALSPEC file, which has CC BY 4.0 terms. See
 [its document](../nsb_components/solar-spectrum-validation.md).
 
@@ -73,8 +72,7 @@ nsb-data run status --run /shared/nsb/runs/solar-spectrum/runs/solar-spectrum/bu
 nsb-data run resume --run /shared/nsb/runs/solar-spectrum/runs/solar-spectrum/build/run.json
 ```
 
-Moonlight scattering uses the same lifecycle and publishes both the generated
-NSB-owned Mie phase grid and the multiple-scattering correction:
+Moonlight scattering uses the same lifecycle to publish the Mie phase grid.
 
 ```bash
 nsb-data dataset moonlight-scattering update --config crates/nsb-data-tools/config/moonlight-scattering.toml

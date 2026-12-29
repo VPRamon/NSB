@@ -197,4 +197,4 @@ job because full runs are long and flaky under unconstrained scope.
 - [Validation specification](../specifications/validation.md)
 - [Performance contract](../specifications/performance.md)
 - [Public API policy](public-api.md)
-- [Jones 2013 validation](../nsb_components/moonlight/jones2013-validation.md)
+- [Jones 2013 validation](../nsb_components/moonlight/README.md)

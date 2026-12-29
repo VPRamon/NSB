@@ -22,6 +22,10 @@ tag-triggered publication workflow succeeds.
   with about 28 % too many photons below 400 nm and 5 to 11 % too few above.
   Zodiacal light falls by 4.7 % and moonlight by 1.9 %, starlight rises by about 1 %,
   and a dark sky is about 1 % fainter (#164).
+- The default lunar model now calculates repeated scattering for the site and uses
+  the aerosol single-scattering albedo instead of an empirical multiplier. The
+  percentages below for aerosol changes describe the isolated profile change.
+  The offline Moonlight pipeline now builds only the Mie phase grid (#318).
 - The aerosol of the atmosphere comes from published measurements. It had an optical depth
   of 0.05 at 550 nm at every place, 1.8 times the published value for Paranal. By default
   it is now the clean continental aerosol of Hess et al. (1998) above the height of the

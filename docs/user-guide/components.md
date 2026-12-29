@@ -159,7 +159,7 @@ Two model choices are available:
 
 Atmospheric assumptions are selected through the model site profile. The Jones
 implementation and its validation limits are documented in
-[Jones 2013 moonlight](../nsb_components/moonlight/jones2013-validation.md).
+[Jones 2013 moonlight](../nsb_components/moonlight/README.md).
 
 ## Twilight
 
