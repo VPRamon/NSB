@@ -114,11 +114,11 @@ impl ZodiacalExtinction {
         zenith: Degrees,
         air: &AirColumn,
     ) -> Result<Samples> {
-        let airmass = || airmass::<Young1994>(zenith.to::<Radian>()).value();
+        let airmass = || airmass::<Young1994>(zenith.to::<Radian>());
         Ok(match self {
             Self::None => [1.0; SAMPLES],
             Self::Noll2012Approx => {
-                let path = noll_factors(reference_500).map(|factor| factor * airmass());
+                let path = noll_factors(reference_500).map(|factor| airmass() * factor);
                 noll_depths().transmission(path)
             }
             Self::DirectRayleighMie => {

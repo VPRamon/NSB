@@ -152,7 +152,7 @@ pub(crate) fn resolve_at(
     let requested_date = requested_at.date();
     match source {
         SolarActivitySource::Explicit(flux) => {
-            validate_explicit_flux(*flux)?;
+            validate_flux(*flux)?;
             Ok(ResolvedSolarActivity {
                 value: *flux,
                 record: explicit_record(requested_date, flux.value()),
@@ -177,14 +177,14 @@ pub(crate) fn resolve_at(
     }
 }
 
-fn validate_explicit_flux(flux: SolarFluxUnits) -> crate::Result<()> {
-    let value = flux.value();
-    if !value.is_finite() || value <= 0.0 {
-        return Err(crate::error::NsbError::OutOfRange(format!(
-            "explicit F10.7 must be finite and positive, got {value}"
-        )));
+pub(crate) fn validate_flux(flux: SolarFluxUnits) -> crate::Result<()> {
+    if flux.is_finite() && flux > SolarFluxUnits::new(0.0) {
+        return Ok(());
     }
-    Ok(())
+    Err(crate::error::NsbError::OutOfRange(format!(
+        "the solar radio flux (F10.7) must be finite and positive, got {} sfu",
+        flux.value()
+    )))
 }
 
 fn resolve_from_store(

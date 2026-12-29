@@ -264,8 +264,8 @@ pub struct NsbModelConfig {
 impl NsbModelConfig {
     /// Generic clear-sky planning configuration.
     ///
-    /// Airglow uses [`airglow::AirglowSelection::Automatic`]. Until the global
-    /// climatological model is admitted (#157), automatic policy resolves to the
+    /// Airglow uses [`airglow::AirglowSelection::Automatic`]. Until NSB has a global
+    /// climatological model, automatic policy resolves to the
     /// temporary PALACE Oxygen Paranal planning fallback
     /// ([`airglow::AirglowModel::ParanalPalaceOxygenV1`]) with that fallback
     /// visible in result metadata. This does **not** make the Paranal-trained

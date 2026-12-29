@@ -7,16 +7,17 @@
 //! excludes PALACE emission lines and atmospheric propagation; the latter stays
 //! an independent NSB runtime stage.
 
+use super::climatology::{Climatology, ClimatologyCell, Variability, CELLS};
 use crate::data::bundled::{bundled_asset, BundledAssetMetadata};
 use crate::error::{NsbError, Result};
 use crate::spectra::{wavelength, Samples, SAMPLES};
 use crate::units::length::Kilometers;
+use crate::units::SolarFluxUnits;
 
 const RAW: &str = include_str!("../../../data/airglow_palace_v1.dat");
 const FILE: &str = "airglow_palace_v1.dat";
 const SCHEMA: &str = "nsb-airglow-palace-continuum-v1";
-pub(crate) const COMPONENT_COUNT: usize = 3;
-const CLIMATOLOGY_ROWS: usize = 12 * 12;
+const COMPONENT_COUNT: usize = 3;
 
 pub(crate) const AIRGLOW_CONTINUUM_RELATIVE_PATH: &str = "airglow_palace_v1.dat";
 pub(crate) const AIRGLOW_CONTINUUM_ASSET_PATH: &str = "NSB/data/airglow_palace_v1.dat";
@@ -27,36 +28,10 @@ pub(crate) fn airglow_continuum_asset() -> &'static BundledAssetMetadata {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct PalaceContinuumComponent {
-    pub(crate) name: String,
-    pub(crate) emission_height_km: Kilometers,
-    spectrum_rayleigh_per_nm: Samples,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct PalaceVariability {
-    relative_mean: f64,
-    solar_slope_per_100_sfu: f64,
-    residual_sigma: f64,
-}
-
-/// Relative intensity at a solar flux, from the linear PALACE fit.
-///
-/// The fit used 67–166 sfu. Extrapolated far enough, the line of some months and
-/// hours crosses zero. An intensity cannot be negative, so it stops at zero.
-pub(super) fn solar_scale(
-    emitter: &str,
-    relative_mean: f64,
-    slope_per_100_sfu: f64,
-    flux_offset_sfu: f64,
-) -> Result<f64> {
-    let scale = relative_mean * (1.0 + 0.01 * slope_per_100_sfu * flux_offset_sfu);
-    if !scale.is_finite() {
-        return Err(NsbError::OutOfRange(format!(
-            "PALACE {emitter} response is not finite {flux_offset_sfu} sfu from its reference"
-        )));
-    }
-    Ok(scale.max(0.0))
+struct PalaceContinuumComponent {
+    emission_height: Kilometers,
+    /// In R nm⁻¹.
+    spectrum: Samples,
 }
 
 /// Factor of each continuum template.
@@ -65,58 +40,46 @@ pub(crate) type TemplateWeights = [f64; COMPONENT_COUNT];
 #[derive(Debug, Clone)]
 pub(crate) struct AirglowContinuum {
     components: [PalaceContinuumComponent; COMPONENT_COUNT],
-    climatology: [[PalaceVariability; COMPONENT_COUNT]; CLIMATOLOGY_ROWS],
-    reference_solar_flux_sfu: f64,
-    solar_flux_evidence_range_sfu: (f64, f64),
+    climatology: Climatology<COMPONENT_COUNT>,
+    solar_flux_evidence_range: [SolarFluxUnits; 2],
 }
 
 impl AirglowContinuum {
-    /// Inclusive historical F10.7 evidence interval recorded on the continuum asset (sfu).
-    ///
-    /// PALACE Oxygen SCE coefficients share this documented training evidence
-    /// range; endpoints are inclusive.
-    pub(crate) fn solar_flux_evidence_range_sfu(&self) -> (f64, f64) {
-        self.solar_flux_evidence_range_sfu
+    /// The bundled data. The checksum of the file was verified when NSB was compiled.
+    pub(crate) fn bundled() -> Result<Self> {
+        RAW.parse()
     }
 
-    /// Weights of the mean emission and of its residual sigma (PALACE Eqs. 1 and 2) in
-    /// a month and an hour of the night, both counted from one.
-    ///
-    /// The spread does not depend on the solar flux.
+    /// Historical F10.7 interval of the PALACE fit, with both ends. The oxygen lines have
+    /// the same one.
+    pub(crate) fn solar_flux_evidence_range(&self) -> [SolarFluxUnits; 2] {
+        self.solar_flux_evidence_range
+    }
+
+    /// Weights of the mean emission and of its standard deviation.
     pub(crate) fn weights(
         &self,
-        (month, bin): (u32, usize),
-        solar_flux_sfu: f64,
+        cell: ClimatologyCell,
+        solar_flux: SolarFluxUnits,
     ) -> Result<[TemplateWeights; 2]> {
-        let cell = &self.climatology[(month as usize - 1) * 12 + bin - 1];
-        let [mut mean, mut sigma] = [[0.0; COMPONENT_COUNT]; 2];
-        for (i, variability) in cell.iter().enumerate() {
-            mean[i] = solar_scale(
-                &self.components[i].name,
-                variability.relative_mean,
-                variability.solar_slope_per_100_sfu,
-                solar_flux_sfu - self.reference_solar_flux_sfu,
-            )?;
-            sigma[i] = variability.relative_mean * variability.residual_sigma;
-        }
-        Ok([mean, sigma])
+        self.climatology.at(cell, solar_flux)
     }
 
     /// Weighted sum of the templates at every nanometre of the band, in R nm⁻¹.
     pub(crate) fn emission(&self, weights: TemplateWeights) -> Samples {
         let mut emission = [0.0; SAMPLES];
         for (component, weight) in self.components.iter().zip(weights) {
-            for (sum, template) in emission.iter_mut().zip(&component.spectrum_rayleigh_per_nm) {
+            for (sum, template) in emission.iter_mut().zip(&component.spectrum) {
                 *sum += template * weight;
             }
         }
         emission
     }
 
-    pub(crate) fn representative_emission_height_km(&self) -> Kilometers {
+    pub(crate) fn representative_emission_height(&self) -> Kilometers {
         // The current public geometry API is scalar. The middle continuum-layer
         // height is explicit here; all three source heights remain in the schema.
-        self.components[1].emission_height_km
+        self.components[1].emission_height
     }
 }
 
@@ -128,10 +91,6 @@ impl std::str::FromStr for AirglowContinuum {
     }
 }
 
-pub(crate) fn load_builtin_standard() -> Result<AirglowContinuum> {
-    parse(RAW)
-}
-
 fn parse(source: &str) -> Result<AirglowContinuum> {
     let mut lines = source
         .lines()
@@ -141,20 +100,23 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
     expect_fields(&mut lines, &["schema", SCHEMA])?;
     expect_fields(&mut lines, &["wavelength_unit", "nm"])?;
     expect_fields(&mut lines, &["radiance_unit", "R_per_nm"])?;
-    let reference_solar_flux_sfu = parse_scalar(&mut lines, "reference_solar_flux_sfu")?;
+    let reference = parse_scalar(&mut lines, "reference_solar_flux_sfu")?;
     let evidence = next_fields(&mut lines, "solar_flux_evidence_range_sfu")?;
     if evidence.len() != 3 {
         return Err(data_error(
             "solar evidence range requires two values".into(),
         ));
     }
-    let solar_flux_evidence_range_sfu = (parse_f64(evidence[1])?, parse_f64(evidence[2])?);
+    let solar_flux_evidence_range = [
+        SolarFluxUnits::new(parse_f64(evidence[1])?),
+        SolarFluxUnits::new(parse_f64(evidence[2])?),
+    ];
     expect_fields(&mut lines, &["wavelength_range_nm", "300", "650"])?;
     expect_fields(&mut lines, &["wavelength_step_nm", "1"])?;
     expect_fields(&mut lines, &["component_count", "3"])?;
     expect_fields(&mut lines, &["climatology_rows", "144"])?;
 
-    let mut definitions = Vec::with_capacity(COMPONENT_COUNT);
+    let mut heights = Vec::with_capacity(COMPONENT_COUNT);
     for _ in 0..COMPONENT_COUNT {
         let fields = next_fields(&mut lines, "component")?;
         if fields.len() != 4 {
@@ -168,7 +130,7 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
                 "component height must be finite and positive".into(),
             ));
         }
-        definitions.push((fields[1].to_string(), height));
+        heights.push(Kilometers::new(height));
     }
     expect_fields(&mut lines, &["spectra_begin"])?;
     let mut spectra = [[0.0; SAMPLES]; COMPONENT_COUNT];
@@ -200,8 +162,8 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
     }
     expect_fields(&mut lines, &["spectra_end"])?;
     expect_fields(&mut lines, &["climatology_begin"])?;
-    let mut climatology = Vec::with_capacity(CLIMATOLOGY_ROWS);
-    for index in 0..CLIMATOLOGY_ROWS {
+    let mut climatology = Vec::with_capacity(CELLS);
+    for index in 0..CELLS {
         let fields: Vec<_> = lines
             .next()
             .ok_or_else(|| data_error("premature EOF in climatology".into()))?
@@ -230,20 +192,11 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
         let mut parsed = Vec::with_capacity(COMPONENT_COUNT);
         for component in 0..COMPONENT_COUNT {
             let offset = 3 + component * 3;
-            parsed.push(PalaceVariability {
-                relative_mean: parse_f64(fields[offset])?,
-                solar_slope_per_100_sfu: parse_f64(fields[offset + 1])?,
-                residual_sigma: parse_f64(fields[offset + 2])?,
+            parsed.push(Variability {
+                mean: parse_f64(fields[offset])?,
+                solar_slope: parse_f64(fields[offset + 1])?,
+                sigma: parse_f64(fields[offset + 2])?,
             });
-        }
-        if parsed.iter().any(|value| {
-            !value.relative_mean.is_finite()
-                || value.relative_mean < 0.0
-                || !value.solar_slope_per_100_sfu.is_finite()
-                || !value.residual_sigma.is_finite()
-                || value.residual_sigma < 0.0
-        }) {
-            return Err(data_error("invalid climatology values".into()));
         }
         climatology.push(parsed.try_into().expect("validated component count"));
     }
@@ -252,26 +205,21 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
         return Err(data_error("unexpected trailing data".into()));
     }
 
-    let components: Vec<_> = definitions
+    let components: Vec<_> = heights
         .into_iter()
         .zip(spectra)
-        .map(
-            |((name, height), spectrum_rayleigh_per_nm)| PalaceContinuumComponent {
-                name,
-                emission_height_km: Kilometers::new(height),
-                spectrum_rayleigh_per_nm,
-            },
-        )
+        .map(|(emission_height, spectrum)| PalaceContinuumComponent {
+            emission_height,
+            spectrum,
+        })
         .collect();
     Ok(AirglowContinuum {
         components: components
             .try_into()
             .map_err(|_| data_error("component count".into()))?,
-        climatology: climatology
-            .try_into()
-            .map_err(|_| data_error("climatology count".into()))?,
-        reference_solar_flux_sfu,
-        solar_flux_evidence_range_sfu,
+        climatology: Climatology::new(SolarFluxUnits::new(reference), climatology)
+            .ok_or_else(|| data_error("invalid climatology values".into()))?,
+        solar_flux_evidence_range,
     })
 }
 
@@ -331,10 +279,11 @@ mod tests {
             &self,
             sample: usize,
             month: u32,
-            local_time_bin: usize,
-            solar_flux_sfu: f64,
+            hour: u32,
+            sfu: f64,
         ) -> Result<(f64, f64)> {
-            let [mean, sigma] = self.weights((month, local_time_bin), solar_flux_sfu)?;
+            let cell = ClimatologyCell::new(month, hour);
+            let [mean, sigma] = self.weights(cell, SolarFluxUnits::new(sfu))?;
             Ok((self.emission(mean)[sample], self.emission(sigma)[sample]))
         }
     }
@@ -349,16 +298,21 @@ mod tests {
 
     #[test]
     fn bundled_product_preserves_palace_dimensions() {
-        let model = load_builtin_standard().unwrap();
-        assert_eq!(model.components[0].name, "HO2");
-        assert_eq!(model.components[0].spectrum_rayleigh_per_nm[0], 0.21607424);
-        assert_eq!(model.components[2].emission_height_km.value(), 94.0);
-        assert_eq!(model.solar_flux_evidence_range_sfu, (67.0, 166.0));
+        let model = AirglowContinuum::bundled().unwrap();
+        assert_eq!(model.components[0].spectrum[0], 0.21607424);
+        assert_eq!(
+            model.components.map(|component| component.emission_height),
+            [81.0, 88.0, 94.0].map(Kilometers::new)
+        );
+        assert_eq!(
+            model.solar_flux_evidence_range,
+            [67.0, 166.0].map(SolarFluxUnits::new)
+        );
     }
 
     #[test]
     fn representative_dimensions_change_the_continuum() {
-        let model = load_builtin_standard().unwrap();
+        let model = AirglowContinuum::bundled().unwrap();
         let january_early = model.sample(250, 1, 2, 100.0).unwrap().0;
         let january_late = model.sample(250, 1, 10, 100.0).unwrap().0;
         let july_early = model.sample(250, 7, 2, 100.0).unwrap().0;
@@ -370,7 +324,7 @@ mod tests {
 
     #[test]
     fn palace_residual_sigma_uses_f0_and_not_the_solar_term() {
-        let model = load_builtin_standard().unwrap();
+        let model = AirglowContinuum::bundled().unwrap();
 
         // 550 nm, January, PALACE local-time bin 2. These pinned values are
         // Eq. (1) and Eq. (2) evaluated directly from the committed PALACE
@@ -386,24 +340,20 @@ mod tests {
             "PALACE Eq. (2) has no explicit solar-activity term"
         );
 
-        let cell = model.climatology[1];
+        let (_, cell) = model.climatology.cells().nth(1).unwrap();
         let expected_sigma = model
             .components
             .iter()
             .zip(cell)
             .map(|(component, variability)| {
-                component.spectrum_rayleigh_per_nm[250]
-                    * variability.relative_mean
-                    * variability.residual_sigma
+                component.spectrum[250] * variability.mean * variability.sigma
             })
             .sum::<f64>();
         let old_unscaled_sigma = model
             .components
             .iter()
             .zip(cell)
-            .map(|(component, variability)| {
-                component.spectrum_rayleigh_per_nm[250] * variability.residual_sigma
-            })
+            .map(|(component, variability)| component.spectrum[250] * variability.sigma)
             .sum::<f64>();
         assert!((sigma_100 - expected_sigma).abs() < 1.0e-15);
         assert!(
@@ -414,23 +364,21 @@ mod tests {
 
     #[test]
     fn emission_follows_the_published_sum_of_templates() {
-        let model = load_builtin_standard().unwrap();
-        for (month, bin, solar) in [(1, 2, 100.0), (7, 9, 160.0), (12, 12, 67.0)] {
-            let weights = model.weights((month, bin), solar).unwrap();
+        let model = AirglowContinuum::bundled().unwrap();
+        for (month, hour, sfu) in [(1, 2, 100.0), (7, 9, 160.0), (12, 12, 67.0)] {
+            let cell = ClimatologyCell::new(month, hour);
+            let weights = model.weights(cell, SolarFluxUnits::new(sfu)).unwrap();
             let [mean, sigma] = weights.map(|weights| model.emission(weights));
-            let cell = model.climatology[(month as usize - 1) * 12 + bin - 1];
+            let mut cells = model.climatology.cells();
+            let (_, row) = cells.find(|(each, _)| *each == cell).unwrap();
             for sample in 0..SAMPLES {
                 let mut expected = [0.0; 2];
-                for (component, variability) in model.components.iter().zip(cell) {
-                    let scale = variability.relative_mean
-                        * (1.0
-                            + 0.01
-                                * variability.solar_slope_per_100_sfu
-                                * (solar - model.reference_solar_flux_sfu));
-                    let template = component.spectrum_rayleigh_per_nm[sample];
+                for (component, variability) in model.components.iter().zip(row) {
+                    let scale =
+                        variability.mean * (1.0 + 0.01 * variability.solar_slope * (sfu - 100.0));
+                    let template = component.spectrum[sample];
                     expected[0] += template * scale;
-                    expected[1] +=
-                        template * variability.relative_mean * variability.residual_sigma;
+                    expected[1] += template * variability.mean * variability.sigma;
                 }
                 for (actual, expected) in [mean[sample], sigma[sample]].into_iter().zip(expected) {
                     assert!((actual / expected - 1.0).abs() < 1.0e-14, "{sample}");
@@ -440,23 +388,13 @@ mod tests {
     }
 
     #[test]
-    fn solar_response_stops_at_zero_and_rejects_non_finite_values() {
-        assert_eq!(solar_scale("test", 2.0, -1.0, 50.0).unwrap(), 1.0);
-        assert_eq!(solar_scale("test", 2.0, -1.0, 100.0).unwrap(), 0.0);
-        assert_eq!(solar_scale("test", 2.0, -1.0, 101.0).unwrap(), 0.0);
-        for bad in [f64::NAN, f64::INFINITY] {
-            assert!(matches!(
-                solar_scale("test", 2.0, -1.0, bad),
-                Err(NsbError::OutOfRange(_))
-            ));
-        }
-        // The first continuum template reaches zero at about 373 sfu.
-        let model = load_builtin_standard().unwrap();
-        for index in 0..CLIMATOLOGY_ROWS {
-            let (month, bin) = (index as u32 / 12 + 1, index % 12 + 1);
+    fn every_cell_answers_at_any_solar_flux() {
+        // The first template reaches zero at about 373 sfu.
+        let model = AirglowContinuum::bundled().unwrap();
+        for (cell, _) in model.climatology.cells() {
             for sfu in [60.0, 300.0, 400.0] {
-                let (mean, sigma) = model.sample(250, month, bin, sfu).unwrap();
-                assert!(mean >= 0.0 && sigma >= 0.0);
+                let weights = model.weights(cell, SolarFluxUnits::new(sfu)).unwrap();
+                assert!(weights.iter().flatten().all(|weight| *weight >= 0.0));
             }
         }
     }

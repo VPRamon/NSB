@@ -25,22 +25,18 @@ pub(crate) type SolarSpectralIrradiance = Quantity<SolarSpectralIrradianceUnit>;
 pub(crate) type PerSteradian =
     Quantity<Per<unit::WattPerSquareMeterSteradianNanometer, SolarSpectralIrradianceUnit>>;
 
-/// SkyCalc spectral photon radiance unit:
-/// photons s⁻¹ m⁻² arcsec⁻² µm⁻¹.
+/// Rayleigh, the unit of the brightness of airglow: 10¹⁰/4π photons m⁻² s⁻¹ sr⁻¹.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd, siderust::qtty::Unit)]
 #[unit(
     crate = qtty,
-    symbol = "ph·s⁻¹·m⁻²·arcsec⁻²·µm⁻¹",
-    dimension = siderust::qtty::radiometry::SpectralPhotonRadiance,
-    ratio = 4.254_517_029_022_576e16
+    symbol = "R",
+    dimension = siderust::qtty::radiometry::PhotonRadiance,
+    ratio = 1.0e10 / (4.0 * std::f64::consts::PI)
 )]
-#[allow(dead_code)]
-pub(crate) struct SkyCalcPhotonPerSquareMeterSecondSquareArcsecondMicrometer;
+pub(crate) struct Rayleigh;
 
-/// Spectral photon radiance in SkyCalc's native tabulated convention.
-#[allow(dead_code)]
-pub(crate) type SkyCalcSpectralPhotonRadiance =
-    Quantity<SkyCalcPhotonPerSquareMeterSecondSquareArcsecondMicrometer>;
+/// Photon radiance in rayleigh.
+pub(crate) type Rayleighs = Quantity<Rayleigh>;
 
 /// Spectral radiance unit: W m⁻² sr⁻¹ µm⁻¹.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd, siderust::qtty::Unit)]
@@ -110,23 +106,14 @@ pub(crate) type PixelIntegratedPhotonFlux =
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::radiometry::PhotonPerSquareCentimeterNanosecondSteradianNanometer;
+    use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian;
 
     #[test]
-    fn skycalc_spectral_photon_radiance_converts_to_band_units() {
-        let converted = SkyCalcSpectralPhotonRadiance::new(1.0)
-            .to::<PhotonPerSquareCentimeterNanosecondSteradianNanometer>();
-        assert!((converted.value() - 4.254_517_029_022_576e-6).abs() < 1.0e-18);
-    }
-
-    #[test]
-    fn skycalc_spectral_photon_radiance_round_trips() {
-        let original = SkyCalcSpectralPhotonRadiance::new(123.456);
-        let round_trip = original
-            .to::<PhotonPerSquareCentimeterNanosecondSteradianNanometer>()
-            .to::<SkyCalcPhotonPerSquareMeterSecondSquareArcsecondMicrometer>();
-        let rel = (round_trip.value() - original.value()).abs() / original.value();
-        assert!(rel < 1.0e-12);
+    fn a_rayleigh_is_a_million_photons_from_the_whole_sphere() {
+        // 1 R is 10⁶ photons cm⁻² s⁻¹ from a column that shines into 4π sr.
+        let radiance: PhotonsPerSquareCentimeterNanosecondSteradian = Rayleighs::new(1.0).to();
+        let sphere = 4.0 * std::f64::consts::PI;
+        assert!((radiance.value() * sphere / 1.0e-3 - 1.0).abs() < 1.0e-14);
     }
 
     #[test]

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::calibration::load_builtin_standard;
+use super::calibration::AirglowContinuum;
+use super::climatology::ClimatologyCell;
 use super::extinction::{effective_airglow_airmass, noll_scattering_factors};
 use super::model::test_support::{
     for_site_profile, is_night_at, standard_clear_sky, with_continuum, with_emission,
 };
 use super::output::AirglowOutputs;
+use super::temporal::palace_climatology_cell;
 use super::*;
 use crate::site::{AtmosphericConditions, SiteProfile, SiteProfileConfig, SiteProfileTag};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
@@ -156,12 +158,11 @@ fn palace_month_changes_with_longitude_near_month_boundary() {
     let east = Geodetic::new_raw(Degrees::new(179.0), Degrees::new(0.0), Meters::new(0.0));
     let west = Geodetic::new_raw(Degrees::new(-179.0), Degrees::new(0.0), Meters::new(0.0));
 
-    let (east_season, _) = super::temporal::palace_climatology_coordinates(civil, east);
-    let (west_season, _) = super::temporal::palace_climatology_coordinates(civil, west);
+    let [east, west] = [east, west].map(|place| palace_climatology_cell(civil, place));
 
-    assert_ne!(east_season, west_season);
-    assert_eq!(west_season, 3);
-    assert_eq!(east_season, 4);
+    // At six in the morning of 1 April and of 31 March.
+    assert_eq!(east, ClimatologyCell::new(4, 12));
+    assert_eq!(west, ClimatologyCell::new(3, 12));
 }
 
 #[test]
@@ -171,7 +172,7 @@ fn site_profile_airglow_constructor_matches_profile_scale() {
 
     let from_profile = for_site_profile(location, &ctao_north_planning()).unwrap();
     let from_profile = at_altitude(&from_profile, NIGHT, 60.0).unwrap();
-    let explicit = with_continuum(location, load_builtin_standard().unwrap())
+    let explicit = with_continuum(location, AirglowContinuum::bundled().unwrap())
         .with_atmosphere(profile.atmosphere)
         .with_scale(profile.airglow.scale);
     let explicit = at_altitude(&explicit, NIGHT, 60.0).unwrap();
@@ -443,14 +444,6 @@ fn invalid_scale_errors_at_night_and_by_day() {
 }
 
 #[test]
-fn palace_reference_solar_flux_is_100_sfu() {
-    let continuum = load_builtin_standard().unwrap();
-    let reference = continuum.sample(250, 9, 2, 100.0).unwrap().0;
-    let repeated = continuum.sample(250, 9, 2, 100.0).unwrap().0;
-    assert_eq!(reference.to_bits(), repeated.to_bits());
-}
-
-#[test]
 fn low_targets_are_brighter_than_the_zenith() {
     let model = standard_clear_sky(paranal()).unwrap();
     let [zenith, low] =
@@ -502,7 +495,10 @@ fn regression_noll_geometry_reference_values() {
         let zenith = Degrees::new(zenith_deg);
         let x = effective_airglow_airmass(zenith);
         let [f_r, f_m] = noll_scattering_factors(x);
-        assert!((x - expected_x).abs() < 1e-12, "X_ag at z={zenith_deg}");
+        assert!(
+            (x.value() - expected_x).abs() < 1e-12,
+            "X_ag at z={zenith_deg}"
+        );
         assert!((f_r - expected_fr).abs() < 1e-12, "f_R at z={zenith_deg}");
         assert!((f_m - expected_fm).abs() < 1e-12, "f_M at z={zenith_deg}");
     }
@@ -511,7 +507,7 @@ fn regression_noll_geometry_reference_values() {
 /// The published factors one wavelength at a time, with the depths of Siderust.
 #[test]
 fn light_is_the_sum_of_the_published_factors_at_every_wavelength() {
-    let continuum = load_builtin_standard().unwrap();
+    let continuum = AirglowContinuum::bundled().unwrap();
     let air = AtmosphericConditions::paranal_average();
     let model = with_continuum(paranal(), continuum.clone()).with_atmosphere(air);
     // 23:08 of 10 April in local mean solar time.
@@ -525,7 +521,7 @@ fn light_is_the_sum_of_the_published_factors_at_every_wavelength() {
         for sample in 0..=350 {
             let wavelength = Nanometers::new(300.0 + sample as f64);
             let [rayleigh, mie] = air.vertical_depths(wavelength).map(|depth| depth.value());
-            let transmission = (-airmass * (f_rayleigh * rayleigh + f_mie * mie)).exp();
+            let transmission = (-airmass.value() * (f_rayleigh * rayleigh + f_mie * mie)).exp();
             let weight = if sample % 350 == 0 { 0.5 } else { 1.0 };
             let emission = continuum.sample(sample, 4, 6, sfu).unwrap();
             mean += weight * transmission * emission.0;

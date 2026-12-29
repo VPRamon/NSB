@@ -56,7 +56,7 @@ use crate::error::{NsbError, Result};
 use crate::evaluator::HorizontalTarget;
 use crate::recent::Recent;
 use crate::site::AtmosphericConditions;
-use crate::spectra::{solar, wavelength, SAMPLES};
+use crate::spectra::{self, solar, wavelength, BAND, SAMPLES};
 use crate::transport::gauss_unit_interval;
 use crate::units::angular::{Degrees, Radians};
 use crate::units::dimensionless::Transmittances;
@@ -205,9 +205,6 @@ impl GroundStarlight {
     }
 }
 
-const BAND_NM: [f64; 2] = [300.0, 650.0];
-const B_NM: f64 = 445.0;
-const V_NM: f64 = 551.0;
 /// Gauss–Legendre nodes across the band.
 const BAND_NODES: usize = 16;
 /// Chebyshev coefficients of the scattered light in the logarithm of the airmass.
@@ -226,8 +223,7 @@ struct Line {
 }
 
 impl Line {
-    fn new(wavelength: f64, weight: f64, atmosphere: AtmosphericConditions) -> Self {
-        let wavelength = Nanometers::new(wavelength);
+    fn new(wavelength: Nanometers, weight: f64, atmosphere: AtmosphericConditions) -> Self {
         let [rayleigh, aerosol] = atmosphere.vertical_depths(wavelength);
         Self {
             wavelength,
@@ -381,8 +377,8 @@ impl PropagationTable {
         let single = |wavelength| Channel::new(vec![Line::new(wavelength, 1.0, atmosphere)]);
         Ok(Self {
             band: Arc::new(Channel::new(band_lines(atmosphere)?)?),
-            b: single(B_NM)?,
-            v: single(V_NM)?,
+            b: single(spectra::B)?,
+            v: single(spectra::V)?,
             nodes: OnceLock::new(),
         })
     }
@@ -477,13 +473,13 @@ impl PropagationTable {
 /// Fraction of the assumed source light between two wavelengths.
 pub(crate) fn source_fraction(lower: Nanometers, upper: Nanometers) -> Result<f64> {
     let solar = SolarMoments::shared()?;
-    let [from, to, whole] = [lower.value(), upper.value(), BAND_NM[1]].map(|end| solar.up_to(end));
+    let [from, to, whole] = [lower, upper, BAND[1]].map(|end| solar.up_to(end));
     Ok((to[0] - from[0]) / whole[0])
 }
 
 fn band_lines(atmosphere: AtmosphericConditions) -> Result<Vec<Line>> {
-    let [low, high] = BAND_NM;
-    let weights = node_weights(Nanometers::new(low), Nanometers::new(high))?;
+    let [low, high] = BAND;
+    let weights = node_weights(low, high)?;
     let nodes = gauss_unit_interval(BAND_NODES)?.into_iter().zip(weights);
     Ok(nodes
         .map(|((x, _), weight)| Line::new(low + (high - low) * x, weight, atmosphere))
@@ -498,7 +494,7 @@ fn band_lines(atmosphere: AtmosphericConditions) -> Result<Vec<Line>> {
 /// polynomial is `gⱼ Σₖ (k + ½) Pₖ(tⱼ) Pₖ(t)`.
 fn node_weights(lower: Nanometers, upper: Nanometers) -> Result<Vec<f64>> {
     let solar = SolarMoments::shared()?;
-    let [from, to, whole] = [lower.value(), upper.value(), BAND_NM[1]].map(|end| solar.up_to(end));
+    let [from, to, whole] = [lower, upper, BAND[1]].map(|end| solar.up_to(end));
     Ok(gauss_unit_interval(BAND_NODES)?
         .into_iter()
         .map(|(x, weight)| {
@@ -529,28 +525,24 @@ impl SolarMoments {
             cell_rule: gauss_unit_interval(3)?,
         };
         for i in 1..SAMPLES {
-            moments
-                .at_samples
-                .push(moments.up_to(wavelength(i).value()));
+            moments.at_samples.push(moments.up_to(wavelength(i)));
         }
         Ok(SHARED.get_or_init(|| moments))
     }
 
     /// From the start of the band to `end`, with straight lines between the samples.
-    fn up_to(&self, end: f64) -> [f64; BAND_NODES] {
+    fn up_to(&self, end: Nanometers) -> [f64; BAND_NODES] {
         let sun = solar::irradiance();
-        let cell = (end - BAND_NM[0]).ceil().max(1.0) as usize - 1;
-        let start = wavelength(cell).value();
-        let width = end - start;
+        let cell = (end - BAND[0]).value().ceil().max(1.0) as usize - 1;
+        let start = wavelength(cell);
+        let width = (end - start).value();
         let slope = sun[cell + 1] - sun[cell];
         let mut moments = self.at_samples[cell];
         for &(s, weight) in &self.cell_rule {
             let step = width * s;
-            let photons = width * weight * (sun[cell] + slope * step) * (start + step);
-            for (moment, p) in moments
-                .iter_mut()
-                .zip(legendre(band_position(start + step)))
-            {
+            let at = start + Nanometers::new(step);
+            let photons = width * weight * (sun[cell] + slope * step) * at.value();
+            for (moment, p) in moments.iter_mut().zip(legendre(band_position(at))) {
                 *moment += photons * p;
             }
         }
@@ -558,10 +550,10 @@ impl SolarMoments {
     }
 }
 
-/// Wavelength in nm as a position between −1 and 1 across the band.
-fn band_position(wavelength: f64) -> f64 {
-    let [low, high] = BAND_NM;
-    2.0 * (wavelength - low) / (high - low) - 1.0
+/// A wavelength as a position between −1 and 1 across the band.
+fn band_position(wavelength: Nanometers) -> f64 {
+    let [low, high] = BAND;
+    2.0 * ((wavelength - low) / (high - low)) - 1.0
 }
 
 /// Legendre polynomials of degree `0..BAND_NODES`.

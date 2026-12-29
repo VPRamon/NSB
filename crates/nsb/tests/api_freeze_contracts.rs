@@ -153,7 +153,7 @@ fn automatic_airglow_fallback_is_machine_visible() {
 
 #[test]
 fn first_release_airglow_model_contains_only_supported_variants() {
-    // Speculative unimplemented variants must not be frozen; #157 adds models later.
+    // A variant without a model behind it must not be frozen.
     assert_eq!(AirglowModel::ParanalPalaceV1.as_str(), "paranal-palace-v1");
     assert_eq!(
         AirglowModel::ParanalPalaceOxygenV1.as_str(),

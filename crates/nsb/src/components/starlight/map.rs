@@ -7,6 +7,7 @@ use super::validated::StarlightValidationDiagnostics;
 use super::whole_sky::{LazyWholeSky, WholeSky};
 use crate::error::{NsbError, Result};
 use crate::site::AtmosphericConditions;
+use crate::spectra::BAND;
 use crate::transport::DirectPathGeometry;
 use crate::units::angular::Degrees;
 use crate::units::length::Nanometers;
@@ -277,7 +278,7 @@ impl StarlightMap {
         if let Some(spectral) = &self.spectral {
             return spectral.integrate_band(direction, low, high);
         }
-        if low.value() != 300.0 || high.value() != 650.0 {
+        if [low, high] != BAND {
             return Err(NsbError::Unsupported(
                 "integrated-only starlight maps cannot reconstruct a sub-band".into(),
             ));

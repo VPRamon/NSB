@@ -10,4 +10,4 @@
 mod samples;
 pub(crate) mod solar;
 
-pub(crate) use samples::{wavelength, BandLight, PhotonSpectrum, Samples, BAND, SAMPLES};
+pub(crate) use samples::{wavelength, BandLight, PhotonSpectrum, Samples, B, BAND, SAMPLES, V};

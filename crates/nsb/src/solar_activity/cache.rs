@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::{bundled_f107_store, resolve_at, F107Store, SolarActivitySource};
-use crate::components::airglow::units::SolarFluxUnits;
+use crate::units::SolarFluxUnits;
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};

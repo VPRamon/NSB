@@ -11,8 +11,8 @@
 //! Configuration distinguishes **automatic** selection
 //! ([`AirglowSelection::Automatic`]) from **explicit** caller selection
 //! ([`AirglowSelection::Explicit`]). Explicit selection always wins and never
-//! silently switches models. Automatic selection is deterministic; until the
-//! global climatological model (#157) is admitted it resolves to the temporary
+//! silently switches models. Automatic selection is deterministic; until NSB
+//! has a global climatological model it resolves to the temporary
 //! Paranal-derived **PALACE Oxygen** planning fallback
 //! ([`AirglowModel::ParanalPalaceOxygenV1`]) with that fallback visible in
 //! [`AirglowSelectionMetadata`] via [`AirglowFallbackReason`].
@@ -56,6 +56,7 @@
 //! not change calibration maturity.
 
 pub(crate) mod calibration;
+mod climatology;
 mod extinction;
 mod geometry;
 mod model;
@@ -64,9 +65,8 @@ mod oxygen;
 mod oxygen_f107_domain;
 mod selection;
 pub(crate) mod temporal;
-pub(crate) mod units;
 
-pub(crate) use extinction::NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG;
+pub(crate) use extinction::NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH;
 pub use geometry::{
     AirglowGeometryMetadata, AirglowGeometryModel, AirglowWavelengthApplicability,
     ValidatedZenithDomain, VanRhijnConfig, VerticalEmissionProfile,

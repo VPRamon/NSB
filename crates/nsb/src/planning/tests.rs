@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::intervals::{
-    coalesce_periods, tt_mjd_period_to_utc, tt_mjd_to_utc_time, utc_period_to_tt_mjd,
-};
+use super::intervals::{tt_mjd_period_to_utc, tt_mjd_to_utc_time, utc_period_to_tt_mjd};
 use super::reference_scan::{above_threshold_periods, complement_periods};
 use super::types::{ThresholdQuery, ThresholdQueryResult};
 use crate::error::Result;
@@ -125,9 +123,7 @@ fn scan_threshold_native(
         let brighter = above_threshold_periods(*candidate, step, &f, query.threshold)?;
         darker_periods.extend(complement_periods(*candidate, &brighter));
     }
-    coalesce_periods(&mut darker_periods);
-
-    Ok(darker_periods)
+    Ok(TimePeriod::normalize(&darker_periods))
 }
 
 fn scan_threshold_periods(
@@ -763,11 +759,10 @@ fn split_precision_partitions_keep_distinct_edges_and_interval_order() {
             TimePeriod::new(b, tt.end)
         ]
     );
-    let mut periods = vec![
+    let periods = TimePeriod::<ModifiedJulianDate>::normalize(&[
         TimePeriod::new(b, b + Second::new(1e-9).to::<Day>()),
         TimePeriod::new(tt.start, a),
-    ];
-    coalesce_periods(&mut periods);
+    ]);
     assert_eq!(periods.len(), 2);
     assert_eq!(periods[0].start, tt.start);
 }

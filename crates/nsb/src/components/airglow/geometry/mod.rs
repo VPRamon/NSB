@@ -90,7 +90,7 @@ impl AirglowGeometryModel {
                 wavelength_max_nm: None,
                 wavelength_band: None,
                 assumptions: "geometrically thin, horizontally uniform emitting shell; historical NSB baseline".into(),
-                provenance: "Van Rhijn (1921) analytic shell factor implemented by Siderust 0.11.0".into(),
+                provenance: "Van Rhijn (1921) analytic shell factor implemented by Siderust".into(),
                 license: None,
                 validated_zenith: config.validated_zenith_domain(),
             },

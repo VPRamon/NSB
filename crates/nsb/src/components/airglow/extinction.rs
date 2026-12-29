@@ -48,10 +48,11 @@
 //! Noll, S., et al. (2012). "An atmospheric radiation model for Cerro Paranal".
 //! *A&A* 543, A92. §4.1; Eqs. (23)–(25).
 
-use crate::units::angular::{Degrees, Radian};
+use crate::units::angular::Degrees;
+use siderust::qtty::Airmasses;
 
 /// Noll effective-extinction fit is calibrated primarily through this zenith angle.
-pub(crate) const NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG: f64 = 60.0;
+pub(crate) const NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH: Degrees = Degrees::new(60.0);
 
 /// Coefficient in the Noll effective airglow airmass (Eq. 23).
 const AIRGLOW_AIRMASS_SIN2_COEFF: f64 = 0.972;
@@ -66,29 +67,25 @@ const F_MIE_SLOPE: f64 = 1.732;
 const F_MIE_INTERCEPT: f64 = -0.318;
 
 /// Effective airglow airmass `X_ag` for zenith distance `z` (Noll Eq. 23).
-pub(crate) fn effective_airglow_airmass(zenith: Degrees) -> f64 {
-    let sin_z = zenith.to::<Radian>().value().sin();
-    let denom = 1.0 - AIRGLOW_AIRMASS_SIN2_COEFF * sin_z * sin_z;
-    if denom <= 0.0 {
-        return f64::INFINITY;
-    }
-    denom.powf(-0.5)
+pub(crate) fn effective_airglow_airmass(zenith: Degrees) -> Airmasses {
+    let sin_z = zenith.sin();
+    Airmasses::new((1.0 - AIRGLOW_AIRMASS_SIN2_COEFF * sin_z * sin_z).powf(-0.5))
 }
 
 /// Noll Rayleigh and Mie scattering multipliers for an effective airmass.
-pub(crate) fn noll_scattering_factors(effective_airmass: f64) -> [f64; 2] {
-    let log_x = effective_airmass.log10();
+pub(crate) fn noll_scattering_factors(effective_airmass: Airmasses) -> [f64; 2] {
+    let log_x = effective_airmass.value().log10();
     [
         F_RAYLEIGH_SLOPE * log_x + F_RAYLEIGH_INTERCEPT,
         F_MIE_SLOPE * log_x + F_MIE_INTERCEPT,
     ]
 }
 
-/// Multiples of the molecular and the aerosol depth that airglow crosses.
+/// Airmasses of molecules and of aerosol that airglow crosses.
 ///
 /// `X_ag` is the length of the path in Noll Eqs. (18) and (25); `f_R` and `f_M` are
 /// effective optical-depth coefficients, not a substitute for it.
-pub(crate) fn scattering_path(zenith: Degrees) -> [f64; 2] {
+pub(crate) fn scattering_path(zenith: Degrees) -> [Airmasses; 2] {
     let effective_airmass = effective_airglow_airmass(zenith);
     noll_scattering_factors(effective_airmass).map(|factor| effective_airmass * factor)
 }
@@ -126,12 +123,12 @@ mod tests {
     #[test]
     fn effective_airglow_airmass_at_zenith_is_unity() {
         let x = effective_airglow_airmass(Degrees::new(0.0));
-        assert!((x - 1.0).abs() < 1e-12, "X_ag at zenith: {x}");
+        assert!((x.value() - 1.0).abs() < 1e-12, "X_ag at zenith: {x}");
     }
 
     #[test]
     fn scattering_factors_are_negative_near_zenith() {
-        let [f_r, f_m] = noll_scattering_factors(1.0);
+        let [f_r, f_m] = noll_scattering_factors(Airmasses::new(1.0));
         assert!(f_r < 0.0, "f_R at zenith should be negative: {f_r}");
         assert!(f_m < 0.0, "f_M at zenith should be negative: {f_m}");
     }
@@ -196,7 +193,7 @@ mod tests {
 
         let effective_airmass = effective_airglow_airmass(zenith);
         let [f_rayleigh, f_mie] = noll_scattering_factors(effective_airmass);
-        assert!((effective_airmass - expected_x_ag).abs() < 1e-12);
+        assert!((effective_airmass.value() - expected_x_ag).abs() < 1e-12);
         assert!((f_rayleigh - expected_f_r).abs() < 1e-12);
         assert!((f_mie - expected_f_m).abs() < 1e-12);
 

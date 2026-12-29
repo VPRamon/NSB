@@ -100,7 +100,7 @@ through `NsbEvaluator` results.
 Airglow separates **selection policy** (`AirglowSelection::{Automatic,
 Explicit}`) from **scientific model identity** (`AirglowModel`) and from
 **evaluation outcome** (`AirglowEvaluationOutcome`). Defaults use `Automatic`;
-until #157 admits a global climatological model, automatic policy resolves to
+until NSB has a global climatological model, automatic policy resolves to
 the temporary Paranal-derived **PALACE Oxygen** planning fallback
 (`ParanalPalaceOxygenV1`) with typed
 `AirglowFallbackReason::GlobalPlanningModelUnavailable` in
@@ -235,7 +235,7 @@ These must remain `pub(crate)` or private:
 
 - Noll extinction helper functions and internal geometry integrator constants
 - Bundled asset filesystem paths and internal date/storage helpers
-- Unit conversions and SkyCalc-specific internal quantity aliases
+- Unit conversions and internal units such as the rayleigh
 - Moonlight concrete evaluators, component-only outputs, tuning constants, and model-specific search helpers
 - Starlight concrete evaluator/component-only output and the removed `StarlightModel` naming
 - Zodiacal concrete evaluator/output, custom brightness-grid injection, and solar-spectrum replacement

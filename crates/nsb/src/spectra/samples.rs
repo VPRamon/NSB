@@ -14,8 +14,8 @@ use crate::units::s10_for_spectral_photon_radiance;
 pub(crate) const BAND: [Nanometers; 2] = [Nanometers::new(300.0), Nanometers::new(650.0)];
 
 /// Wavelengths of the B and V diagnostics.
-const B: Nanometers = Nanometers::new(445.0);
-const V: Nanometers = Nanometers::new(551.0);
+pub(crate) const B: Nanometers = Nanometers::new(445.0);
+pub(crate) const V: Nanometers = Nanometers::new(551.0);
 
 /// One sample at every nanometre of the band.
 pub(crate) const SAMPLES: usize = 351;

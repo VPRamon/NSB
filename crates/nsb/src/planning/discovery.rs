@@ -8,7 +8,6 @@
 //! not a bound on unvisited values. See adaptive-search.md.
 
 use super::bounds::{BoundOutcome, RadianceBounds};
-use super::intervals::coalesce_periods;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
 use crate::{NsbError, Result};
 use cheby::ChebySeriesDyn;
@@ -524,8 +523,7 @@ pub(super) fn search_band<E: Fn(Mjd) -> Result<Radiance>>(
     // artificial gaps at UTC midnight. Local offsets retain the original
     // endpoints and the upstream time representation throughout the search.
     search.interval(0.0, window.length().value(), 0)?;
-    coalesce_periods(&mut search.periods);
-    Ok((search.periods, search.costs))
+    Ok((Interval::normalize(&search.periods), search.costs))
 }
 
 /// Deterministic batches avoid racing a global atomic counter. Most intervals need a few
@@ -620,7 +618,7 @@ where
             periods.extend(part);
         }
     }
-    coalesce_periods(&mut periods);
+    let mut periods = Interval::normalize(&periods);
     keep_off_cuts(&mut periods, windows);
     Ok((periods, total))
 }

@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::calibration::{load_builtin_standard, AirglowContinuum, TemplateWeights};
+use super::calibration::{AirglowContinuum, TemplateWeights};
+use super::climatology::ClimatologyCell;
 use super::extinction::scattering_path;
 use super::geometry::{AirglowGeometryModel, VanRhijnConfig};
 use super::output::AirglowOutputs;
 use super::oxygen::{validated_zenith_distance, Oxygen};
 use super::selection::{AirglowEvaluationOutcome, AirglowPhysicalZeroReason};
-use super::temporal::palace_climatology_coordinates;
-use super::units::{is_valid_solar_flux, SolarFluxUnits, RAYLEIGH};
+use super::temporal::palace_climatology_cell;
 use crate::error::{NsbError, Result};
 use crate::site::air_column::AirColumn;
+use crate::solar_activity::validate_flux;
 use crate::spectra::{PhotonSpectrum, Samples, BAND};
 use crate::units::angular::Degrees;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
-use crate::units::ScaleFactors;
+use crate::units::{Rayleighs, ScaleFactors, SolarFluxUnits};
 use chrono::NaiveDateTime;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
@@ -81,7 +82,7 @@ impl AirglowEmission {
     /// Read the bundled data of a model. It is an error where they are not valid.
     pub(crate) fn of(model: AirglowModel) -> Result<Self> {
         Ok(Self {
-            continuum: load_builtin_standard()?,
+            continuum: AirglowContinuum::bundled()?,
             oxygen: match model {
                 AirglowModel::ParanalPalaceV1 => None,
                 AirglowModel::ParanalPalaceOxygenV1 => Some(Oxygen::bundled()?),
@@ -131,9 +132,8 @@ pub(crate) struct Airglow {
 /// The sky of one instant toward one zenith distance.
 struct View {
     zenith: Degrees,
-    /// Month and hour of the night in the climatology.
-    cell: (u32, usize),
-    solar_sfu: f64,
+    cell: ClimatologyCell,
+    solar_flux: SolarFluxUnits,
     /// Radiance at the ground for a vertical emission of 1 R nm⁻¹ at every nanometre.
     response: Samples,
 }
@@ -149,7 +149,7 @@ impl Airglow {
         air: Arc<AirColumn>,
     ) -> Self {
         let geometry = AirglowGeometryModel::VanRhijn(VanRhijnConfig::from_continuum_height(
-            emission.continuum.representative_emission_height_km(),
+            emission.continuum.representative_emission_height(),
         ));
         Self {
             location,
@@ -193,7 +193,10 @@ impl Airglow {
         let Some(view) = self.view(now, altitude, BAND)? else {
             return Ok(AirglowOutputs::zero());
         };
-        let [mean, sigma] = self.emission.continuum.weights(view.cell, view.solar_sfu)?;
+        let [mean, sigma] = self
+            .emission
+            .continuum
+            .weights(view.cell, view.solar_flux)?;
         let continuum = self.continuum_light(&view, mean)?.light();
         let [lines, line_sigma] = self.lines(&view, BAND)?;
         let sigma = self.continuum_light(&view, sigma)?.integrated() + line_sigma;
@@ -224,7 +227,10 @@ impl Airglow {
         let Some(view) = self.view(now, altitude, band)? else {
             return Ok(BandPhotonRadiance::new(0.0));
         };
-        let [mean, _] = self.emission.continuum.weights(view.cell, view.solar_sfu)?;
+        let [mean, _] = self
+            .emission
+            .continuum
+            .weights(view.cell, view.solar_flux)?;
         let [lines, _] = self.lines(&view, band)?;
         Ok(self.continuum_light(&view, mean)?.between(band) + lines)
     }
@@ -239,22 +245,22 @@ impl Airglow {
         altitude: Degrees,
         band: [Nanometers; 2],
     ) -> Result<Option<View>> {
-        let solar_sfu = now.solar_radio_flux.value();
+        let solar_flux = now.solar_radio_flux;
         if let Some(profile) = &self.profile {
-            let band = band.map(|end| end.value());
-            profile.validate_query(self.location, now.civil.date(), altitude, solar_sfu, band)?;
+            profile.validate_query(self.location, now.civil.date(), altitude, solar_flux, band)?;
         }
         let zenith = self.validated_zenith(now, altitude)?;
         let geometry = self.geometry.geometry_factor(self.location, zenith)?;
         if now.outcome(altitude) != AirglowEvaluationOutcome::EVALUATED {
             return Ok(None);
         }
-        let scale = RAYLEIGH * geometry.value() * self.scale.value();
+        let rayleigh: BandPhotonRadiance = Rayleighs::new(1.0).to();
+        let scale = rayleigh.value() * geometry.value() * self.scale.value();
         let transmission = self.air.depths.transmission(scattering_path(zenith));
         Ok(Some(View {
             zenith,
-            cell: palace_climatology_coordinates(now.civil, self.location),
-            solar_sfu,
+            cell: palace_climatology_cell(now.civil, self.location),
+            solar_flux,
             response: transmission.map(|transmission| scale * transmission),
         }))
     }
@@ -265,11 +271,7 @@ impl Airglow {
                 "airglow target altitude must be finite".into(),
             ));
         }
-        if !is_valid_solar_flux(now.solar_radio_flux) {
-            return Err(NsbError::OutOfRange(
-                "airglow solar radio flux (F10.7) must be finite and positive".into(),
-            ));
-        }
+        validate_flux(now.solar_radio_flux)?;
         if !self.scale.is_finite() || self.scale < ScaleFactors::new(0.0) {
             return Err(NsbError::OutOfRange(
                 "airglow scale must be finite and non-negative".into(),
@@ -296,8 +298,7 @@ impl Airglow {
             return Ok([BandPhotonRadiance::new(0.0); 2]);
         };
         let air = self.air.conditions;
-        let lines = oxygen.integrate(view.cell, view.zenith, air, view.solar_sfu, band)?;
-        Ok(lines.map(BandPhotonRadiance::new))
+        oxygen.integrate(view.cell, view.zenith, air, view.solar_flux, band)
     }
 }
 
@@ -339,7 +340,7 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn standard_clear_sky(location: Geodetic<ECEF>) -> Result<Airglow> {
-        Ok(with_continuum(location, load_builtin_standard()?))
+        Ok(with_continuum(location, AirglowContinuum::bundled()?))
     }
 
     pub(crate) fn for_site_profile(

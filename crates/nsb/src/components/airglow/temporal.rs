@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+use super::climatology::ClimatologyCell;
 use crate::evaluator::HorizontalTarget;
-use crate::time_range::civil_time;
+use crate::time_range::{civil_time, tt_mjd_to_utc_time, utc_time_to_tt_mjd};
 use crate::units::angular::Degrees;
 use crate::Result;
 use chrono::{Datelike, NaiveDateTime, TimeDelta, Timelike};
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
-use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
-use tempoch::{Time, MJD, UTC};
+use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
+use tempoch::{Time, UTC};
 
 /// Airglow is evaluated while the Sun is lower than this.
 ///
@@ -16,28 +17,26 @@ use tempoch::{Time, MJD, UTC};
 /// 2025, Sects. 2 and 6.2). In astronomical twilight the airglow is that of the night.
 pub(crate) const HIGHEST_SUN: Degrees = Degrees::new(-10.0);
 
-/// PALACE month and one-hour local-mean-solar-time bin for the planning proxy.
+/// Month and hour of the night in the climatology of PALACE.
 ///
 /// PALACE's climatology was fitted at Cerro Paranal. For arbitrary-location
 /// planning, NSB transfers that climatology by local mean solar clock: the
-/// observer's local solar month/hour selects the equivalent PALACE bin. This is
+/// observer's local solar month/hour selects the equivalent PALACE cell. This is
 /// an explicit spatial-transfer assumption, not evidence that PALACE was fitted
-/// at the observer longitude. Bins 1..=12 cover 18:00..06:00; night samples outside
-/// that interval use the nearest endpoint bin.
-pub(crate) fn palace_climatology_coordinates(
+/// at the observer longitude. The hours cover 18:00..06:00; night samples outside
+/// that interval use the nearest one.
+pub(crate) fn palace_climatology_cell(
     civil: NaiveDateTime,
     location: Geodetic<ECEF>,
-) -> (u32, usize) {
-    let dt = civil + local_mean_solar_offset(location);
-    let hour = dt.hour();
-    let bin = match hour {
-        18..=23 => (hour - 17) as usize,
-        0..=5 => (hour + 7) as usize,
-        6..=11 => 12,
-        12..=17 => 1,
-        _ => unreachable!("chrono hour is always 0..=23"),
+) -> ClimatologyCell {
+    let local = civil + local_mean_solar_offset(location);
+    let hour = match local.hour() {
+        evening @ 18.. => evening - 17,
+        morning @ ..6 => morning + 7,
+        6..12 => 12,
+        12..18 => 1,
     };
-    (dt.month(), bin)
+    ClimatologyCell::new(local.month(), hour)
 }
 
 /// Return every local-mean-solar hour boundary strictly inside a TT window.
@@ -51,7 +50,7 @@ pub(crate) fn palace_climatology_boundaries_for_window(
 ) -> Result<Vec<ModifiedJulianDate>> {
     let offset = local_mean_solar_offset(location);
     let local = |edge: ModifiedJulianDate| -> Result<NaiveDateTime> {
-        Ok(civil_time(Time::<TT>::from(edge).to::<UTC>())? + offset)
+        Ok(civil_time(tt_mjd_to_utc_time(edge))? + offset)
     };
     let (start, end) = (local(window.start)?, local(window.end)?);
     let hour = start.date().and_hms_opt(start.hour(), 0, 0);
@@ -69,12 +68,8 @@ pub(crate) fn is_airglow_night(sun: HorizontalTarget) -> bool {
     sun.alt() < HIGHEST_SUN
 }
 
-fn utc_time_to_tt_mjd(time: Time<UTC>) -> ModifiedJulianDate {
-    ModifiedJulianDate::from(time.to::<TT>().to::<MJD>())
-}
-
 /// How far the mean solar clock of a place is ahead of UTC.
-fn local_mean_solar_offset(location: Geodetic<ECEF>) -> TimeDelta {
+pub(crate) fn local_mean_solar_offset(location: Geodetic<ECEF>) -> TimeDelta {
     TimeDelta::seconds((location.lon.value() / 15.0 * 3600.0).round() as i64)
 }
 
@@ -89,7 +84,24 @@ mod tests {
         let greenwich = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0));
         let east_30 = Geodetic::new_raw(Degrees::new(30.0), Degrees::new(0.0), Meters::new(0.0));
 
-        assert_eq!(palace_climatology_coordinates(civil, greenwich), (9, 5));
-        assert_eq!(palace_climatology_coordinates(civil, east_30), (9, 7));
+        let expected = [(greenwich, 5), (east_30, 7)];
+        for (place, hour) in expected {
+            let cell = palace_climatology_cell(civil, place);
+            assert_eq!(cell, ClimatologyCell::new(9, hour));
+        }
+    }
+
+    #[test]
+    fn every_hour_of_the_day_has_a_climatology_hour() {
+        let greenwich = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0));
+        let expected = [
+            7, 8, 9, 10, 11, 12, 12, 12, 12, 12, 12, 12, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 5, 6,
+        ];
+        for (hour, expected) in (0..).zip(expected) {
+            let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 9).unwrap();
+            let civil = day.and_hms_opt(hour, 59, 59).unwrap();
+            let cell = palace_climatology_cell(civil, greenwich);
+            assert_eq!(cell, ClimatologyCell::new(3, expected), "{hour}");
+        }
     }
 }

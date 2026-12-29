@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! Instants for which the orientation of the Earth or the calendar date is known.
+//! Which instants can be evaluated, their calendar date, and their TT scale in searches.
 
 use crate::{NsbError, Result};
 use chrono::NaiveDateTime;
 use siderust::qtty::{Days, Seconds};
-use tempoch::{ModifiedJulianDate, Time, TimeContext, DELTA_T_PREDICTION_HORIZON_MJD, UT1, UTC};
+use tempoch::{
+    ModifiedJulianDate, Time, TimeContext, DELTA_T_PREDICTION_HORIZON_MJD, MJD, TT, UT1, UTC,
+};
 
 /// How long before the last UT1 prediction a query must end.
 ///
@@ -32,6 +34,15 @@ pub(crate) fn validate_time(time: Time<UTC>) -> Result<()> {
         "time is beyond the Earth-rotation (UT1) predictions, or less than three days \
          before their end{built_in_end}"
     )))
+}
+
+/// The instant of a UTC time on the scale of the searches and of the ephemerides.
+pub(crate) fn utc_time_to_tt_mjd(time: Time<UTC>) -> ModifiedJulianDate<TT> {
+    ModifiedJulianDate::from(time.to::<TT>().to::<MJD>())
+}
+
+pub(crate) fn tt_mjd_to_utc_time(time: ModifiedJulianDate<TT>) -> Time<UTC> {
+    Time::<TT>::from(time).to::<UTC>()
 }
 
 /// UTC calendar label of an instant. UTC, and so its labels, starts in 1961.

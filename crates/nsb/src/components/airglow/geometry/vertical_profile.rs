@@ -7,10 +7,11 @@
 //! integration lives in [`super::integration`].
 
 use super::integration::{integrate_profile_los, VERTICAL_PROFILE_REFERENCE_SUBSTEPS};
+use crate::checksum::sha256_hex;
 use crate::error::{NsbError, Result};
+use crate::spectra::BAND;
 use crate::units::ScaleFactors;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
 use siderust::qtty::{
@@ -23,10 +24,6 @@ use thiserror::Error;
 /// Current schema accepted for persisted vertical-emission profiles.
 pub const VERTICAL_EMISSION_PROFILE_SCHEMA_VERSION: u32 = 1;
 
-/// Inclusive lower bound of the broadband optical domain currently evaluated by NSB.
-pub(super) const NSB_WAVELENGTH_MIN: Nanometers = Nanometers::new(300.0);
-/// Inclusive upper bound of the broadband optical domain currently evaluated by NSB.
-pub(super) const NSB_WAVELENGTH_MAX: Nanometers = Nanometers::new(650.0);
 const MIN_PROFILE_SAMPLES: usize = 3;
 
 /// Validation failure for a caller-provided or persisted vertical profile.
@@ -54,10 +51,9 @@ pub enum VerticalEmissionProfileError {
 /// Supported normalization convention for relative vertical emissivity.
 ///
 /// After [`VerticalProfileNormalization::UnitVerticalIntegral`] construction,
-/// samples are scaled so the trapezoidal integral over altitude equals one.
-/// With altitude in kilometres that means the stored `f64` samples carry an
-/// implicit inverse-length factor (`km⁻¹`) even though the public API keeps
-/// them as untyped `f64` for now (#150/#146).
+/// samples are scaled so the trapezoidal integral over altitude in kilometres
+/// equals one. They stay plain numbers: a profile is relative, and only the ratio
+/// of two of its integrals is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
@@ -141,11 +137,8 @@ pub struct VerticalEmissionProfileDefinition {
     pub altitude_km: Vec<Kilometers>,
     /// Relative volume emissivity at each altitude.
     ///
-    /// Before normalization these values are non-negative relative weights.
-    /// After [`VerticalProfileNormalization::UnitVerticalIntegral`] they are
-    /// scaled so ∫ j(h) dh = 1 over the altitude grid; with `h` in kilometres
-    /// the samples therefore carry an implicit `km⁻¹` factor while remaining
-    /// publicly typed as `f64` (full quantity typing deferred to #150/#146).
+    /// Non-negative weights, whose scale has no meaning. See
+    /// [`VerticalProfileNormalization`] for the one that a profile keeps.
     pub relative_emissivity: Vec<f64>,
     /// Normalization convention.
     pub normalization: VerticalProfileNormalization,
@@ -280,10 +273,7 @@ impl VerticalEmissionProfile {
         &self.0.definition.altitude_km
     }
 
-    /// Unit-vertical-integral emissivity samples.
-    ///
-    /// Publicly untyped `f64` samples with an implicit inverse-length factor
-    /// after construction (see [`VerticalEmissionProfileDefinition::relative_emissivity`]).
+    /// Unit-vertical-integral emissivity samples. See [`VerticalProfileNormalization`].
     pub fn relative_emissivity(&self) -> &[f64] {
         &self.0.definition.relative_emissivity
     }
@@ -471,11 +461,11 @@ fn validate_definition(
             "wavelength bounds must be finite, positive, and increasing".into(),
         ));
     }
-    if wavelength_min > NSB_WAVELENGTH_MIN || wavelength_max < NSB_WAVELENGTH_MAX {
+    if wavelength_min > BAND[0] || wavelength_max < BAND[1] {
         return Err(VerticalEmissionProfileError::Invalid(format!(
             "current broadband Airglow evaluation requires applicability covering {}-{} nm",
-            NSB_WAVELENGTH_MIN.value(),
-            NSB_WAVELENGTH_MAX.value()
+            BAND[0].value(),
+            BAND[1].value()
         )));
     }
     let domain = definition.validated_zenith;
@@ -509,7 +499,6 @@ fn trapezoidal_total(definition: &VerticalEmissionProfileDefinition) -> f64 {
         .zip(definition.relative_emissivity.windows(2))
         .map(|(altitude, emissivity)| {
             let width = altitude[1] - altitude[0];
-            // Width stays typed until the deferred emissivity scalar product.
             width.value() * (emissivity[0] + emissivity[1]) * 0.5
         })
         .sum()
@@ -530,41 +519,35 @@ fn normalize_emissivity(definition: &mut VerticalEmissionProfileDefinition) {
 }
 
 fn canonical_checksum(definition: &VerticalEmissionProfileDefinition) -> String {
-    let mut digest = Sha256::new();
-    digest.update(b"nsb-vertical-emission-profile-canonical-v1\0");
-    digest.update(definition.schema_version.to_be_bytes());
-    update_text(&mut digest, &definition.profile_id);
-    update_text(&mut digest, definition.normalization.as_str());
-    update_text(&mut digest, &definition.wavelength.band);
-    update_f64(&mut digest, definition.wavelength.min.value());
-    update_f64(&mut digest, definition.wavelength.max.value());
-    update_text(&mut digest, &definition.assumptions);
-    update_text(&mut digest, &definition.provenance);
-    update_text(&mut digest, &definition.license);
-    update_f64(&mut digest, definition.validated_zenith.min.value());
-    update_f64(&mut digest, definition.validated_zenith.max.value());
-    digest.update((definition.altitude_km.len() as u64).to_be_bytes());
+    let mut bytes = b"nsb-vertical-emission-profile-canonical-v1\0".to_vec();
+    bytes.extend(definition.schema_version.to_be_bytes());
+    push_text(&mut bytes, &definition.profile_id);
+    push_text(&mut bytes, definition.normalization.as_str());
+    push_text(&mut bytes, &definition.wavelength.band);
+    push_f64(&mut bytes, definition.wavelength.min.value());
+    push_f64(&mut bytes, definition.wavelength.max.value());
+    push_text(&mut bytes, &definition.assumptions);
+    push_text(&mut bytes, &definition.provenance);
+    push_text(&mut bytes, &definition.license);
+    push_f64(&mut bytes, definition.validated_zenith.min.value());
+    push_f64(&mut bytes, definition.validated_zenith.max.value());
+    bytes.extend((definition.altitude_km.len() as u64).to_be_bytes());
     for altitude in &definition.altitude_km {
-        update_f64(&mut digest, altitude.value());
+        push_f64(&mut bytes, altitude.value());
     }
     for emissivity in &definition.relative_emissivity {
-        update_f64(&mut digest, *emissivity);
+        push_f64(&mut bytes, *emissivity);
     }
-    let bytes = digest.finalize();
-    let hex = bytes
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    format!("sha256:{hex}")
+    format!("sha256:{}", sha256_hex(&bytes))
 }
 
-fn update_text(digest: &mut Sha256, value: &str) {
-    digest.update((value.len() as u64).to_be_bytes());
-    digest.update(value.as_bytes());
+fn push_text(bytes: &mut Vec<u8>, value: &str) {
+    bytes.extend((value.len() as u64).to_be_bytes());
+    bytes.extend(value.as_bytes());
 }
 
-fn update_f64(digest: &mut Sha256, value: f64) {
-    digest.update(value.to_bits().to_be_bytes());
+fn push_f64(bytes: &mut Vec<u8>, value: f64) {
+    bytes.extend(value.to_bits().to_be_bytes());
 }
 
 #[cfg(test)]

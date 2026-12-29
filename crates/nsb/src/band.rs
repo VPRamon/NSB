@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Restricted integrals of the component spectra.
+use crate::spectra::BAND;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
 use crate::{NsbError, NsbEvaluator, PointQuery, Result};
@@ -39,17 +40,14 @@ pub struct RestrictedBandResult {
 }
 
 pub(crate) fn validate_band(lower: Nanometers, upper: Nanometers) -> Result<()> {
-    if !lower.is_finite()
-        || !upper.is_finite()
-        || lower.value() < 300.0
-        || upper.value() > 650.0
-        || lower >= upper
-    {
-        return Err(NsbError::OutOfRange(
-            "band requires 300 <= lower < upper <= 650 nm".into(),
-        ));
+    if BAND[0] <= lower && lower < upper && upper <= BAND[1] {
+        return Ok(());
     }
-    Ok(())
+    Err(NsbError::OutOfRange(format!(
+        "band requires {} <= lower < upper <= {} nm",
+        BAND[0].value(),
+        BAND[1].value()
+    )))
 }
 
 impl NsbEvaluator {

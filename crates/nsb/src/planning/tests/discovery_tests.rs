@@ -265,8 +265,7 @@ pub(super) fn reference(
         .unwrap();
         out.extend(super::reference_scan::complement_periods(w, &above));
     }
-    scan::coalesce_periods(&mut out);
-    out
+    Interval::normalize(&out)
 }
 
 pub(super) fn assert_matches(actual: &[Interval<Mjd>], reference: &[Interval<Mjd>], label: &str) {
@@ -1347,7 +1346,7 @@ fn adaptive_rejects_eighty_seven_seconds_that_a_scan_accepts() {
         .unwrap();
         coarse.extend(super::reference_scan::complement_periods(w, &above));
     }
-    scan::coalesce_periods(&mut coarse);
+    let coarse = Interval::normalize(&coarse);
     assert!(coarse
         .iter()
         .any(|period| period.start < start && hour.end < period.end));
@@ -1610,7 +1609,7 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
             false,
         )
         .unwrap();
-        scan::coalesce_periods(&mut coarse);
+        let coarse = Interval::normalize(&coarse);
         let comparison = super::discovery_bench::compare(
             &evaluator,
             &context,

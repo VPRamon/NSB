@@ -9,11 +9,12 @@ use super::calibration::SiteCalibrationAsset;
 use super::AtmosphericConditions;
 use crate::checksum::sha256_hex;
 use crate::components::airglow::{
-    temporal::is_airglow_night, Airglow, AirglowEmission, AirglowModel, AirglowMoment,
-    ValidatedZenithDomain,
+    temporal::{is_airglow_night, local_mean_solar_offset},
+    Airglow, AirglowEmission, AirglowModel, AirglowMoment, ValidatedZenithDomain,
 };
 use crate::components::sun::SunPosition;
 use crate::evaluator::Orientation;
+use crate::spectra::BAND;
 use crate::time_range::{civil_time, validate_time};
 use crate::{NsbError, Result, SolarFluxUnits, Target};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -165,8 +166,8 @@ impl AirglowCalibrationDefinition {
             )
             || self.measurement_provenance.trim().is_empty()
             || self.software_provenance.trim().is_empty()
-            || self.evidence.validity.wavelength_nm[0] < 300
-            || self.evidence.validity.wavelength_nm[1] > 650
+            || self.band()[0] < BAND[0]
+            || self.band()[1] > BAND[1]
             || self.evidence.airglow.temporal_correction_applied
         {
             return Err(invalid(
@@ -197,6 +198,10 @@ impl AirglowCalibrationDefinition {
             Degrees::new(self.latitude_deg),
             Meters::new(self.evidence.atmosphere.representative_altitude_m),
         )
+    }
+    fn band(&self) -> [Nanometers; 2] {
+        let ends = self.evidence.validity.wavelength_nm;
+        ends.map(|end| Nanometers::new(f64::from(end)))
     }
     pub(crate) fn atmosphere(&self) -> Result<AtmosphericConditions> {
         let a = &self.evidence.atmosphere;
@@ -274,10 +279,9 @@ impl AirglowCalibrationProfile {
             if dt.offset().local_minus_utc() != 0 {
                 return Err(invalid("observation timestamp must be UTC"));
             }
-            let night = (dt + Duration::seconds((d.longitude_deg / 15. * 3600.).round() as i64)
-                - Duration::hours(12))
-            .date_naive()
-            .to_string();
+            let night = (dt + local_mean_solar_offset(d.observer()) - Duration::hours(12))
+                .date_naive()
+                .to_string();
             if reserved.iter().any(|n| n.as_str() == night) {
                 return Err(invalid("training/evaluation night overlap"));
             }
@@ -289,20 +293,21 @@ impl AirglowCalibrationProfile {
             let jd = time.to::<TT>().to::<JD>();
             let orientation = Orientation::at(d.observer(), jd);
             let altitude = orientation.sight(target.into()).direction.alt();
+            let solar_radio_flux = SolarFluxUnits::new(o.solar_flux_sfu);
+            let band = o.wavelength_nm.map(Nanometers::new);
             validate_query(
                 d,
                 d.observer(),
                 civil.date(),
                 altitude,
-                o.solar_flux_sfu,
-                o.wavelength_nm,
+                solar_radio_flux,
+                band,
             )?;
             let now = AirglowMoment {
                 civil,
-                solar_radio_flux: SolarFluxUnits::new(o.solar_flux_sfu),
+                solar_radio_flux,
                 night: is_airglow_night(SunPosition::at(jd).seen_from(&orientation)),
             };
-            let band = o.wavelength_nm.map(Nanometers::new);
             let x = airglow.compute_band(now, altitude, band)?.value();
             if !x.is_finite() || x <= 0. {
                 return Err(invalid(
@@ -473,15 +478,15 @@ impl AirglowCalibrationProfile {
         observer: Geodetic<ECEF>,
         date: NaiveDate,
         altitude: Degrees,
-        solar: f64,
-        band: [f64; 2],
+        solar_flux: SolarFluxUnits,
+        band: [Nanometers; 2],
     ) -> Result<()> {
         validate_query(
             &self.artifact.request.definition,
             observer,
             date,
             altitude,
-            solar,
+            solar_flux,
             band,
         )
     }
@@ -492,12 +497,14 @@ fn validate_query(
     observer: Geodetic<ECEF>,
     date: NaiveDate,
     altitude: Degrees,
-    solar: f64,
-    band: [f64; 2],
+    solar_flux: SolarFluxUnits,
+    [lower, upper]: [Nanometers; 2],
 ) -> Result<()> {
     let expected = d.observer();
     let zenith_domain =
         ValidatedZenithDomain::new(Degrees::new(0.), Degrees::new(d.max_zenith_deg));
+    let [quiet, active] = d.solar_flux_range_sfu.map(SolarFluxUnits::new);
+    let [blue, red] = d.band();
     let v = &d.evidence.validity;
     let from =
         NaiveDate::parse_from_str(&v.valid_from, "%Y-%m-%d").map_err(|e| invalid(e.to_string()))?;
@@ -509,14 +516,8 @@ fn validate_query(
         || date < from
         || date > through
         || zenith_domain.admit(Degrees::new(90.) - altitude).is_none()
-        || !finite_range(solar, d.solar_flux_range_sfu[0], d.solar_flux_range_sfu[1])
-        || !finite_range(
-            band[0],
-            v.wavelength_nm[0] as f64,
-            v.wavelength_nm[1] as f64,
-        )
-        || !finite_range(band[1], band[0], v.wavelength_nm[1] as f64)
-        || band[0] >= band[1]
+        || !(quiet..=active).contains(&solar_flux)
+        || !(blue <= lower && lower < upper && upper <= red)
     {
         return Err(invalid(
             "query outside registered Airglow calibration site/time/wavelength/solar/zenith domain",

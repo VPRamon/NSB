@@ -9,7 +9,7 @@ use super::AtmosphericConditions;
 use crate::error::{NsbError, Result};
 use crate::recent::Recent;
 use crate::spectra::{wavelength, Samples, SAMPLES};
-use siderust::qtty::{Nanometers, OpticalDepths};
+use siderust::qtty::{Airmasses, Nanometers, OpticalDepths};
 use std::sync::Arc;
 
 /// Vertical optical depths of molecules and aerosol at every nanometre of the band.
@@ -40,15 +40,15 @@ impl VerticalDepths {
         [self.molecules[sample], self.aerosol[sample]].map(OpticalDepths::new)
     }
 
-    /// Share of the light left after a path of these multiples of both depths.
-    pub(crate) fn transmission(&self, path: [f64; 2]) -> Samples {
+    /// Share of the light left after these airmasses of molecules and of aerosol.
+    pub(crate) fn transmission(&self, path: [Airmasses; 2]) -> Samples {
         std::array::from_fn(|i| attenuation(self.at(i), path))
     }
 }
 
-/// `exp(−(p₁ τ₁ + p₂ τ₂))` for two depths and the multiples of them that light crosses.
-pub(crate) fn attenuation(depths: [OpticalDepths; 2], path: [f64; 2]) -> f64 {
-    (-(path[0] * depths[0].value() + path[1] * depths[1].value())).exp()
+/// `exp(−(X₁ τ₁ + X₂ τ₂))` for two vertical depths and the airmasses that light crosses.
+pub(crate) fn attenuation(depths: [OpticalDepths; 2], path: [Airmasses; 2]) -> f64 {
+    (-(path[0].value() * depths[0].value() + path[1].value() * depths[1].value())).exp()
 }
 
 /// The air above a place.
@@ -78,7 +78,7 @@ mod tests {
     fn a_column_has_the_depths_of_its_atmosphere() {
         let conditions = AtmosphericConditions::paranal_average();
         let air = AirColumn::shared(conditions).unwrap();
-        let left = air.depths.transmission([1.2, 0.4]);
+        let left = air.depths.transmission([1.2, 0.4].map(Airmasses::new));
         for (i, left) in left.into_iter().enumerate() {
             let depths = conditions.vertical_depths(wavelength(i));
             assert_eq!(air.depths.at(i), depths);

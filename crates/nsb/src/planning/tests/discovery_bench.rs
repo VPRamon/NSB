@@ -84,7 +84,7 @@ fn run(
             costs.peak_depth = costs.peak_depth.max(c.peak_depth);
             costs.bracket_seconds += c.bracket_seconds;
         }
-        scan::coalesce_periods(&mut periods);
+        let periods = Interval::normalize(&periods);
         // Exercise the native output projection too: these must be usable
         // schedules, rather than unexportable internal crossing candidates.
         for &period in &periods {
@@ -180,7 +180,7 @@ fn confirm_accepted_island(
             super::reference_scan::above_threshold_periods(w, step, &f, q.threshold).unwrap();
         accepted.extend(super::reference_scan::complement_periods(w, &above));
     }
-    scan::coalesce_periods(&mut accepted);
+    let mut accepted = Interval::normalize(&accepted);
     // The Moon moves in steps of 40 µs, the resolution of a Julian date. Near an edge they
     // can repeat a crossing within milliseconds.
     accepted.dedup_by(|next, last| {

@@ -360,7 +360,7 @@ fn rayleigh_scattering_matches_the_layered_solver() {
     }
     let zeniths = gauss_unit_interval(ZENITH_NODES).unwrap();
     let azimuths = gauss_unit_interval(AZIMUTH_NODES).unwrap();
-    for wavelength in [380.0, 450.0, 560.0] {
+    for wavelength in [380.0, 450.0, 560.0].map(Nanometers::new) {
         let line = Line::new(wavelength, 1.0, atmosphere(744.0, 0.0));
         let optics = AtmosphericOptics::from_extinction(
             Quantity::new(line.rayleigh / 1000.0),

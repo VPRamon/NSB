@@ -26,6 +26,9 @@ const TURNS_PER_DAY: f64 = 1.002_737_811_911_354_5;
 /// IAU 2000B nutation and apparent sidereal time, without polar motion, aberration or
 /// refraction. One matrix serves every direction of an instant, and gives the zenith and
 /// the poles an altitude too.
+///
+/// The matrix comes from `affn`, on which the coordinates of Siderust are built. Siderust
+/// offers this rotation for one direction only, and finds the nutation again for each.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Orientation {
     /// From the axes of the ICRS to south, east and zenith.
