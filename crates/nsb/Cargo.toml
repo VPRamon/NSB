@@ -80,3 +80,7 @@ harness = false
 [[bench]]
 name = "multiple_scattering"
 harness = false
+
+[[bench]]
+name = "instructions"
+harness = false

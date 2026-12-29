@@ -34,7 +34,7 @@ in [Coverage policy](coverage.md) (`baseline_kind = release-post-audit`).
 | Serialization / schema / metadata | `science_metadata`, CLI JSON/CSV suites, asset manifests | Schema versions, provenance, maturity honesty |
 | End-to-end composition | `end_to_end_validation.rs` | Multi-component totals and threshold windows |
 | CLI contract | `crates/nsb-cli/tests/*_contract.rs` | Command behaviour and machine output |
-| Performance / regression | benches, precision performance tests | Throughput or precision budgets |
+| Performance / regression | benches, `scripts/count-instructions.py`, precision performance tests | Instructions of typical calls, precision budgets |
 
 ## Which layer owns which contract
 

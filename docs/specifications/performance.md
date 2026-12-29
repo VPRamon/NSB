@@ -93,3 +93,29 @@ matrix is an explicit release run. Do not use historical scanner/adaptive timing
 performance assertions or automated pass/fail budgets. Record fresh
 measurements for performance-sensitive changes, with the toolchain,
 workload, dependency graph and hardware stated explicitly.
+
+## Instruction counts
+
+A time depends on the machine and on what else it is doing, so continuous integration does
+not compare times. It counts the instructions of six typical calls, which are the same in
+every run, and compares them with the reviewed counts in
+`crates/nsb/benches/instructions.json`:
+
+| Call | What it does |
+| --- | --- |
+| `load` | Creates the first evaluator of a program |
+| `first-evaluation` | Evaluates one direction in moonlight, with the tables of the air of the site |
+| `evaluation` | Evaluates it again |
+| `map` | Gives the radiance in 1,000 directions of one sky |
+| `bands` | Gives the radiance between 400 and 450 nm in the same directions |
+| `search` | Finds the periods of one target in one month |
+
+```bash
+python3 scripts/count-instructions.py            # needs Valgrind and Rust 1.89.0
+python3 scripts/count-instructions.py --update   # writes the new counts
+```
+
+The check fails when a count is more than 10 % above or below the reviewed one, so the
+review of a change shows what it costs. The version of Rust is fixed because another one
+changes the counts by up to 30 %. Fewer instructions do not always take less time. For a
+change that is meant to be faster, measure times too.
