@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::calibration::load_builtin_standard;
-use super::continuum::AirglowEvaluationContext;
 use super::extinction::{effective_airglow_airmass, noll_scattering_factors};
-use super::model::test_support::is_night_at;
+use super::model::test_support::{is_night_at, standard_clear_sky, with_continuum};
 use super::output::AirglowOutputs;
 use super::*;
 use crate::site::{AtmosphericConditions, SiteProfile, SiteProfileConfig, SiteProfileTag};
@@ -127,11 +126,11 @@ fn solar_radio_flux_is_typed_and_changes_result() {
     let time = t("2023-09-04T01:48:00Z");
     let target = target(266.41683, -29.00781);
 
-    let low = super::model::test_support::standard_clear_sky(location)
+    let low = standard_clear_sky(location)
         .unwrap()
         .toward(time, target, SolarFluxUnits::new(50.0))
         .unwrap();
-    let high = super::model::test_support::standard_clear_sky(location)
+    let high = standard_clear_sky(location)
         .unwrap()
         .toward(time, target, SolarFluxUnits::new(250.0))
         .unwrap();
@@ -145,11 +144,11 @@ fn scale_changes_result() {
     let time = t("2023-09-04T01:48:00Z");
     let target = target(266.41683, -29.00781);
 
-    let base = super::model::test_support::standard_clear_sky(location)
+    let base = standard_clear_sky(location)
         .unwrap()
         .toward(time, target, DEFAULT_SOLAR_RADIO_FLUX)
         .unwrap();
-    let scaled = super::model::test_support::standard_clear_sky(location)
+    let scaled = standard_clear_sky(location)
         .unwrap()
         .with_scale(crate::units::ScaleFactors::new(2.0))
         .toward(time, target, DEFAULT_SOLAR_RADIO_FLUX)
@@ -191,12 +190,11 @@ fn site_profile_airglow_constructor_matches_profile_scale() {
             .unwrap()
             .toward(time, target, DEFAULT_SOLAR_RADIO_FLUX)
             .unwrap();
-    let explicit =
-        super::model::test_support::with_continuum(location, load_builtin_standard().unwrap())
-            .with_atmosphere(profile.atmosphere)
-            .with_scale(profile.airglow.scale)
-            .toward(time, target, DEFAULT_SOLAR_RADIO_FLUX)
-            .unwrap();
+    let explicit = with_continuum(location, load_builtin_standard().unwrap())
+        .with_atmosphere(profile.atmosphere)
+        .with_scale(profile.airglow.scale)
+        .toward(time, target, DEFAULT_SOLAR_RADIO_FLUX)
+        .unwrap();
 
     assert_eq!(profile.airglow.scale, crate::units::ScaleFactors::new(1.0));
     assert_eq!(from_profile.integrated.value(), explicit.integrated.value());
@@ -226,29 +224,17 @@ fn geometry_selection_changes_only_the_geometry_multiplier() {
         Degrees::new(-11.0),
         Meters::new(1_234.0),
     );
-    let altitude = Degrees::new(15.0);
     let zenith = Degrees::new(75.0);
-    let continuum = load_builtin_standard().unwrap();
-    let atmosphere = AtmosphericConditions::generic_clear_sky(location);
     let van = AirglowGeometryModel::default();
     let vertical = AirglowGeometryModel::VerticalProfile(synthetic_vertical_profile());
     let van_factor = van.geometry_factor(location, zenith).unwrap().value();
     let vertical_factor = vertical.geometry_factor(location, zenith).unwrap().value();
 
     let evaluate = |geometry: AirglowGeometryModel| {
-        evaluate_continuum(
-            &continuum,
-            t("2023-09-03T22:00:00Z"),
-            altitude,
-            AirglowEvaluationContext {
-                location,
-                atmosphere,
-                geometry: geometry.clone(),
-                solar_radio_flux: DEFAULT_SOLAR_RADIO_FLUX,
-                user_scale: crate::units::ScaleFactors::new(1.0),
-            },
-        )
-        .unwrap()
+        let model = standard_clear_sky(location)
+            .unwrap()
+            .with_geometry(geometry);
+        at_altitude(&model, "2023-09-03T22:00:00Z", 15.0).unwrap()
     };
     let van_output = evaluate(van);
     let vertical_output = evaluate(vertical);
@@ -272,11 +258,12 @@ fn geometry_selection_changes_only_the_geometry_multiplier() {
 #[test]
 fn vertical_profile_runs_through_normal_airglow_api_at_arbitrary_location() {
     let location = Geodetic::new_raw(Degrees::new(18.4), Degrees::new(-33.9), Meters::new(120.0));
-    let model = super::model::test_support::standard_clear_sky(location)
-        .unwrap()
-        .with_geometry(AirglowGeometryModel::VerticalProfile(
-            synthetic_vertical_profile(),
-        ));
+    let model =
+        standard_clear_sky(location)
+            .unwrap()
+            .with_geometry(AirglowGeometryModel::VerticalProfile(
+                synthetic_vertical_profile(),
+            ));
     assert_eq!(
         super::model::test_support::geometry(&model).model_id(),
         "vertical_profile"
@@ -293,28 +280,12 @@ fn vertical_profile_runs_through_normal_airglow_api_at_arbitrary_location() {
 
 #[test]
 fn below_horizon_contract_clamps_to_horizon_for_both_geometry_models() {
-    let location = cta_s();
-    let continuum = load_builtin_standard().unwrap();
-    let atmosphere = AtmosphericConditions::generic_clear_sky(location);
     for geometry in [
         AirglowGeometryModel::default(),
         AirglowGeometryModel::VerticalProfile(synthetic_vertical_profile()),
     ] {
-        let evaluate = |altitude| {
-            evaluate_continuum(
-                &continuum,
-                t("2023-09-04T04:00:00Z"),
-                Degrees::new(altitude),
-                AirglowEvaluationContext {
-                    location,
-                    atmosphere,
-                    geometry: geometry.clone(),
-                    solar_radio_flux: DEFAULT_SOLAR_RADIO_FLUX,
-                    user_scale: crate::units::ScaleFactors::new(1.0),
-                },
-            )
-            .unwrap()
-        };
+        let model = standard_clear_sky(cta_s()).unwrap().with_geometry(geometry);
+        let evaluate = |altitude| at_altitude(&model, "2023-09-04T04:00:00Z", altitude).unwrap();
         let horizon = evaluate(0.0);
         let below = evaluate(-20.0);
         assert_eq!(
@@ -334,61 +305,19 @@ fn polar_summer_has_no_airglow_night() {
     }
 }
 
-fn evaluate_continuum(
-    continuum: &AirglowContinuum,
-    time: Time<UTC>,
-    altitude: Degrees,
-    ctx: AirglowEvaluationContext,
-) -> crate::error::Result<AirglowOutputs> {
-    let night = is_night_at(time, ctx.location);
-    super::continuum::evaluate_continuum(continuum, time, altitude, night, &ctx)
-}
-
-fn airglow_ctx(
-    location: Geodetic<ECEF>,
-    atmosphere: AtmosphericConditions,
-) -> AirglowEvaluationContext {
-    airglow_ctx_with(
-        location,
-        atmosphere,
-        DEFAULT_SOLAR_RADIO_FLUX,
-        crate::units::ScaleFactors::new(1.0),
-    )
-}
-
-fn airglow_ctx_with(
-    location: Geodetic<ECEF>,
-    atmosphere: AtmosphericConditions,
-    solar_radio_flux: SolarFluxUnits,
-    user_scale: crate::units::ScaleFactors,
-) -> AirglowEvaluationContext {
-    AirglowEvaluationContext {
-        location,
-        atmosphere,
-        geometry: AirglowGeometryModel::default(),
-        solar_radio_flux,
-        user_scale,
-    }
+/// Airglow at an altitude for the reference solar flux.
+fn at_altitude(model: &Airglow, time: &str, altitude: f64) -> crate::error::Result<AirglowOutputs> {
+    model.at_altitude(t(time), Degrees::new(altitude), DEFAULT_SOLAR_RADIO_FLUX)
 }
 
 #[test]
 fn polar_winter_night_preserves_airglow() {
     let location = high_arctic(89.0);
-    let time = t("2023-12-21T12:00:00Z");
+    let time = "2023-12-21T12:00:00Z";
 
-    assert!(is_night_at(time, location));
+    assert!(is_night_at(t(time), location));
 
-    let continuum = load_builtin_standard().unwrap();
-    let out = evaluate_continuum(
-        &continuum,
-        time,
-        Degrees::new(60.0),
-        airglow_ctx(
-            location,
-            AtmosphericConditions::generic_clear_sky(paranal()),
-        ),
-    )
-    .unwrap();
+    let out = at_altitude(&standard_clear_sky(location).unwrap(), time, 60.0).unwrap();
 
     assert!(out.integrated > BandPhotonRadiance::zero());
 }
@@ -399,7 +328,7 @@ fn airglow_lasts_until_the_sun_is_ten_degrees_below_the_horizon() {
     use siderust::event::altitude::{AltitudeEventsExt, SearchOpts};
     use siderust::qtty::{Day, Minutes};
     use siderust::time::{Interval, ModifiedJulianDate, TT};
-    let continuum = load_builtin_standard().unwrap();
+    let model = standard_clear_sky(paranal()).unwrap();
     let noon = ModifiedJulianDate::from(t("2023-09-04T16:00:00Z").to::<TT>().to::<tempoch::MJD>());
     let day = Interval::new(noon, noon + siderust::qtty::Days::new(1.0));
     let dusk = |sun: f64| {
@@ -409,14 +338,14 @@ fn airglow_lasts_until_the_sun_is_ten_degrees_below_the_horizon() {
     // One minute before and after an instant, always toward the same altitude.
     let around = |instant: ModifiedJulianDate| {
         [-1.0, 1.0].map(|minutes| {
-            let time = instant + Minutes::new(minutes).to::<Day>();
-            evaluate_continuum(
-                &continuum,
-                Time::<TT>::from(time).to::<UTC>(),
-                Degrees::new(60.0),
-                airglow_ctx(paranal(), AtmosphericConditions::paranal_average()),
-            )
-            .unwrap()
+            let time = Time::<TT>::from(instant + Minutes::new(minutes).to::<Day>());
+            model
+                .at_altitude(
+                    time.to::<UTC>(),
+                    Degrees::new(60.0),
+                    DEFAULT_SOLAR_RADIO_FLUX,
+                )
+                .unwrap()
         })
     };
     let [twilight, night] = around(dusk(-18.0));
@@ -431,14 +360,8 @@ fn airglow_lasts_until_the_sun_is_ten_degrees_below_the_horizon() {
 
 #[test]
 fn valid_daytime_airglow_is_physical_zero() {
-    let continuum = load_builtin_standard().unwrap();
-    let out = evaluate_continuum(
-        &continuum,
-        t("2023-09-04T16:00:00Z"),
-        Degrees::new(60.0),
-        airglow_ctx(cta_s(), AtmosphericConditions::generic_clear_sky(cta_s())),
-    )
-    .unwrap();
+    let model = standard_clear_sky(cta_s()).unwrap();
+    let out = at_altitude(&model, "2023-09-04T16:00:00Z", 60.0).unwrap();
 
     assert_eq!(out.integrated, BandPhotonRadiance::zero());
     assert_eq!(out.physical_outcome, AirglowPhysicalOutcome::PhysicalZero);
@@ -459,14 +382,13 @@ fn assert_out_of_range(err: crate::error::NsbError) {
 fn oxygen_domain_is_validated_before_daytime_physical_zero() {
     let mut continuum = load_builtin_standard().unwrap();
     continuum.oxygen_enabled = true;
-    let location = paranal();
-    let ctx = airglow_ctx(location, AtmosphericConditions::generic_clear_sky(location));
-    let daylight = t("2023-09-04T16:00:00Z");
-    let out = evaluate_continuum(&continuum, daylight, Degrees::new(60.0), ctx.clone()).unwrap();
+    let model = with_continuum(paranal(), continuum);
+    let daylight = "2023-09-04T16:00:00Z";
+    let out = at_altitude(&model, daylight, 60.0).unwrap();
     assert_eq!(out.physical_outcome, AirglowPhysicalOutcome::PhysicalZero);
     assert_eq!(out.integrated, BandPhotonRadiance::zero());
 
-    let err = evaluate_continuum(&continuum, daylight, Degrees::new(15.0), ctx)
+    let err = at_altitude(&model, daylight, 15.0)
         .expect_err("out-of-domain Oxygen must not silently become daytime zero");
     assert!(
         matches!(err, crate::error::NsbError::OutOfRange(message) if message.contains("zenith distance <= 60"))
@@ -475,17 +397,9 @@ fn oxygen_domain_is_validated_before_daytime_physical_zero() {
 
 #[test]
 fn altitude_at_or_below_minus_ninety_is_out_of_range() {
-    let continuum = load_builtin_standard().unwrap();
-    let err = evaluate_continuum(
-        &continuum,
-        t("2023-09-04T01:48:00Z"),
-        Degrees::new(-90.0),
-        airglow_ctx(
-            paranal(),
-            AtmosphericConditions::generic_clear_sky(paranal()),
-        ),
-    )
-    .expect_err("altitude <= -90 must fail");
+    let model = standard_clear_sky(paranal()).unwrap();
+    let err =
+        at_altitude(&model, "2023-09-04T01:48:00Z", -90.0).expect_err("altitude <= -90 must fail");
     assert_out_of_range(err);
 }
 
@@ -503,13 +417,9 @@ fn airglow_selection_helpers_expose_stable_identifiers() {
 
 #[test]
 fn invalid_altitude_errors_at_night_and_by_day() {
-    let continuum = load_builtin_standard().unwrap();
-    let ctx = airglow_ctx(
-        paranal(),
-        AtmosphericConditions::generic_clear_sky(paranal()),
-    );
-    for time in [t("2023-09-04T01:48:00Z"), t("2023-09-04T16:00:00Z")] {
-        let err = evaluate_continuum(&continuum, time, Degrees::new(f64::NAN), ctx.clone())
+    let model = standard_clear_sky(paranal()).unwrap();
+    for time in ["2023-09-04T01:48:00Z", "2023-09-04T16:00:00Z"] {
+        let err = at_altitude(&model, time, f64::NAN)
             .expect_err("invalid altitude must not silently become zero");
         assert_out_of_range(err);
     }
@@ -517,15 +427,10 @@ fn invalid_altitude_errors_at_night_and_by_day() {
 
 #[test]
 fn invalid_f107_errors_at_night_and_by_day() {
-    let continuum = load_builtin_standard().unwrap();
-    let ctx = airglow_ctx_with(
-        paranal(),
-        AtmosphericConditions::generic_clear_sky(paranal()),
-        SolarFluxUnits::new(f64::NAN),
-        crate::units::ScaleFactors::new(1.0),
-    );
-    for time in [t("2023-09-04T01:48:00Z"), t("2023-09-04T16:00:00Z")] {
-        let err = evaluate_continuum(&continuum, time, Degrees::new(60.0), ctx.clone())
+    let model = standard_clear_sky(paranal()).unwrap();
+    for time in ["2023-09-04T01:48:00Z", "2023-09-04T16:00:00Z"] {
+        let err = model
+            .at_altitude(t(time), Degrees::new(60.0), SolarFluxUnits::new(f64::NAN))
             .expect_err("invalid F10.7 must not silently become zero");
         assert_out_of_range(err);
     }
@@ -533,15 +438,11 @@ fn invalid_f107_errors_at_night_and_by_day() {
 
 #[test]
 fn invalid_scale_errors_at_night_and_by_day() {
-    let continuum = load_builtin_standard().unwrap();
-    let ctx = airglow_ctx_with(
-        paranal(),
-        AtmosphericConditions::generic_clear_sky(paranal()),
-        DEFAULT_SOLAR_RADIO_FLUX,
-        crate::units::ScaleFactors::new(f64::NEG_INFINITY),
-    );
-    for time in [t("2023-09-04T01:48:00Z"), t("2023-09-04T16:00:00Z")] {
-        let err = evaluate_continuum(&continuum, time, Degrees::new(60.0), ctx.clone())
+    let model = standard_clear_sky(paranal())
+        .unwrap()
+        .with_scale(crate::units::ScaleFactors::new(f64::NEG_INFINITY));
+    for time in ["2023-09-04T01:48:00Z", "2023-09-04T16:00:00Z"] {
+        let err = at_altitude(&model, time, 60.0)
             .expect_err("invalid scale must not silently become zero");
         assert_out_of_range(err);
     }
@@ -561,7 +462,7 @@ fn high_zenith_target_differs_from_zenith_due_to_geometry_and_scattering() {
     let time = t("2023-09-04T01:48:00Z");
     let zenith_target = target(266.41683, -29.00781);
     let low_altitude_target = target(80.0, -20.0);
-    let model = super::model::test_support::standard_clear_sky(location).unwrap();
+    let model = standard_clear_sky(location).unwrap();
     let zenith = model
         .toward(time, zenith_target, DEFAULT_SOLAR_RADIO_FLUX)
         .unwrap();
@@ -582,14 +483,14 @@ fn site_profile_atmosphere_changes_airglow_at_fixed_geometry() {
     let target = target(266.41683, -29.00781);
     let continuum = load_builtin_standard().unwrap();
 
-    let low_pressure = super::model::test_support::with_continuum(location, continuum.clone())
+    let low_pressure = with_continuum(location, continuum.clone())
         .with_atmosphere(AtmosphericConditions {
             surface_pressure: siderust::qtty::Hectopascals::new(600.0),
             ..AtmosphericConditions::paranal_average()
         })
         .toward(time, target, DEFAULT_SOLAR_RADIO_FLUX)
         .unwrap();
-    let high_pressure = super::model::test_support::with_continuum(location, continuum)
+    let high_pressure = with_continuum(location, continuum)
         .with_atmosphere(AtmosphericConditions {
             surface_pressure: siderust::qtty::Hectopascals::new(900.0),
             ..AtmosphericConditions::paranal_average()
@@ -630,32 +531,48 @@ fn regression_noll_geometry_reference_values() {
     for (zenith_deg, expected_x, expected_fr, expected_fm) in references {
         let zenith = Degrees::new(zenith_deg);
         let x = effective_airglow_airmass(zenith);
-        let (f_r, f_m) = noll_scattering_factors(zenith);
+        let [f_r, f_m] = noll_scattering_factors(x);
         assert!((x - expected_x).abs() < 1e-12, "X_ag at z={zenith_deg}");
         assert!((f_r - expected_fr).abs() < 1e-12, "f_R at z={zenith_deg}");
         assert!((f_m - expected_fm).abs() < 1e-12, "f_M at z={zenith_deg}");
     }
 }
 
+/// The published factors one wavelength at a time, with the depths of Siderust.
 #[test]
-fn spectral_extinction_differs_from_unextincted_baseline_integral() {
+fn light_is_the_sum_of_the_published_factors_at_every_wavelength() {
     let continuum = load_builtin_standard().unwrap();
-    let location = paranal();
-    let atmosphere = AtmosphericConditions::paranal_average();
-    let spectral = super::continuum::integrate_attenuated_continuum(
-        &continuum,
-        t("2023-09-04T01:48:00Z"),
-        Degrees::new(30.0),
-        &airglow_ctx_with(
-            location,
-            atmosphere,
-            DEFAULT_SOLAR_RADIO_FLUX,
-            crate::units::ScaleFactors::new(1.0),
-        ),
-    )
-    .unwrap();
-    assert!(spectral.integrated.value().is_finite());
-    assert!(spectral.integrated > BandPhotonRadiance::zero());
+    let air = AtmosphericConditions::paranal_average();
+    let model = with_continuum(paranal(), continuum.clone()).with_atmosphere(air);
+    // 23:08 of 10 April in local mean solar time.
+    let time = t("2023-04-11T03:50:00Z");
+    let sfu = 130.0;
+    for altitude in [90.0, 40.0, 5.0] {
+        let zenith = Degrees::new(90.0 - altitude);
+        let airmass = effective_airglow_airmass(zenith);
+        let [f_rayleigh, f_mie] = noll_scattering_factors(airmass);
+        let [mut mean, mut sigma] = [0.0; 2];
+        for sample in 0..=350 {
+            let wavelength = Nanometers::new(300.0 + sample as f64);
+            let [rayleigh, mie] = air.vertical_depths(wavelength).map(|depth| depth.value());
+            let transmission = (-airmass * (f_rayleigh * rayleigh + f_mie * mie)).exp();
+            let weight = if sample % 350 == 0 { 0.5 } else { 1.0 };
+            let emission = continuum.sample(sample, 4, 6, sfu).unwrap();
+            mean += weight * transmission * emission.0;
+            sigma += weight * transmission * emission.1;
+        }
+        let geometry = AirglowGeometryModel::default()
+            .geometry_factor(paranal(), zenith)
+            .unwrap();
+        let expected = mean * geometry.value() * 1.0e-3 / (4.0 * std::f64::consts::PI);
+        let out = model
+            .at_altitude(time, Degrees::new(altitude), SolarFluxUnits::new(sfu))
+            .unwrap();
+        let integrated = out.integrated.value() / expected;
+        assert!((integrated - 1.0).abs() < 1.0e-12, "{altitude}");
+        let uncertainty = out.relative_uncertainty.unwrap() / (sigma / mean);
+        assert!((uncertainty - 1.0).abs() < 1.0e-12, "{altitude}");
+    }
 }
 
 #[test]

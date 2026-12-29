@@ -4,10 +4,12 @@
 //!
 //! Only independently isolated continuum measurements are accepted. A total-sky
 //! residual cannot identify continuum normalization separately from omitted lines.
+use super::air_column::AirColumn;
 use super::calibration::SiteCalibrationAsset;
 use super::AtmosphericConditions;
 use crate::components::airglow::{
-    temporal::is_airglow_night, Airglow, AirglowMoment, ValidatedZenithDomain,
+    calibration::load_builtin_standard, temporal::is_airglow_night, Airglow, AirglowMoment,
+    ValidatedZenithDomain,
 };
 use crate::components::sun::SunPosition;
 use crate::evaluator::Orientation;
@@ -18,6 +20,7 @@ use siderust::checksum::{sha256, to_hex};
 use siderust::coordinates::{centers::Geodetic, frames::ECEF};
 use siderust::qtty::{Degrees, Hectopascals, Kilometers, Meters, Nanometers, OpticalDepths};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use tempoch::{Time, JD, TT, UTC};
 
 /// Declared physical assumptions, using NSB's existing site-evidence contract.
@@ -237,9 +240,8 @@ impl AirglowCalibrationProfile {
             }
         }
         let d = &request.definition;
-        let continuum =
-            std::sync::Arc::new(crate::components::airglow::calibration::load_builtin_standard()?);
-        let atmosphere = d.atmosphere()?;
+        let air = AirColumn::shared(d.atmosphere()?)?;
+        let airglow = Airglow::new(d.observer(), Arc::new(load_builtin_standard()?), air);
         let reserved: BTreeSet<_> = request.reserved_nights.iter().collect();
         if reserved.len() != request.reserved_nights.len()
             || reserved
@@ -297,10 +299,8 @@ impl AirglowCalibrationProfile {
                 solar_radio_flux: SolarFluxUnits::new(o.solar_flux_sfu),
                 night: is_airglow_night(SunPosition::at(jd).seen_from(&orientation)),
             };
-            let x = Airglow::with_shared_continuum(d.observer(), std::sync::Arc::clone(&continuum))
-                .with_atmosphere(atmosphere)
-                .compute_band(now, altitude, o.wavelength_nm)?
-                .value();
+            let band = o.wavelength_nm.map(Nanometers::new);
+            let x = airglow.compute_band(now, altitude, band)?.value();
             if !x.is_finite() || x <= 0. {
                 return Err(invalid(
                     "continuum parameter is not identifiable: zero predictor",

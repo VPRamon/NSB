@@ -1,52 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+//! V-band moonlight in the air of Mauna Kea (Krisciunas & Schaefer 1991).
+
 use super::*;
-use crate::units::Nanolamberts;
+use crate::units::radiometry::S10s;
+use crate::units::{MagnitudesPerAirmass, Nanolamberts};
+use crate::NSB_S10_ZP;
+
+/// V-band extinction of the published example.
+const K_EXT: MagnitudesPerAirmass = MagnitudesPerAirmass::new(0.172);
+
+const S10_V_TO_INTEGRATED_PH: BandPhotonRadiance = BandPhotonRadiance::new(1.242e-3);
 
 /// Published analytic V-band moonlight reference model.
-pub(crate) struct KrisciunasSchaefer1991 {
-    k_ext: MagnitudesPerAirmass,
-}
-
-impl KrisciunasSchaefer1991 {
-    pub(crate) fn published_reference() -> Self {
-        Self {
-            k_ext: DEFAULT_K_EXT,
-        }
-    }
-
-    pub(crate) fn compute(
-        &self,
-        direction: HorizontalTarget,
-        sky: &MoonlightSky,
-    ) -> Result<MoonOutputs> {
-        compute_krisciunas_schaefer_1991(&sky.geometry(direction), self.k_ext)
-    }
-}
-
-pub(super) fn compute_krisciunas_schaefer_1991(
-    inp: &MoonlightGeometry,
-    k_ext: MagnitudesPerAirmass,
-) -> Result<MoonOutputs> {
-    inp.validate()?;
-    if !k_ext.is_finite() {
-        return Err(crate::NsbError::OutOfRange(
-            "non-finite Moonlight extinction".into(),
-        ));
-    }
-    if inp.moon_zenith >= Degrees::new(90.0)
-        || inp.source_zenith >= Degrees::new(90.0)
-        || inp.separation <= Degrees::new(0.0)
-    {
-        return Ok(zero_outputs());
+pub(super) fn v_band_moonlight(geometry: &MoonlightGeometry) -> Result<BandLight> {
+    geometry.validate()?;
+    if geometry.has_no_moonlight() {
+        return Ok(BandLight::NONE);
     }
 
     let b_nl = scattered_brightness_nanolamberts(
-        inp.phase.phase_angle,
-        inp.separation,
-        inp.moon_zenith,
-        inp.source_zenith,
-        k_ext,
+        geometry.phase.phase_angle,
+        geometry.separation,
+        geometry.moon_zenith,
+        geometry.source_zenith,
+        K_EXT,
     );
 
     if !b_nl.is_finite() {
@@ -55,17 +33,17 @@ pub(super) fn compute_krisciunas_schaefer_1991(
         ));
     }
     if b_nl <= Nanolamberts::new(0.0) {
-        return Ok(zero_outputs());
+        return Ok(BandLight::NONE);
     }
 
     let v_mag_arcsec2 = v_mag_per_arcsec2_from_nl(b_nl);
     let v_s10 = 10f64.powf(0.4 * (NSB_S10_ZP.value() - v_mag_arcsec2.value()));
     let integrated = S10_V_TO_INTEGRATED_PH * v_s10;
 
-    Ok(MoonOutputs {
+    Ok(BandLight {
         integrated,
-        b_flux_s10: radiometry::S10s::new(v_s10),
-        v_flux_s10: radiometry::S10s::new(v_s10),
+        b_flux_s10: S10s::new(v_s10),
+        v_flux_s10: S10s::new(v_s10),
     })
 }
 
@@ -117,7 +95,6 @@ mod tests {
     use super::*;
     use crate::units::angular::Radians;
     use crate::units::photometry::s10_to_surface_brightness;
-    use crate::units::radiometry::S10s;
     use siderust::qtty::IlluminationFractions;
 
     fn make_phase(alpha_deg: f64) -> MoonPhaseGeometry {
@@ -141,11 +118,7 @@ mod tests {
         }
     }
 
-    fn compute(inp: &MoonlightGeometry) -> Result<MoonOutputs> {
-        compute_krisciunas_schaefer_1991(inp, DEFAULT_K_EXT)
-    }
-
-    fn v_mag_arcsec2(out: &MoonOutputs) -> f64 {
+    fn v_mag_arcsec2(out: &BandLight) -> f64 {
         s10_to_surface_brightness(out.v_flux_s10, NSB_S10_ZP.value()).value()
     }
 
@@ -163,7 +136,7 @@ mod tests {
         let expected: f64 = columns[6].parse().expect("expected value");
         let tolerance: f64 = columns[7].parse().expect("absolute tolerance");
 
-        let out = compute(&inputs(0.0, 90.0, 45.0, 45.0)).unwrap();
+        let out = v_band_moonlight(&inputs(0.0, 90.0, 45.0, 45.0)).unwrap();
         assert!(out.v_flux_s10 > S10s::zero());
         let v_mag = v_mag_arcsec2(&out);
         assert!(
@@ -174,8 +147,8 @@ mod tests {
 
     #[test]
     fn new_moon_contribution_is_negligible_relative_to_full() {
-        let out_new = compute(&inputs(180.0, 90.0, 45.0, 45.0)).unwrap();
-        let out_full = compute(&inputs(0.0, 90.0, 45.0, 45.0)).unwrap();
+        let out_new = v_band_moonlight(&inputs(180.0, 90.0, 45.0, 45.0)).unwrap();
+        let out_full = v_band_moonlight(&inputs(0.0, 90.0, 45.0, 45.0)).unwrap();
         assert!(out_full.v_flux_s10 > S10s::zero());
         assert!(
             out_new.v_flux_s10 < out_full.v_flux_s10 * 1e-3,
@@ -187,7 +160,7 @@ mod tests {
 
     #[test]
     fn scattering_function_exhibits_expected_behavior() {
-        let inputs_at_rho = |rho| compute(&inputs(45.0, rho, 30.0, 60.0)).unwrap();
+        let inputs_at_rho = |rho| v_band_moonlight(&inputs(45.0, rho, 30.0, 60.0)).unwrap();
 
         let b5 = inputs_at_rho(5.0).v_flux_s10;
         let b90 = inputs_at_rho(90.0).v_flux_s10;
@@ -219,7 +192,7 @@ mod tests {
 
     #[test]
     fn moon_below_horizon_returns_zero() {
-        let out = compute(&inputs(0.0, 30.0, 95.0, 30.0)).unwrap();
+        let out = v_band_moonlight(&inputs(0.0, 30.0, 95.0, 30.0)).unwrap();
         assert_eq!(out.v_flux_s10, S10s::zero());
         assert_eq!(out.integrated.value(), 0.0);
     }

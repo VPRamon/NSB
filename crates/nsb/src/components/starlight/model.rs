@@ -4,7 +4,6 @@ use super::harmonics::{Harmonics, Tilt};
 use super::map::StarlightMap;
 use super::output::StarlightOutputs;
 use super::propagation::{GroundStarlight, PropagationTable};
-use super::recent::Recent;
 #[cfg(nsb_bundled_production_starlight)]
 use super::validated::ValidatedStarlightMap;
 use super::whole_sky::{zenith_from_pole, Horizon};
@@ -14,6 +13,7 @@ use crate::data::bundled::{
 };
 use crate::error::{NsbError, Result};
 use crate::evaluator::{HorizontalTarget, Observer, Orientation, Target};
+use crate::recent::Recent;
 use crate::site::AtmosphericConditions;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;

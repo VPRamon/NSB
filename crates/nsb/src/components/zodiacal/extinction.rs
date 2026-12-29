@@ -10,9 +10,10 @@
 //! # Direct transmission: `DirectRayleighMie`
 //!
 //! The line of sight loses the light that the air and the aerosol scatter, with the
-//! atmosphere of the site profile ([`TransportModel::direct_rayleigh_mie`]). The sky
-//! around the view also scatters light into it. That part is not added, so the result
-//! is too low.
+//! atmosphere of the site profile
+//! ([`TransportModel::direct_rayleigh_mie`](crate::transport::TransportModel::direct_rayleigh_mie)).
+//! The sky around the view also scatters light into it. That part is not added, so the
+//! result is too low.
 //!
 //! # Default model: `Noll2012Approx`
 //!
@@ -48,17 +49,17 @@
 //! Noll et al. (2012), *A&A* 543, A92.
 
 use crate::error::Result;
-use crate::site::{atmosphere::rayleigh_optical_depth_local_pressure, AtmosphericConditions};
-use crate::transport::{DirectPathGeometry, TransportModel};
+use crate::site::air_column::{AirColumn, VerticalDepths};
+use crate::site::AtmosphericConditions;
+use crate::spectra::{Samples, SAMPLES};
+use crate::transport::DirectPathGeometry;
 use crate::units::angular::{Degrees, Radian};
-use crate::units::dimensionless::{OpticalDepths, Transmittance, Transmittances};
+use crate::units::dimensionless::OpticalDepths;
 use crate::units::radiometry::{S10s, WattsPerSquareMeterSteradianNanometer};
-use crate::units::{
-    MagnitudesPerAirmass, Quantity, ScaleFactors, WattPerSquareMeterSteradianMicrometer,
-    S10_TO_W_M2_SR_UM,
-};
+use crate::units::{Quantity, WattPerSquareMeterSteradianMicrometer, S10_TO_W_M2_SR_UM};
 use siderust::atmosphere::{airmass, Young1994};
 use siderust::qtty::Nanometers;
+use std::sync::OnceLock;
 
 /// Atmospheric extinction strategy for zodiacal-light propagation.
 ///
@@ -110,19 +111,21 @@ impl ZodiacalExtinction {
     pub(crate) fn transmission(
         self,
         reference_500: WattsPerSquareMeterSteradianNanometer,
-        wavelength: Nanometers,
         zenith: Degrees,
-        atmosphere: AtmosphericConditions,
-    ) -> Result<Transmittances> {
-        match self {
-            Self::None => Ok(Transmittances::new(1.0)),
-            Self::Noll2012Approx => Ok(noll2012_transmission(reference_500, wavelength, zenith)),
-            Self::DirectRayleighMie => TransportModel::direct_rayleigh_mie().transmission(
-                wavelength,
-                DirectPathGeometry::new(zenith)?,
-                atmosphere,
-            ),
-        }
+        air: &AirColumn,
+    ) -> Result<Samples> {
+        let airmass = || airmass::<Young1994>(zenith.to::<Radian>()).value();
+        Ok(match self {
+            Self::None => [1.0; SAMPLES],
+            Self::Noll2012Approx => {
+                let path = noll_factors(reference_500).map(|factor| factor * airmass());
+                noll_depths().transmission(path)
+            }
+            Self::DirectRayleighMie => {
+                DirectPathGeometry::new(zenith)?;
+                air.depths.transmission([airmass(); 2])
+            }
+        })
     }
 }
 
@@ -146,43 +149,46 @@ pub(crate) fn noll_branch_limits() -> [S10s; 2] {
         .map(|dex| S10s::new(NOLL_BRIGHTNESS_UNIT * 10.0_f64.powf(dex) / S10_TO_W_M2_SR_UM))
 }
 
-fn noll2012_transmission(
-    reference_500: WattsPerSquareMeterSteradianNanometer,
-    wavelength: Nanometers,
-    zenith: Degrees,
-) -> Transmittances {
+/// Effective extinction factors of the molecules and of the aerosol.
+fn noll_factors(reference_500: WattsPerSquareMeterSteradianNanometer) -> [f64; 2] {
     // A caller-defined absent source stays zero. The logarithmic empirical
     // fit is undefined at zero; use a neutral multiplier for that boundary.
     if reference_500.value() == 0.0 {
-        return Transmittances::new(1.0);
+        return [0.0; 2];
     }
     // Same-unit division cancels radiance before taking the logarithm.
     let normalized_brightness =
         reference_500.to::<WattPerSquareMeterSteradianMicrometer>() / NOLL_BRIGHTNESS_UNIT;
     let dex = normalized_brightness.log10();
-    let fext_m = if dex <= NOLL_MIE_BRANCH_DEX {
-        1.309 * dex - 2.598
-    } else {
-        0.468 * dex - 0.702
-    };
     let fext_r = if dex <= NOLL_RAYLEIGH_BRANCH_DEX {
         1.407 * dex - 2.692
     } else {
         0.527 * dex - 0.715
     };
-
-    let wavelength_ratio = ScaleFactors::new(wavelength / Nanometers::new(1000.0));
-    let kaer = if wavelength < Nanometers::new(400.0) {
-        MagnitudesPerAirmass::new(0.05)
+    let fext_m = if dex <= NOLL_MIE_BRANCH_DEX {
+        1.309 * dex - 2.598
     } else {
-        MagnitudesPerAirmass::new(0.013 * wavelength_ratio.powf(ScaleFactors::new(-1.38)).value())
+        0.468 * dex - 0.702
     };
-    // Noll Eq. 1: positive optical depth τ = 0.4 ln(10) k.
-    // Molecular and aerosol factors apply to their own optical depths.
-    let tau_m = OpticalDepths::new(0.4 * std::f64::consts::LN_10 * kaer.value());
-    let tau_r =
-        rayleigh_optical_depth_local_pressure(wavelength, AtmosphericConditions::paranal_average());
-    let am = airmass::<Young1994>(zenith.to::<Radian>());
-    let tau_eff = (tau_r * fext_r + tau_m * fext_m) * am.value();
-    (-tau_eff).exp().to::<Transmittance>()
+    [fext_r, fext_m]
+}
+
+/// The atmosphere of the Noll fits: molecules at 744 hPa and the aerosol law of Eq. 4.
+fn noll_depths() -> &'static VerticalDepths {
+    static DEPTHS: OnceLock<VerticalDepths> = OnceLock::new();
+    DEPTHS.get_or_init(|| {
+        let paranal = AtmosphericConditions::paranal_average();
+        VerticalDepths::new(|wavelength| {
+            let [molecules, _] = paranal.vertical_depths(wavelength);
+            let magnitudes_per_airmass = if wavelength < Nanometers::new(400.0) {
+                0.05
+            } else {
+                0.013 * (wavelength / Nanometers::new(1000.0)).powf(-1.38)
+            };
+            // Noll Eq. 1: positive optical depth τ = 0.4 ln(10) k.
+            let aerosol = 0.4 * std::f64::consts::LN_10 * magnitudes_per_airmass;
+            [molecules, OpticalDepths::new(aerosol)]
+        })
+        .expect("the depths of the Noll atmosphere are positive")
+    })
 }

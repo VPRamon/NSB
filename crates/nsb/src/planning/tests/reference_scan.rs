@@ -9,6 +9,7 @@ use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
 use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
 use crate::evaluator::Orientation;
+use crate::spectra::BAND;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::{Quantity, Unit};
 use crate::ComponentMask;
@@ -221,9 +222,8 @@ pub(crate) fn evaluate_integrated(
     let sun = SunPosition::at(jd);
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
-        let atmosphere = evaluator.config().site_profile().atmosphere_at(observer);
-        let out = evaluator.zodiacal().compute(sight, sun, atmosphere)?;
-        total += out.integrated;
+        let light = evaluator.zodiacal().spectrum(sight, sun, &prepared.air)?;
+        total += light.integrated();
     }
     if prepared.components.contains(ComponentMask::STARLIGHT) {
         match prepared.starlight {
@@ -252,12 +252,14 @@ pub(crate) fn evaluate_integrated(
             solar_radio_flux,
             night: is_airglow_night(sun.seen_from(&orientation)),
         };
-        total += airglow.compute_integrated(now, sight.direction.alt())?;
+        total += airglow.compute_band(now, sight.direction.alt(), BAND)?;
     }
     if prepared.components.contains(ComponentMask::MOON) {
         let sky = MoonlightSky::at(jd, &orientation, sun);
-        let out = evaluator.evaluate_moonlight(observer, sight.direction, &sky)?;
-        total += out.integrated;
+        let model = evaluator.config().moonlight_model();
+        total += model
+            .light(sight.direction, &sky, &prepared.air)?
+            .integrated;
     }
 
     Ok(total)

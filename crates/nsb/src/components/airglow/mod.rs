@@ -49,7 +49,6 @@
 //! not change calibration maturity.
 
 pub(crate) mod calibration;
-mod continuum;
 mod extinction;
 mod geometry;
 mod model;

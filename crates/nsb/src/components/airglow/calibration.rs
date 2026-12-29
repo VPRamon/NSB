@@ -9,12 +9,12 @@
 
 use crate::data::bundled::{bundled_asset, BundledAssetMetadata};
 use crate::error::{NsbError, Result};
+use crate::spectra::{wavelength, Samples, SAMPLES};
 use crate::units::length::Kilometers;
 
 const RAW: &str = include_str!("../../../data/airglow_palace_v1.dat");
 const FILE: &str = "airglow_palace_v1.dat";
 const SCHEMA: &str = "nsb-airglow-palace-continuum-v1";
-pub(crate) const SAMPLE_COUNT: usize = 351;
 pub(crate) const COMPONENT_COUNT: usize = 3;
 const CLIMATOLOGY_ROWS: usize = 12 * 12;
 
@@ -29,30 +29,14 @@ pub(crate) fn airglow_continuum_asset() -> &'static BundledAssetMetadata {
 #[derive(Debug, Clone)]
 pub(crate) struct PalaceContinuumComponent {
     pub(crate) name: String,
-    #[allow(dead_code)]
-    pub(crate) variability_class: String,
     pub(crate) emission_height_km: Kilometers,
-    spectrum_rayleigh_per_nm: [f64; SAMPLE_COUNT],
+    spectrum_rayleigh_per_nm: Samples,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct PalaceVariability {
     relative_mean: f64,
     solar_slope_per_100_sfu: f64,
-    residual_sigma: f64,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct PalaceClimatologyCell {
-    #[allow(dead_code)]
-    nighttime_weight: f64,
-    components: [PalaceVariability; COMPONENT_COUNT],
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PalaceSampleCoefficients {
-    mean_scale: f64,
-    residual_relative_mean: f64,
     residual_sigma: f64,
 }
 
@@ -75,27 +59,19 @@ pub(super) fn solar_scale(
     Ok(scale.max(0.0))
 }
 
-/// Time/F10.7 coefficients that remain fixed across all 351 wavelengths.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PreparedPalaceSample {
-    coefficients: [PalaceSampleCoefficients; COMPONENT_COUNT],
-}
+/// Factor of each continuum template.
+pub(crate) type TemplateWeights = [f64; COMPONENT_COUNT];
 
 #[derive(Debug, Clone)]
 pub(crate) struct AirglowContinuum {
     pub(crate) oxygen_enabled: bool,
-    wavelengths_nm: [f64; SAMPLE_COUNT],
     components: [PalaceContinuumComponent; COMPONENT_COUNT],
-    climatology: [PalaceClimatologyCell; CLIMATOLOGY_ROWS],
+    climatology: [[PalaceVariability; COMPONENT_COUNT]; CLIMATOLOGY_ROWS],
     reference_solar_flux_sfu: f64,
     solar_flux_evidence_range_sfu: (f64, f64),
 }
 
 impl AirglowContinuum {
-    pub(crate) fn wavelengths_nm(&self) -> &[f64; SAMPLE_COUNT] {
-        &self.wavelengths_nm
-    }
-
     /// Inclusive historical F10.7 evidence interval recorded on the continuum asset (sfu).
     ///
     /// PALACE Oxygen SCE coefficients share this documented training evidence
@@ -104,61 +80,38 @@ impl AirglowContinuum {
         self.solar_flux_evidence_range_sfu
     }
 
-    /// Compute time/F10.7 scales once, before the wavelength loop.
-    pub(crate) fn prepare_sample(
+    /// Weights of the mean emission and of its residual sigma (PALACE Eqs. 1 and 2) in
+    /// a month and an hour of the night, both counted from one.
+    ///
+    /// The spread does not depend on the solar flux.
+    pub(crate) fn weights(
         &self,
-        month: u32,
-        local_time_bin: usize,
+        (month, bin): (u32, usize),
         solar_flux_sfu: f64,
-    ) -> Result<PreparedPalaceSample> {
-        if !(1..=12).contains(&month) || !(1..=12).contains(&local_time_bin) {
-            return Err(data_error(
-                "PALACE sample/month/time index is out of range".into(),
-            ));
+    ) -> Result<[TemplateWeights; 2]> {
+        let cell = &self.climatology[(month as usize - 1) * 12 + bin - 1];
+        let [mut mean, mut sigma] = [[0.0; COMPONENT_COUNT]; 2];
+        for (i, variability) in cell.iter().enumerate() {
+            mean[i] = solar_scale(
+                &self.components[i].name,
+                variability.relative_mean,
+                variability.solar_slope_per_100_sfu,
+                solar_flux_sfu - self.reference_solar_flux_sfu,
+            )?;
+            sigma[i] = variability.relative_mean * variability.residual_sigma;
         }
-        let cell = self.climatology[(month as usize - 1) * 12 + local_time_bin - 1];
-        let mut coefficients = [PalaceSampleCoefficients {
-            mean_scale: 0.0,
-            residual_relative_mean: 0.0,
-            residual_sigma: 0.0,
-        }; COMPONENT_COUNT];
-        for (i, (component, variability)) in self.components.iter().zip(cell.components).enumerate()
-        {
-            coefficients[i] = PalaceSampleCoefficients {
-                mean_scale: solar_scale(
-                    &component.name,
-                    variability.relative_mean,
-                    variability.solar_slope_per_100_sfu,
-                    solar_flux_sfu - self.reference_solar_flux_sfu,
-                )?,
-                residual_relative_mean: variability.relative_mean,
-                residual_sigma: variability.residual_sigma,
-            };
-        }
-        Ok(PreparedPalaceSample { coefficients })
+        Ok([mean, sigma])
     }
 
-    /// Evaluate one spectral sample using prevalidated, immutable coefficients.
-    pub(crate) fn sample_prepared(
-        &self,
-        sample: usize,
-        prepared: &PreparedPalaceSample,
-    ) -> Result<(f64, f64)> {
-        if sample >= SAMPLE_COUNT {
-            return Err(data_error(
-                "PALACE sample/month/time index is out of range".into(),
-            ));
+    /// Weighted sum of the templates at every nanometre of the band, in R nm⁻¹.
+    pub(crate) fn emission(&self, weights: TemplateWeights) -> Samples {
+        let mut emission = [0.0; SAMPLES];
+        for (component, weight) in self.components.iter().zip(weights) {
+            for (sum, template) in emission.iter_mut().zip(&component.spectrum_rayleigh_per_nm) {
+                *sum += template * weight;
+            }
         }
-        let mut mean = 0.0;
-        let mut sigma = 0.0;
-        for (component, factors) in self.components.iter().zip(prepared.coefficients) {
-            let template = component.spectrum_rayleigh_per_nm[sample];
-            mean += template * factors.mean_scale;
-            // Preserve the historical multiplication order for the
-            // conservative PALACE residual-variability estimate.
-            sigma += template * factors.residual_relative_mean * factors.residual_sigma;
-        }
-        Ok((mean, sigma))
+        emission
     }
 
     pub(crate) fn representative_emission_height_km(&self) -> Kilometers {
@@ -216,13 +169,11 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
                 "component height must be finite and positive".into(),
             ));
         }
-        definitions.push((fields[1].to_string(), fields[2].to_string(), height));
+        definitions.push((fields[1].to_string(), height));
     }
     expect_fields(&mut lines, &["spectra_begin"])?;
-    let mut wavelengths = Vec::with_capacity(SAMPLE_COUNT);
-    let mut spectra: [Vec<f64>; COMPONENT_COUNT] =
-        std::array::from_fn(|_| Vec::with_capacity(SAMPLE_COUNT));
-    for index in 0..SAMPLE_COUNT {
+    let mut spectra = [[0.0; SAMPLES]; COMPONENT_COUNT];
+    for index in 0..SAMPLES {
         let fields: Vec<_> = lines
             .next()
             .ok_or_else(|| data_error("premature EOF in spectra".into()))?
@@ -233,21 +184,19 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
                 "spectral row {index} must have four values"
             )));
         }
-        let wavelength = parse_f64(fields[0])?;
-        if wavelength != (300 + index) as f64 {
+        if parse_f64(fields[0])? != wavelength(index).value() {
             return Err(data_error(format!(
                 "non-canonical wavelength at row {index}"
             )));
         }
-        wavelengths.push(wavelength);
-        for component in 0..COMPONENT_COUNT {
-            let value = parse_f64(fields[component + 1])?;
+        for (spectrum, field) in spectra.iter_mut().zip(&fields[1..]) {
+            let value = parse_f64(field)?;
             if !value.is_finite() || value < 0.0 {
                 return Err(data_error(format!(
                     "invalid continuum value at row {index}"
                 )));
             }
-            spectra[component].push(value);
+            spectrum[index] = value;
         }
     }
     expect_fields(&mut lines, &["spectra_end"])?;
@@ -297,10 +246,7 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
         }) {
             return Err(data_error("invalid climatology values".into()));
         }
-        climatology.push(PalaceClimatologyCell {
-            nighttime_weight,
-            components: parsed.try_into().expect("validated component count"),
-        });
+        climatology.push(parsed.try_into().expect("validated component count"));
     }
     expect_fields(&mut lines, &["climatology_end"])?;
     if lines.next().is_some() {
@@ -309,22 +255,17 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
 
     let components: Vec<_> = definitions
         .into_iter()
-        .enumerate()
+        .zip(spectra)
         .map(
-            |(index, (name, variability_class, height))| PalaceContinuumComponent {
+            |((name, height), spectrum_rayleigh_per_nm)| PalaceContinuumComponent {
                 name,
-                variability_class,
                 emission_height_km: Kilometers::new(height),
-                spectrum_rayleigh_per_nm: spectra[index]
-                    .clone()
-                    .try_into()
-                    .expect("validated length"),
+                spectrum_rayleigh_per_nm,
             },
         )
         .collect();
     Ok(AirglowContinuum {
         oxygen_enabled: false,
-        wavelengths_nm: wavelengths.try_into().expect("validated length"),
         components: components
             .try_into()
             .map_err(|_| data_error("component count".into()))?,
@@ -387,7 +328,7 @@ mod tests {
     use siderust::checksum::{sha256, to_hex};
 
     impl AirglowContinuum {
-        /// Test-only scalar reference for independently checking prepared PALACE samples.
+        /// Mean emission and residual sigma at one sample of the band.
         pub(crate) fn sample(
             &self,
             sample: usize,
@@ -395,13 +336,8 @@ mod tests {
             local_time_bin: usize,
             solar_flux_sfu: f64,
         ) -> Result<(f64, f64)> {
-            if sample >= SAMPLE_COUNT {
-                return Err(data_error(
-                    "PALACE sample/month/time index is out of range".into(),
-                ));
-            }
-            let prepared = self.prepare_sample(month, local_time_bin, solar_flux_sfu)?;
-            self.sample_prepared(sample, &prepared)
+            let [mean, sigma] = self.weights((month, local_time_bin), solar_flux_sfu)?;
+            Ok((self.emission(mean)[sample], self.emission(sigma)[sample]))
         }
     }
 
@@ -416,13 +352,10 @@ mod tests {
     #[test]
     fn bundled_product_preserves_palace_dimensions() {
         let model = load_builtin_standard().unwrap();
-        assert_eq!(model.wavelengths_nm[0], 300.0);
-        assert_eq!(model.wavelengths_nm[SAMPLE_COUNT - 1], 650.0);
         assert_eq!(model.components[0].name, "HO2");
-        assert_eq!(model.components[1].variability_class, "FeO");
+        assert_eq!(model.components[0].spectrum_rayleigh_per_nm[0], 0.21607424);
         assert_eq!(model.components[2].emission_height_km.value(), 94.0);
         assert_eq!(model.solar_flux_evidence_range_sfu, (67.0, 166.0));
-        assert_eq!(model.climatology[0].nighttime_weight, 0.0);
     }
 
     #[test]
@@ -459,7 +392,7 @@ mod tests {
         let expected_sigma = model
             .components
             .iter()
-            .zip(cell.components)
+            .zip(cell)
             .map(|(component, variability)| {
                 component.spectrum_rayleigh_per_nm[250]
                     * variability.relative_mean
@@ -469,7 +402,7 @@ mod tests {
         let old_unscaled_sigma = model
             .components
             .iter()
-            .zip(cell.components)
+            .zip(cell)
             .map(|(component, variability)| {
                 component.spectrum_rayleigh_per_nm[250] * variability.residual_sigma
             })
@@ -482,27 +415,28 @@ mod tests {
     }
 
     #[test]
-    fn prepared_palace_sampling_preserves_reference_arithmetic_bit_for_bit() {
+    fn emission_follows_the_published_sum_of_templates() {
         let model = load_builtin_standard().unwrap();
         for (month, bin, solar) in [(1, 2, 100.0), (7, 9, 160.0), (12, 12, 67.0)] {
-            let prepared = model.prepare_sample(month, bin, solar).unwrap();
+            let weights = model.weights((month, bin), solar).unwrap();
+            let [mean, sigma] = weights.map(|weights| model.emission(weights));
             let cell = model.climatology[(month as usize - 1) * 12 + bin - 1];
-            for sample in 0..SAMPLE_COUNT {
-                let (new_mean, new_sigma) = model.sample_prepared(sample, &prepared).unwrap();
-                let mut old_mean = 0.0;
-                let mut old_sigma = 0.0;
-                for (component, variability) in model.components.iter().zip(cell.components) {
+            for sample in 0..SAMPLES {
+                let mut expected = [0.0; 2];
+                for (component, variability) in model.components.iter().zip(cell) {
                     let scale = variability.relative_mean
                         * (1.0
                             + 0.01
                                 * variability.solar_slope_per_100_sfu
                                 * (solar - model.reference_solar_flux_sfu));
                     let template = component.spectrum_rayleigh_per_nm[sample];
-                    old_mean += template * scale;
-                    old_sigma += template * variability.relative_mean * variability.residual_sigma;
+                    expected[0] += template * scale;
+                    expected[1] +=
+                        template * variability.relative_mean * variability.residual_sigma;
                 }
-                assert_eq!(new_mean.to_bits(), old_mean.to_bits(), "mean {sample}");
-                assert_eq!(new_sigma.to_bits(), old_sigma.to_bits(), "sigma {sample}");
+                for (actual, expected) in [mean[sample], sigma[sample]].into_iter().zip(expected) {
+                    assert!((actual / expected - 1.0).abs() < 1.0e-14, "{sample}");
+                }
             }
         }
     }
@@ -539,14 +473,5 @@ mod tests {
             .replace("300 2.1607424e-1", "300 -2.1607424e-1")
             .parse::<AirglowContinuum>()
             .is_err());
-    }
-
-    #[test]
-    fn prepared_sampling_rejects_out_of_grid_indices_without_spectral_fallback() {
-        let model = load_builtin_standard().unwrap();
-        let prepared = model.prepare_sample(1, 2, 100.0).unwrap();
-        for index in [SAMPLE_COUNT, usize::MAX] {
-            assert!(model.sample_prepared(index, &prepared).is_err());
-        }
     }
 }

@@ -8,6 +8,7 @@
 //! generated matching multiple-scattering correction grid.
 
 use crate::error::{NsbError, Result};
+use crate::spectra::{wavelength, Samples};
 use siderust::qtty::{Degrees, Micrometers, Nanometer, Nanometers};
 
 const MIE_RAW: &str = include_str!("../../../data/moonlight_mie_nsb_v1.dat");
@@ -18,6 +19,8 @@ pub struct ScatterGrid {
     angle_deg: Vec<f64>,
     wavelength_nm: Vec<f64>,
     data: Vec<f64>,
+    /// Values of each angle at every nanometre of the band.
+    in_band: Vec<Samples>,
 }
 
 impl ScatterGrid {
@@ -46,6 +49,13 @@ impl ScatterGrid {
         let row0 = v00 + tw * (v01 - v00);
         let row1 = v10 + tw * (v11 - v10);
         row0 + ta * (row1 - row0)
+    }
+
+    /// [`Self::lookup`] at every nanometre of the band.
+    pub fn at_angle(&self, angle: Degrees) -> Samples {
+        let (low, high, t) = bracket_clamped(&self.angle_deg, angle.value());
+        let [low, high] = [low, high].map(|angle| &self.in_band[angle]);
+        std::array::from_fn(|i| low[i] + t * (high[i] - low[i]))
     }
 }
 
@@ -170,11 +180,15 @@ fn parse_grid(raw: &str, file: &'static str) -> Result<ScatterGrid> {
         }
     }
 
-    Ok(ScatterGrid {
+    let mut grid = ScatterGrid {
         angle_deg,
         wavelength_nm,
         data,
-    })
+        in_band: Vec::new(),
+    };
+    let row = |&angle| std::array::from_fn(|i| grid.lookup(Degrees::new(angle), wavelength(i)));
+    grid.in_band = grid.angle_deg.iter().map(row).collect();
+    Ok(grid)
 }
 
 fn parse_f64s(row: &str, file: &'static str, label: &'static str) -> Result<Vec<f64>> {
@@ -241,6 +255,21 @@ mod tests {
         let low = grid.lookup(Degrees::new(-10.0), Nanometers::new(100.0));
         let edge = grid.lookup(Degrees::new(0.0), Nanometers::new(300.0));
         assert!((low - edge).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn one_angle_has_the_values_of_every_wavelength() {
+        for grid in [
+            ScatterGrid::mie_phase().unwrap(),
+            ScatterGrid::multiple_scattering_correction().unwrap(),
+        ] {
+            for angle in [-1.0, 0.0, 0.123, 7.0, 91.7, 180.0, 181.0].map(Degrees::new) {
+                for (i, value) in grid.at_angle(angle).into_iter().enumerate() {
+                    let expected = grid.lookup(angle, wavelength(i));
+                    assert!((value / expected - 1.0).abs() < 1.0e-14, "{angle} {i}");
+                }
+            }
+        }
     }
 
     #[test]

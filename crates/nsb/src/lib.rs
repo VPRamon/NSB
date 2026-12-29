@@ -83,6 +83,7 @@ mod evaluator;
 mod planning;
 #[cfg(feature = "python")]
 mod python;
+mod recent;
 /// Serde field adapters for QTTY photometric types used by NSB consumers.
 #[cfg(feature = "serde")]
 pub mod serde_support;

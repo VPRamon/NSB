@@ -43,8 +43,9 @@ manifest and build-time checks.
 | `transport` | Generic atmospheric propagation of spectral radiance (identity and direct paths) |
 
 Internal `spectra` and `units` modules support the public surface
-without becoming independent operational APIs. Threshold-search orchestration
-lives under `planning`.
+without becoming independent operational APIs. `spectra` has the wavelengths at which
+every component is summed, and `site::air_column` the optical depths of the air at
+those wavelengths. Threshold-search orchestration lives under `planning`.
 
 ### Atmospheric transport
 

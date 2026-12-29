@@ -47,6 +47,9 @@ tag-triggered publication workflow succeeds.
   by less than 0.05 % and moves the edges of a period by less than 4 s.
 - Preparing a search of one year takes 0.1 s instead of 1.3 s, because the rises and sets
   come from the polynomials too. One year of 40 targets takes 8.3 s instead of 10.6 s.
+- Zodiacal light, airglow and moonlight no longer compute the optical depths of the air
+  again for every evaluation. One year of 40 targets takes 1.4 s instead of 8.3 s on
+  8 cores, with the same periods. Radiances change by rounding only (#153).
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a

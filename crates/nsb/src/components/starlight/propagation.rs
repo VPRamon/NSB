@@ -50,19 +50,20 @@
 
 use super::harmonics::{polar_parts, term, turns, Complex, Harmonics, DEGREE, ORDERS, TERMS};
 use super::output::StarlightOutputs;
-use super::recent::Recent;
 use super::whole_sky::{Horizon, WholeSky};
-use crate::components::moonlight::{bundled_solar_spectrum, mie_phase_grid};
+use crate::components::moonlight::mie_phase_grid;
 use crate::error::{NsbError, Result};
 use crate::evaluator::HorizontalTarget;
-use crate::site::{atmosphere::rayleigh_optical_depth_local_pressure, AtmosphericConditions};
+use crate::recent::Recent;
+use crate::site::AtmosphericConditions;
+use crate::spectra::{solar, wavelength, SAMPLES};
 use crate::transport::gauss_unit_interval;
 use crate::units::angular::{Degrees, Radians};
 use crate::units::dimensionless::Transmittances;
 use crate::units::radiometry::{
     PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s,
 };
-use siderust::atmosphere::{airmass, mie_optical_depth, rayleigh_phase, Young1994};
+use siderust::atmosphere::{airmass, rayleigh_phase, Young1994};
 use siderust::qtty::{Nanometers, Radian};
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::{Arc, OnceLock};
@@ -227,11 +228,12 @@ struct Line {
 impl Line {
     fn new(wavelength: f64, weight: f64, atmosphere: AtmosphericConditions) -> Self {
         let wavelength = Nanometers::new(wavelength);
+        let [rayleigh, aerosol] = atmosphere.vertical_depths(wavelength);
         Self {
             wavelength,
             weight,
-            rayleigh: rayleigh_optical_depth_local_pressure(wavelength, atmosphere).value(),
-            aerosol: mie_optical_depth(&atmosphere.mie_params, wavelength).value(),
+            rayleigh: rayleigh.value(),
+            aerosol: aerosol.value(),
         }
     }
 
@@ -527,23 +529,25 @@ impl SolarMoments {
             at_samples: vec![[0.0; BAND_NODES]],
             cell_rule: gauss_unit_interval(3)?,
         };
-        for &sample in &bundled_solar_spectrum().xs_raw()[1..] {
-            moments.at_samples.push(moments.up_to(sample));
+        for i in 1..SAMPLES {
+            moments
+                .at_samples
+                .push(moments.up_to(wavelength(i).value()));
         }
         Ok(SHARED.get_or_init(|| moments))
     }
 
     /// From the start of the band to `end`, with straight lines between the samples.
     fn up_to(&self, end: f64) -> [f64; BAND_NODES] {
-        let sun = bundled_solar_spectrum();
-        let (xs, ys) = (sun.xs_raw(), sun.ys_raw());
-        let cell = xs.partition_point(|&x| x < end).max(1) - 1;
-        let (start, width) = (xs[cell], end - xs[cell]);
-        let slope = (ys[cell + 1] - ys[cell]) / (xs[cell + 1] - start);
+        let sun = solar::irradiance();
+        let cell = (end - BAND_NM[0]).ceil().max(1.0) as usize - 1;
+        let start = wavelength(cell).value();
+        let width = end - start;
+        let slope = sun[cell + 1] - sun[cell];
         let mut moments = self.at_samples[cell];
         for &(s, weight) in &self.cell_rule {
             let step = width * s;
-            let photons = width * weight * (ys[cell] + slope * step) * (start + step);
+            let photons = width * weight * (sun[cell] + slope * step) * (start + step);
             for (moment, p) in moments
                 .iter_mut()
                 .zip(legendre(band_position(start + step)))

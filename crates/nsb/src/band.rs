@@ -14,10 +14,6 @@ use crate::{ComponentMask, NsbError, NsbEvaluator, PointQuery, Result};
 use std::cell::LazyCell;
 use tempoch::{JD, TT};
 
-pub(crate) fn integrate_linear(x: &[f64], y: &[f64], lower: f64, upper: f64) -> f64 {
-    siderust::optica::spectrum::integrate::trapz_range(x, y, lower, upper)
-}
-
 /// A component integral over the explicitly reported restricted band.
 ///
 /// Uses the selected component's existing propagation convention. In particular,
@@ -187,13 +183,11 @@ impl NsbEvaluator {
         let jd = query.time.to::<TT>().to::<JD>();
         let orientation = Orientation::at(observer, jd);
         let sight = orientation.sight(query.target);
+        let air = self.air_column(observer)?;
         let mut total = Radiance::new(0.0);
         let sun = LazyCell::new(|| SunPosition::at(jd));
         if query.components.contains(ComponentMask::ZODIACAL) {
-            let atmosphere = self.config().site_profile().atmosphere_at(observer);
-            let value = self
-                .zodiacal()
-                .compute_band(sight, *sun, atmosphere, band)?;
+            let value = self.zodiacal().spectrum(sight, *sun, &air)?.between(band);
             total += value;
             emit(BandContribution::Zodiacal(value));
         }
@@ -210,17 +204,16 @@ impl NsbEvaluator {
                 solar_radio_flux: solar.value,
                 night: is_airglow_night(sun.seen_from(&orientation)),
             };
-            let value = self.airglow_at(observer).compute_band(
-                now,
-                sight.direction.alt(),
-                band.map(|end| end.value()),
-            )?;
+            let value =
+                self.airglow_at(observer, &air)
+                    .compute_band(now, sight.direction.alt(), band)?;
             total += value;
             emit(BandContribution::Airglow(value, &solar));
         }
         if query.components.contains(ComponentMask::MOON) {
             let sky = MoonlightSky::at(jd, &orientation, *sun);
-            let value = self.evaluate_moonlight_band(observer, sight.direction, &sky, band)?;
+            let model = self.config().moonlight_model();
+            let value = model.light_between(sight.direction, &sky, &air, band)?;
             total += value;
             emit(BandContribution::Moon(value));
         }
@@ -231,31 +224,6 @@ impl NsbEvaluator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn clipped_linear_spectrum_has_analytic_integral() {
-        // y=2x+3, integral from 0.25 to 1.75 is 7.5.
-        assert_eq!(
-            integrate_linear(&[0.0, 1.0, 2.0], &[3.0, 5.0, 7.0], 0.25, 1.75),
-            7.5
-        );
-    }
-    #[test]
-    fn clipped_integrals_match_independent_polynomial_oracle_at_boundaries() {
-        let xs = [300.0, 350.0, 470.0, 650.0];
-        let ys = xs.map(|x| 2.0 * x + 3.0);
-        for (a, b) in [
-            (300.0, 650.0),
-            (350.0, 470.0),
-            (350.25, 469.75),
-            (300.0, 300.000001),
-            (649.999999, 650.0),
-        ] {
-            // Average endpoint height times width is an independent exact oracle.
-            let expected = (a + b + 3.0) * (b - a);
-            let actual = integrate_linear(&xs, &ys, a, b);
-            assert!((actual - expected).abs() <= 1e-12 * expected);
-        }
-    }
 
     fn query(components: ComponentMask, utc: &str) -> PointQuery {
         use chrono::{DateTime, Utc};

@@ -14,38 +14,31 @@
 //! [`crate::SiteProfile`].
 
 use crate::components::sun::SunPosition;
-use crate::error::Result;
+use crate::error::{NsbError, Result};
 use crate::evaluator::{HorizontalTarget, Orientation};
-use crate::site::{AtmosphericConditions, SiteProfileConfig};
-use crate::spectra::solar;
+use crate::site::air_column::AirColumn;
+use crate::spectra::{BandLight, PhotonSpectrum};
 use crate::units::angular::{Degree, Degrees, Radian, Radians};
-use crate::units::radiometry::{
-    self, spectral_radiance_to_photon_radiance_ns_nm, PhotonsPerSquareCentimeterNanosecondSteradian,
-};
-use crate::units::MagnitudesPerAirmass;
-use crate::NSB_S10_ZP;
+use crate::units::length::Nanometers;
+use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use scattering::ScatterGrid;
 use siderust::atmosphere::{
-    airmass, mie_optical_depth, rayleigh_phase, AtmosphereProfile,
-    KrisciunasSchaefer1991 as KrisciunasSchaeferAirmass,
+    airmass, rayleigh_phase, KrisciunasSchaefer1991 as KrisciunasSchaeferAirmass,
 };
 use siderust::coordinates::cartesian;
-use siderust::coordinates::centers::{Geocentric, Geodetic};
-use siderust::coordinates::frames::{EclipticMeanJ2000, ECEF};
+use siderust::coordinates::centers::Geocentric;
+use siderust::coordinates::frames::EclipticMeanJ2000;
 use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
-use siderust::qtty::{AstronomicalUnits, IlluminationFractions, Kilometer, Kilometers, Nanometers};
+use siderust::qtty::{AstronomicalUnits, IlluminationFractions, Kilometer, Kilometers};
 use siderust::time::JulianDate;
-use siderust::{reflected_lunar_spectral_irradiance_jones2013, MoonPhaseGeometry};
+use siderust::MoonPhaseGeometry;
 use std::sync::OnceLock;
 
 mod jones_2013_spectral;
 mod krisciunas_schaefer1991;
 mod scattering;
 
-pub(crate) use jones_2013_spectral::{
-    bundled_solar_spectrum, mie_grid as mie_phase_grid, Jones2013Spectral,
-};
-pub(crate) use krisciunas_schaefer1991::KrisciunasSchaefer1991;
+pub(crate) use jones_2013_spectral::mie_grid as mie_phase_grid;
 
 /// Supported scattered-moonlight scientific models.
 #[cfg_attr(
@@ -75,25 +68,49 @@ impl MoonlightModel {
             Self::Jones2013Spectral => "jones-2013-spectral",
         }
     }
-}
 
-impl Jones2013Spectral {
-    pub(crate) fn for_site_profile(
-        location: Geodetic<ECEF>,
-        site_profile: &SiteProfileConfig,
-    ) -> Self {
-        Self::new(location, site_profile.atmosphere_at(location))
+    /// Moonlight toward a direction. Only the spectral model depends on the air.
+    pub(crate) fn light(
+        self,
+        direction: HorizontalTarget,
+        sky: &MoonlightSky,
+        air: &AirColumn,
+    ) -> Result<BandLight> {
+        let geometry = sky.geometry(direction);
+        match self {
+            Self::KrisciunasSchaefer1991 => krisciunas_schaefer1991::v_band_moonlight(&geometry),
+            Self::Jones2013Spectral => {
+                Ok(jones_2013_spectral::scattered_moonlight(&geometry, air)?.light())
+            }
+        }
+    }
+
+    /// Moonlight between two wavelengths.
+    pub(crate) fn light_between(
+        self,
+        direction: HorizontalTarget,
+        sky: &MoonlightSky,
+        air: &AirColumn,
+        band: [Nanometers; 2],
+    ) -> Result<BandPhotonRadiance> {
+        match self {
+            Self::KrisciunasSchaefer1991 => {
+                // Without light there is nothing to divide among wavelengths.
+                let full = self.light(direction, sky, air)?.integrated;
+                if full.value() == 0.0 {
+                    return Ok(full);
+                }
+                Err(NsbError::Unsupported(
+                    "the Krisciunas & Schaefer moonlight model has no spectrum for a sub-band; use Jones2013Spectral".into(),
+                ))
+            }
+            Self::Jones2013Spectral => {
+                let geometry = sky.geometry(direction);
+                Ok(jones_2013_spectral::scattered_moonlight(&geometry, air)?.between(band))
+            }
+        }
     }
 }
-
-const DEFAULT_K_EXT: MagnitudesPerAirmass = MagnitudesPerAirmass::new(0.172);
-
-const S10_V_TO_INTEGRATED_PH: PhotonsPerSquareCentimeterNanosecondSteradian =
-    PhotonsPerSquareCentimeterNanosecondSteradian::new(1.242e-3);
-const WL_LOW: Nanometers = Nanometers::new(300.0);
-const WL_HIGH: Nanometers = Nanometers::new(650.0);
-const B_FILTER: Nanometers = Nanometers::new(445.0);
-const V_FILTER: Nanometers = Nanometers::new(551.0);
 
 /// Empirical aerosol-scattering weight applied to the Jones 2013 Mie phase term.
 ///
@@ -130,19 +147,17 @@ impl MoonlightGeometry {
             || !self.moon_distance.is_finite()
             || self.moon_distance <= Kilometers::new(0.0)
         {
-            return Err(crate::NsbError::OutOfRange(
-                "invalid Moonlight geometry".into(),
-            ));
+            return Err(NsbError::OutOfRange("invalid Moonlight geometry".into()));
         }
         Ok(())
     }
-}
 
-#[derive(Debug, Clone)]
-pub(crate) struct MoonOutputs {
-    pub(crate) integrated: radiometry::PhotonsPerSquareCentimeterNanosecondSteradian,
-    pub(crate) b_flux_s10: radiometry::S10s,
-    pub(crate) v_flux_s10: radiometry::S10s,
+    /// The Moon or the target is below the horizon, or the target is the Moon itself.
+    fn has_no_moonlight(&self) -> bool {
+        self.moon_zenith >= Degrees::new(90.0)
+            || self.source_zenith >= Degrees::new(90.0)
+            || self.separation <= Degrees::new(0.0)
+    }
 }
 
 /// Geocentric position of the Moon in the mean ecliptic of J2000.0.
@@ -235,19 +250,12 @@ fn phase_from_positions(moon: &MoonPosition, sun: SunPosition) -> MoonPhaseGeome
     }
 }
 
-fn zero_outputs() -> MoonOutputs {
-    MoonOutputs {
-        integrated: radiometry::PhotonsPerSquareCentimeterNanosecondSteradian::new(0.0),
-        b_flux_s10: radiometry::S10s::new(0.0),
-        v_flux_s10: radiometry::S10s::new(0.0),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::evaluator::Orientation;
-    use siderust::coordinates::frames::EquatorialMeanJ2000;
+    use crate::site::{AtmosphericConditions, SiteProfileConfig};
+    use siderust::coordinates::centers::Geodetic;
+    use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
     use siderust::coordinates::spherical::Direction as SphericalDirection;
     use tempoch::{Time, JD, TT, UTC};
 
@@ -270,14 +278,11 @@ mod tests {
         let observer = siderust::catalogs::observatories::EL_PARANAL.geodetic();
         let target = crate::Target::new(Degrees::new(83.6331), Degrees::new(22.0145));
         let direction = seen_from(observer, time.to::<TT>().to::<JD>(), target);
+        let air = AirColumn::shared(AtmosphericConditions::generic_clear_sky(observer)).unwrap();
         for model in [
             MoonlightModel::Jones2013Spectral,
             MoonlightModel::KrisciunasSchaefer1991,
         ] {
-            let evaluator = crate::NsbEvaluator::with_config(
-                crate::NsbModelConfig::generic_clear_sky().with_moonlight_model(model),
-            )
-            .unwrap();
             for field in 0..3 {
                 let mut sky = sky_at(time, observer);
                 match field {
@@ -287,8 +292,8 @@ mod tests {
                 }
                 assert!(
                     matches!(
-                        evaluator.evaluate_moonlight(observer, direction, &sky),
-                        Err(crate::NsbError::OutOfRange(_))
+                        model.light(direction, &sky, &air),
+                        Err(NsbError::OutOfRange(_))
                     ),
                     "{model:?} field {field}"
                 );
@@ -492,21 +497,16 @@ mod tests {
         let sky = sky_at(time, location);
         let direction = seen_from(location, time.to::<TT>().to::<JD>(), target);
 
-        let paranal = Jones2013Spectral::new(location, AtmosphericConditions::paranal_average())
-            .compute(direction, &sky)
-            .unwrap();
-        let cta_s = Jones2013Spectral::for_site_profile(location, &ctao_south_planning())
-            .compute(direction, &sky)
-            .unwrap();
-        let cta_n = Jones2013Spectral::for_site_profile(location, &ctao_north_planning())
-            .compute(direction, &sky)
-            .unwrap();
-        let generic = Jones2013Spectral::for_site_profile(
-            location,
-            &crate::site::SiteProfile::<crate::GenericClearSky>::generic_clear_sky().erase(),
-        )
-        .compute(direction, &sky)
-        .unwrap();
+        let light = |conditions| {
+            let air = AirColumn::shared(conditions).unwrap();
+            let model = MoonlightModel::Jones2013Spectral;
+            model.light(direction, &sky, &air).unwrap()
+        };
+        let generic = crate::site::SiteProfile::<crate::GenericClearSky>::generic_clear_sky();
+        let paranal = light(AtmosphericConditions::paranal_average());
+        let cta_s = light(ctao_south_planning().atmosphere_at(location));
+        let cta_n = light(ctao_north_planning().atmosphere_at(location));
+        let generic = light(generic.erase().atmosphere_at(location));
 
         for output in [&paranal, &cta_s, &cta_n, &generic] {
             assert!(output.integrated.value().is_finite());

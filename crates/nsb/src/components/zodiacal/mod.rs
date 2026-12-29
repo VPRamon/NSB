@@ -30,7 +30,6 @@ pub(crate) mod extinction;
 pub(crate) mod geometry;
 pub(crate) mod leinert;
 pub(crate) mod model;
-pub(crate) mod output;
 pub(crate) mod reddening;
 pub(crate) mod spectrum;
 

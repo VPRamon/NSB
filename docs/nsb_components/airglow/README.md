@@ -190,11 +190,13 @@ integration is
 
 In code this is split so Noll scattering is applied exactly once:
 
-- the PALACE stage preserves separate month/time/solar laws for all three
+- `AirglowContinuum` preserves separate month/time/solar laws for all three
   continuum components and sums their physical R/nm spectra;
-- `integrate_attenuated_continuum` applies geometry, user scale, and
-  wavelength-dependent `Noll_scatter(λ)`, converts Rayleighs to photon
-  radiance, and integrates over 300–650 nm.
+- `Airglow` applies geometry, user scale, and wavelength-dependent
+  `Noll_scatter(λ)`, and converts Rayleighs to photon radiance;
+- `PhotonSpectrum`, which all the components share, integrates over 300–650 nm.
+
+A calibration changes the scale and its uncertainty. It adds no work per wavelength.
 
 There is not a second atmospheric-scattering multiplication after
 `Noll_scatter(λ)`. Emitting-volume geometry (`G(z)` / Van Rhijn / vertical

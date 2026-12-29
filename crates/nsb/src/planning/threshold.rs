@@ -12,6 +12,7 @@ use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
 use crate::components::moonlight::MoonlightSky;
 use crate::error::Result;
 use crate::evaluator::{ComponentMask, NsbEvaluator};
+use crate::spectra::BAND;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::ModifiedJulianDate;
 use std::cell::LazyCell;
@@ -27,11 +28,8 @@ pub(crate) fn evaluate_integrated(
     let sun = LazyCell::new(|| prepared.ephemeris.sun(mjd_tt));
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
-        let site = evaluator.config().site_profile();
-        total += evaluator
-            .zodiacal()
-            .compute(sight, *sun, site.atmosphere_at(prepared.observer))?
-            .integrated;
+        let light = evaluator.zodiacal().spectrum(sight, *sun, &prepared.air)?;
+        total += light.integrated();
     }
     let at_ground = |source, place| {
         evaluator.integrated_starlight(source, place, &orientation, sight.direction)
@@ -64,13 +62,14 @@ pub(crate) fn evaluate_integrated(
             solar_radio_flux,
             night: is_airglow_night(sun.seen_from(&orientation)),
         };
-        total += airglow.compute_integrated(now, sight.direction.alt())?;
+        total += airglow.compute_band(now, sight.direction.alt(), BAND)?;
     }
     if prepared.components.contains(ComponentMask::MOON) {
         let moon = prepared.ephemeris.moon(mjd_tt);
         let sky = MoonlightSky::from_positions(&orientation, moon, *sun);
-        total += evaluator
-            .evaluate_moonlight(prepared.observer, sight.direction, &sky)?
+        let model = evaluator.config().moonlight_model();
+        total += model
+            .light(sight.direction, &sky, &prepared.air)?
             .integrated;
     }
 

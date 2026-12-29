@@ -3,17 +3,14 @@
 use crate::components::sun::SunPosition;
 use crate::error::Result;
 use crate::evaluator::Sight;
-use crate::site::AtmosphericConditions;
-use crate::spectra::solar;
-use crate::units::length::{Nanometer, Nanometers};
-use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
-use crate::units::SolarSpectralIrradianceUnit;
-use siderust::optica::spectrum::SampledSpectrum;
+use crate::site::air_column::AirColumn;
+use crate::spectra::PhotonSpectrum;
+use crate::units::angular::Degrees;
 
 use super::extinction::ZodiacalExtinction;
-use super::geometry;
-use super::output::ZodiacalOutputs;
-use super::spectrum as zl_spectrum;
+use super::geometry::{self, ZodiacalGeometry};
+use super::leinert::Leinert1998Grid;
+use super::spectrum;
 
 /// Supported Zodiacal-light scientific source models.
 ///
@@ -36,111 +33,40 @@ impl ZodiacalModel {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(super) enum ZodiacalBrightnessModel {
-    Leinert1998,
-}
-
-#[derive(Debug, Clone)]
+/// Zodiacal light of a source model through an atmospheric treatment.
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct ZodiacalLight {
-    brightness_model: ZodiacalBrightnessModel,
-    solar_spectrum: SampledSpectrum<Nanometer, SolarSpectralIrradianceUnit>,
-    extinction: ZodiacalExtinction,
+    pub(crate) model: ZodiacalModel,
+    pub(crate) extinction: ZodiacalExtinction,
 }
 
 impl ZodiacalLight {
-    pub(crate) fn leinert1998() -> Result<Self> {
-        Ok(Self {
-            brightness_model: ZodiacalBrightnessModel::Leinert1998,
-            solar_spectrum: solar::load()?,
-            extinction: ZodiacalExtinction::Noll2012Approx,
-        })
-    }
-
-    pub(crate) fn with_extinction(mut self, extinction: ZodiacalExtinction) -> Self {
-        self.extinction = extinction;
-        self
-    }
-
-    pub(crate) fn compute(
-        &self,
+    /// Light that reaches the observer from a direction. Below the horizon there is none.
+    pub(crate) fn spectrum(
+        self,
         sight: Sight,
         sun: SunPosition,
-        atmosphere: AtmosphericConditions,
-    ) -> Result<ZodiacalOutputs> {
-        let geom = geometry::compute_observed(sight, sun)?;
-        if is_below_horizon(&geom) {
-            return Ok(zero_outputs());
+        air: &AirColumn,
+    ) -> Result<PhotonSpectrum> {
+        let geometry = geometry::compute_observed(sight, sun)?;
+        if geometry.zenith >= Some(Degrees::new(90.0)) {
+            return Ok(PhotonSpectrum::DARK);
         }
-        self.evaluate_geometry(&geom, self.extinction, atmosphere)
+        self.spectrum_of(&geometry, air)
     }
 
-    pub(crate) fn compute_band(
-        &self,
-        sight: Sight,
-        sun: SunPosition,
-        atmosphere: AtmosphericConditions,
-        [lower, upper]: [Nanometers; 2],
-    ) -> Result<BandPhotonRadiance> {
-        let geom = geometry::compute_observed(sight, sun)?;
-        if is_below_horizon(&geom) {
-            return Ok(BandPhotonRadiance::new(0.0));
-        }
-        zl_spectrum::compute_band(
-            &geom,
-            &self.solar_spectrum,
-            self.extinction,
-            atmosphere,
-            lower,
-            upper,
-        )
-    }
-
-    fn evaluate_geometry(
-        &self,
-        geom: &geometry::ZodiacalGeometry,
-        extinction: ZodiacalExtinction,
-        atmosphere: AtmosphericConditions,
-    ) -> Result<ZodiacalOutputs> {
-        match &self.brightness_model {
-            ZodiacalBrightnessModel::Leinert1998 => {
-                zl_spectrum::compute_outputs(geom, &self.solar_spectrum, extinction, atmosphere)
-            }
-        }
-    }
-}
-
-fn is_below_horizon(geom: &geometry::ZodiacalGeometry) -> bool {
-    geom.zenith
-        .map(|zenith| (crate::units::angular::Degrees::new(90.0) - zenith).value() <= 0.0)
-        .unwrap_or(false)
-}
-
-fn zero_outputs() -> ZodiacalOutputs {
-    use crate::units::radiometry::S10s as S10;
-    ZodiacalOutputs {
-        integrated: BandPhotonRadiance::new(0.0),
-        b_flux_s10: S10::new(0.0),
-        v_flux_s10: S10::new(0.0),
-    }
-}
-
-#[cfg(test)]
-pub(super) mod test_support {
-    use super::*;
-    use crate::evaluator::Target;
-    use tempoch::{Time, UTC};
-
-    pub(in crate::components::zodiacal) fn compute_exoatmospheric(
-        model: &ZodiacalLight,
-        time: Time<UTC>,
-        target: Target,
-    ) -> Result<ZodiacalOutputs> {
-        let geom = geometry::test_support::compute_exoatmospheric(time, target)?;
-        model.evaluate_geometry(
-            &geom,
-            ZodiacalExtinction::None,
-            AtmosphericConditions::paranal_average(),
-        )
+    pub(super) fn spectrum_of(
+        self,
+        geometry: &ZodiacalGeometry,
+        air: &AirColumn,
+    ) -> Result<PhotonSpectrum> {
+        let brightness = match self.model {
+            ZodiacalModel::Leinert1998 => Leinert1998Grid::brightness(
+                geometry.beta,
+                geometry.delta_lambda,
+                geometry.sun_distance,
+            )?,
+        };
+        spectrum::at_ground(geometry, brightness, self.extinction, air)
     }
 }

@@ -28,7 +28,6 @@ mod output;
 mod product;
 pub(crate) mod propagation;
 mod provenance;
-mod recent;
 mod validated;
 mod whole_sky;
 

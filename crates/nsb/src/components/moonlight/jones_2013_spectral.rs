@@ -1,209 +1,66 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+//! Wavelength-resolved scattered moonlight (Jones et al. 2013).
+
 use super::*;
-use crate::spectra::solar::SolarSpectrum;
+use crate::spectra::{solar, wavelength, Samples};
 use crate::units::dimensionless::{Airmasses, OpticalDepths, Transmittance};
-use crate::units::length::Nanometer;
-use crate::units::radiometry::{
-    PhotonPerSquareCentimeterNanosecondSteradian as BandPhotonRadianceUnit,
-    PhotonPerSquareCentimeterNanosecondSteradianNanometer as SpectralBandPhotonRadianceUnit,
-};
-use crate::units::s10_for_spectral_photon_radiance;
+use crate::units::radiometry::spectral_radiance_to_photon_radiance_ns_nm;
 use crate::units::{PerSteradian, ScaleFactors, SolarSpectralIrradiance};
+use siderust::event::lunar::photometry::MEAN_MOON_DISTANCE;
+use siderust::{lunar_phase_attenuation_jones2013, reflected_lunar_spectral_irradiance_jones2013};
 
 // The upstream Rayleigh helper uses a dimensionless phase marker. At the
 // radiometric boundary its unit-integral phase density is per steradian.
 type PhaseDensity = PerSteradian;
-use siderust::optica::grid::OutOfRange;
-use siderust::optica::spectrum::{Interpolation, SampledSpectrum};
 
-/// Wavelength-resolved Jones et al. (2013) scattered-moonlight evaluator.
-pub(crate) struct Jones2013Spectral {
-    location: Geodetic<ECEF>,
-    conditions: AtmosphericConditions,
-}
-
-impl Jones2013Spectral {
-    pub(crate) fn new(location: Geodetic<ECEF>, conditions: AtmosphericConditions) -> Self {
-        Self {
-            location,
-            conditions,
-        }
+/// Moonlight that the air scatters into a line of sight.
+pub(super) fn scattered_moonlight(
+    geometry: &MoonlightGeometry,
+    air: &AirColumn,
+) -> Result<PhotonSpectrum> {
+    geometry.validate()?;
+    if geometry.has_no_moonlight() {
+        return Ok(PhotonSpectrum::DARK);
     }
-
-    pub(crate) fn compute(
-        &self,
-        direction: HorizontalTarget,
-        sky: &MoonlightSky,
-    ) -> Result<MoonOutputs> {
-        compute_jones_2013_spectral(
-            &sky.geometry(direction),
-            bundled_solar_spectrum(),
-            ScaleFactors::new(1.0),
-            self.atmosphere_profile(),
-        )
-    }
-
-    /// Radiance between two wavelengths inside 300–650 nm.
-    ///
-    /// Uses the spectrum behind [`Self::compute`], so adjacent bands add up to
-    /// its integrated value.
-    pub(crate) fn compute_band(
-        &self,
-        direction: HorizontalTarget,
-        sky: &MoonlightSky,
-        lower: Nanometers,
-        upper: Nanometers,
-    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
-        let spectrum = jones_2013_spectrum(
-            &sky.geometry(direction),
-            bundled_solar_spectrum(),
-            ScaleFactors::new(1.0),
-            self.atmosphere_profile(),
-        )?;
-        Ok(spectrum.map_or_else(
-            || zero_outputs().integrated,
-            |spectrum| spectrum.integrate_range(lower, upper).to(),
-        ))
-    }
-
-    fn atmosphere_profile(&self) -> AtmosphereProfile {
-        AtmosphereProfile {
-            surface_pressure: self.conditions.surface_pressure,
-            observer_altitude: self.location.height.to::<Kilometer>(),
-            rayleigh_scale_height: self.conditions.rayleigh_scale_height,
-            mie_params: self.conditions.mie_params,
-        }
-    }
-}
-
-fn compute_jones_2013_spectral(
-    inp: &MoonlightGeometry,
-    solar: &SolarSpectrum,
-    tau_scale: ScaleFactors,
-    profile: AtmosphereProfile,
-) -> Result<MoonOutputs> {
-    let Some(spectrum) = jones_2013_spectrum(inp, solar, tau_scale, profile)? else {
-        return Ok(zero_outputs());
-    };
-    let integrated = spectrum
-        .integrate_range(WL_LOW, WL_HIGH)
-        .to::<BandPhotonRadianceUnit>();
-    let b_density = spectrum.interp_at(B_FILTER);
-    let v_density = spectrum.interp_at(V_FILTER);
-
-    Ok(MoonOutputs {
-        integrated,
-        b_flux_s10: s10_for_spectral_photon_radiance(b_density, B_FILTER),
-        v_flux_s10: s10_for_spectral_photon_radiance(v_density, V_FILTER),
-    })
-}
-
-type MoonSpectrum = SampledSpectrum<Nanometer, SpectralBandPhotonRadianceUnit>;
-
-/// Scattered moonlight per wavelength, or `None` when the geometry gives none.
-fn jones_2013_spectrum(
-    inp: &MoonlightGeometry,
-    solar: &SolarSpectrum,
-    tau_scale: ScaleFactors,
-    profile: AtmosphereProfile,
-) -> Result<Option<MoonSpectrum>> {
-    inp.validate()?;
-    if !tau_scale.is_finite() {
-        return Err(crate::NsbError::OutOfRange(
-            "non-finite Jones optical-depth scale".into(),
-        ));
-    }
-    if inp.moon_zenith >= Degrees::new(90.0)
-        || inp.source_zenith >= Degrees::new(90.0)
-        || inp.separation <= Degrees::new(0.0)
-    {
-        return Ok(None);
-    }
-
-    let mie_params = profile.mie_params;
-
-    let mie = mie_grid();
-    let correction = correction_grid();
-    let am_moon = airmass::<KrisciunasSchaeferAirmass>(inp.moon_zenith.to::<Radian>());
-    let am_src = airmass::<KrisciunasSchaeferAirmass>(inp.source_zenith.to::<Radian>());
-
-    let mut lam = Vec::with_capacity(solar.len());
-    let mut density = Vec::with_capacity(solar.len());
-    for (&lambda_nm, &solar_irradiance) in solar.xs_raw().iter().zip(solar.ys_raw()) {
-        if !(WL_LOW.value()..=WL_HIGH.value()).contains(&lambda_nm) {
-            continue;
-        }
-        let wavelength = Nanometers::new(lambda_nm);
-        let lunar_irradiance: SolarSpectralIrradiance =
-            reflected_lunar_spectral_irradiance_jones2013(
-                solar_irradiance,
-                wavelength,
-                inp.phase.phase_angle,
-                inp.moon_distance,
-            );
-        if !lunar_irradiance.is_finite() {
-            return Err(crate::NsbError::OutOfRange(
-                "non-finite reflected lunar irradiance".into(),
-            ));
-        }
-        if lunar_irradiance.value() < 0.0 {
-            return Err(crate::NsbError::OutOfRange(
-                "negative reflected lunar irradiance".into(),
-            ));
-        }
-        if lunar_irradiance.value() == 0.0 {
-            // Zero is a real spectral sample, not a gap to interpolate across.
-            lam.push(lambda_nm);
-            density.push(0.0);
-            continue;
-        }
-        let tau_r = crate::site::atmosphere::rayleigh_optical_depth_local_pressure(
-            wavelength,
-            AtmosphericConditions::from_profile_without_altitude(profile),
-        ) * tau_scale.value();
-        let tau_m = mie_optical_depth(&mie_params, wavelength) * tau_scale.value();
-        let phase_r = PhaseDensity::new(rayleigh_phase(inp.separation.to::<Radian>()).value());
-        let phase_m = ScaleFactors::new(mie.lookup(inp.separation, wavelength));
-        let multi = ScaleFactors::new(correction.lookup(inp.separation, wavelength));
-        // Siderust returns disc-integrated beam irradiance (W m^-2 nm^-1).
-        // Rayleigh is normalized to one; the Mie table integrates to 4π.
-        // The kernel makes that normalization explicit while preserving the
-        // empirical coefficient defined against the original Mie convention.
-        // It converts irradiance to sky radiance once, without another lunar
-        // solid-angle conversion.
+    let [to_moon, to_target] = [geometry.moon_zenith, geometry.source_zenith]
+        .map(|zenith| airmass::<KrisciunasSchaeferAirmass>(zenith.to::<Radian>()));
+    let rayleigh = PhaseDensity::new(rayleigh_phase(geometry.separation.to::<Radian>()).value());
+    let mie = mie_grid().at_angle(geometry.separation);
+    let correction = correction_grid().at_angle(geometry.separation);
+    let moon = full_moon();
+    let brightness = lunar_phase_attenuation_jones2013(geometry.phase.phase_angle).value()
+        * (MEAN_MOON_DISTANCE / geometry.moon_distance).powi(2);
+    let radiance = |i| {
+        let [tau_r, tau_m] = air.depths.at(i);
+        let mie = ScaleFactors::new(mie[i]);
+        // The Moon is an irradiance. The kernel converts it once to sky radiance, without
+        // another solid angle of the Moon.
         let kernel =
-            single_scattering_midpoint_kernel(tau_r, tau_m, phase_r, phase_m, am_moon, am_src);
-        let sky_radiance = (lunar_irradiance * kernel) * multi.value();
-        let value = spectral_radiance_to_photon_radiance_ns_nm(sky_radiance, wavelength).value();
-        if !value.is_finite() {
-            return Err(crate::NsbError::OutOfRange(
-                "non-finite scattered lunar radiance".into(),
-            ));
-        }
-        if value < 0.0 {
-            return Err(crate::NsbError::OutOfRange(
-                "negative scattered lunar radiance".into(),
-            ));
-        }
-        lam.push(lambda_nm);
-        density.push(value);
-    }
+            single_scattering_midpoint_kernel(tau_r, tau_m, rayleigh, mie, to_moon, to_target);
+        brightness * moon[i] * kernel.value() * correction[i]
+    };
+    PhotonSpectrum::new("moonlight", std::array::from_fn(radiance))
+}
 
-    if lam.len() < 2 {
-        return Ok(None);
-    }
-
-    MoonSpectrum::from_raw(
-        lam,
-        density,
-        Interpolation::Linear,
-        OutOfRange::ClampToEndpoints,
-        None,
-    )
-    .map(Some)
-    .map_err(|error| {
-        crate::error::NsbError::Interpolation(format!("Jones 2013 moonlight spectrum: {error}"))
+/// Light of the full Moon at its mean distance above the atmosphere, in
+/// photons cm⁻² ns⁻¹ nm⁻¹.
+///
+/// In the model of Jones et al. (2013) the phase and the distance change the light of
+/// every wavelength by the same factor.
+fn full_moon() -> &'static Samples {
+    static MOON: OnceLock<Samples> = OnceLock::new();
+    MOON.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let irradiance: SolarSpectralIrradiance = reflected_lunar_spectral_irradiance_jones2013(
+                solar::irradiance()[i],
+                wavelength(i),
+                Radians::new(0.0),
+                MEAN_MOON_DISTANCE,
+            );
+            let radiance = irradiance * PerSteradian::new(1.0);
+            spectral_radiance_to_photon_radiance_ns_nm(radiance, wavelength(i)).value()
+        })
     })
 }
 
@@ -255,14 +112,11 @@ fn correction_grid() -> &'static ScatterGrid {
     })
 }
 
-pub(crate) fn bundled_solar_spectrum() -> &'static SolarSpectrum {
-    static SPECTRUM: OnceLock<SolarSpectrum> = OnceLock::new();
-    SPECTRUM.get_or_init(|| solar::load().expect("bundled solar spectrum"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::site::AtmosphericConditions;
+    use crate::units::length::Nanometers;
 
     // Scalar inputs keep the independent quadrature reference transparent;
     // the production kernel accepts and returns qtty quantities only.
@@ -306,14 +160,9 @@ mod tests {
         }
     }
 
-    fn paranal_like_profile() -> AtmosphereProfile {
-        let conditions = AtmosphericConditions::paranal_average();
-        AtmosphereProfile {
-            surface_pressure: conditions.surface_pressure,
-            observer_altitude: Kilometers::new(2.635),
-            rayleigh_scale_height: conditions.rayleigh_scale_height,
-            mie_params: conditions.mie_params,
-        }
+    fn at_paranal(geometry: &MoonlightGeometry) -> BandLight {
+        let air = AirColumn::shared(AtmosphericConditions::paranal_average()).unwrap();
+        scattered_moonlight(geometry, &air).unwrap().light()
     }
 
     #[test]
@@ -429,15 +278,7 @@ mod tests {
 
     #[test]
     fn scattered_moonlight_retains_inverse_square_source_distance() {
-        let evaluate = |distance| {
-            compute_jones_2013_spectral(
-                &geometry(60.0, 50.0, 30.0, 45.0, distance),
-                bundled_solar_spectrum(),
-                ScaleFactors::new(1.0),
-                paranal_like_profile(),
-            )
-            .unwrap()
-        };
+        let evaluate = |distance| at_paranal(&geometry(60.0, 50.0, 30.0, 45.0, distance));
         let reference = evaluate(384_400.0);
         let nearer = evaluate(350_000.0);
         let expected = (Kilometers::new(384_400.0) / Kilometers::new(350_000.0)).powi(2);
@@ -450,26 +291,41 @@ mod tests {
         }
     }
 
+    /// The model one wavelength at a time, with the irradiance and depths of Siderust.
     #[test]
-    fn local_pressure_column_is_independent_of_redundant_altitude() {
-        let inp = geometry(60.0, 50.0, 30.0, 45.0, 384_400.0);
-        let profile = paranal_like_profile();
-        let mut same_column = profile;
-        same_column.observer_altitude = Kilometers::new(0.0);
-        for scale in [1.0, 0.01] {
-            let evaluate = |p| {
-                compute_jones_2013_spectral(
-                    &inp,
-                    bundled_solar_spectrum(),
-                    ScaleFactors::new(scale),
-                    p,
-                )
-                .unwrap()
-            };
-            let a = evaluate(profile);
-            let b = evaluate(same_column);
-            assert_eq!(a.integrated, b.integrated);
-            assert_eq!(a.v_flux_s10, b.v_flux_s10);
+    fn every_wavelength_has_the_light_of_the_complete_formula() {
+        let conditions = AtmosphericConditions::paranal_average();
+        let air = AirColumn::shared(conditions).unwrap();
+        for inp in [
+            geometry(0.0, 60.0, 20.0, 45.0, 384_400.0),
+            geometry(85.5, 4.0, 36.0, 40.0, 363_300.0),
+            geometry(-140.0, 122.3, 80.0, 59.0, 405_500.0),
+        ] {
+            let spectrum = scattered_moonlight(&inp, &air).unwrap();
+            let [to_moon, to_target] = [inp.moon_zenith, inp.source_zenith]
+                .map(|zenith| airmass::<KrisciunasSchaeferAirmass>(zenith.to::<Radian>()).value());
+            let rayleigh = rayleigh_phase(inp.separation.to::<Radian>()).value();
+            for i in 0..=350 {
+                let wavelength = wavelength(i);
+                let moon = reflected_lunar_spectral_irradiance_jones2013(
+                    solar::irradiance()[i],
+                    wavelength,
+                    inp.phase.phase_angle,
+                    inp.moon_distance,
+                );
+                let [tau_r, tau_m] = conditions.vertical_depths(wavelength);
+                let mie = 0.05 * mie_grid().lookup(inp.separation, wavelength);
+                let scattered = (rayleigh * tau_r.value() + mie * tau_m.value())
+                    * to_target
+                    * (-(tau_r + tau_m).value() * 0.5 * (to_moon + to_target)).exp()
+                    * correction_grid().lookup(inp.separation, wavelength);
+                let expected = spectral_radiance_to_photon_radiance_ns_nm(
+                    moon * PerSteradian::new(scattered),
+                    wavelength,
+                );
+                let error = spectrum.at(i) / expected - 1.0;
+                assert!(error.abs() < 1.0e-12, "{wavelength}: {error:e}");
+            }
         }
     }
 
@@ -503,16 +359,9 @@ mod tests {
                 (0.3555209528182813, 476.5043532852082, 273.5051208235601),
             ),
         ];
-        let profile = paranal_like_profile();
         let mut worst: f64 = 0.0;
         for (phase, sep, z_moon, z_src, dist, expected) in cases {
-            let out = compute_jones_2013_spectral(
-                &geometry(phase, sep, z_moon, z_src, dist),
-                bundled_solar_spectrum(),
-                crate::units::ScaleFactors::new(1.0),
-                profile,
-            )
-            .expect("spectral evaluate");
+            let out = at_paranal(&geometry(phase, sep, z_moon, z_src, dist));
             let actuals = (
                 out.integrated.value(),
                 out.b_flux_s10.value(),

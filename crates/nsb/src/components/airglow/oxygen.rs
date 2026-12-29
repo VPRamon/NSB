@@ -2,18 +2,14 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Opt-in PALACE oxygen subset. Integrated delta-line fluxes in vacuum wavelength.
 use super::calibration::solar_scale;
-use super::extinction::{
-    noll_airglow_scattering_geometry, spectral_airglow_scattering_transmission_with_geometry,
-};
+use super::extinction::scattering_path;
 use super::geometry::{ValidatedZenithDomain, VanRhijnConfig};
-use super::temporal::palace_climatology_coordinates;
-use crate::site::AtmosphericConditions;
+use super::units::RAYLEIGH;
+use crate::site::{air_column::attenuation, AtmosphericConditions};
 use crate::{NsbError, Result};
 use serde::Deserialize;
-use siderust::coordinates::{centers::Geodetic, frames::ECEF};
 use siderust::qtty::{Degrees, Kilometers, Nanometers};
 use std::sync::OnceLock;
-use tempoch::{Time, UTC};
 
 const RAW: &str = include_str!("../../../data/airglow_palace_oxygen_v1.json");
 /// F10.7 at which PALACE v1.0 gives the line intensities.
@@ -72,28 +68,25 @@ pub(crate) fn validated_zenith_distance(altitude: Degrees) -> Result<Degrees> {
         })
 }
 
-/// Conservative sum of family residual sigma; no independence assumed.
+/// Lines between two wavelengths in a cell of the climatology: their mean radiance and
+/// the sum of the residual sigma of each family; no independence assumed.
 pub(crate) fn integrate(
-    time: Time<UTC>,
-    location: Geodetic<ECEF>,
-    altitude: Degrees,
+    (month, bin): (u32, usize),
+    zenith: Degrees,
     atmosphere: AtmosphericConditions,
     solar_sfu: f64,
-    lower: f64,
-    upper: f64,
-) -> Result<(f64, f64)> {
-    let zenith = validated_zenith_distance(altitude)?;
-    let (month, bin) = palace_climatology_coordinates(time, location)
-        .ok_or_else(|| NsbError::Unsupported("time outside PALACE domain".into()))?;
+    [lower, upper]: [Nanometers; 2],
+) -> Result<[f64; 2]> {
     let d = data();
     let cell = d.climatology[(month as usize - 1) * 12 + bin - 1];
-    let scattering = noll_airglow_scattering_geometry(zenith);
+    let path = scattering_path(zenith);
     let mut mean = 0.;
     let mut sigma = 0.;
     for l in &d.lines {
         // Half-open bins conserve flux on adjacent intervals. All lines lie
         // strictly inside the supported 300..650 nm outer interval.
-        if l.wavelength_nm < lower || l.wavelength_nm >= upper {
+        let wavelength = Nanometers::new(l.wavelength_nm);
+        if wavelength < lower || wavelength >= upper {
             continue;
         }
         let [relative, slope, residual] = cell[l.family];
@@ -101,17 +94,12 @@ pub(crate) fn integrate(
         let geometry = VanRhijnConfig::from_continuum_height(Kilometers::new(l.height_km))
             .geometry_factor(zenith)?
             .value();
-        let transmission = spectral_airglow_scattering_transmission_with_geometry(
-            Nanometers::new(l.wavelength_nm),
-            atmosphere,
-            &scattering,
-        )
-        .value();
-        let scale = l.intensity_r * geometry * transmission * 1.0e-3 / (4. * std::f64::consts::PI);
+        let transmission = attenuation(atmosphere.vertical_depths(wavelength), path);
+        let scale = RAYLEIGH * l.intensity_r * geometry * transmission;
         mean += scale * factor;
         sigma += scale * relative * residual;
     }
-    Ok((mean, sigma))
+    Ok([mean, sigma])
 }
 
 #[cfg(test)]
@@ -132,44 +120,25 @@ mod tests {
     /// each family or zero where that line is negative.
     #[test]
     fn every_cell_follows_the_linear_fit_until_it_reaches_zero() {
-        let site = Geodetic::<ECEF>::new_raw(
-            Degrees::new(-70.4),
-            Degrees::new(-24.6),
-            siderust::qtty::Meters::new(2_635.0),
-        );
         let mut floored = 0;
         for (index, cell) in data().climatology.iter().enumerate() {
-            let (month, bin) = (index / 12 + 1, index % 12 + 1);
-            // The middle of each bin, from local mean solar time to UTC.
-            let hours = 17.5 + bin as f64 + 70.4 / 15.0;
-            let time = format!("2023-{month:02}-10T00:00:00Z")
-                .parse::<chrono::DateTime<chrono::Utc>>()
-                .unwrap();
-            let time =
-                Time::<UTC>::from_chrono(time) + siderust::qtty::Seconds::new(hours * 3600.0);
-            assert_eq!(
-                palace_climatology_coordinates(time, site),
-                Some((month as u32, bin))
-            );
             // Only the green line lies below 600 nm and only the red ones above.
             for (family, lower, upper) in [(0, 500.0, 600.0), (1, 600.0, 650.0)] {
                 let at = |sfu: f64| {
                     integrate(
-                        time,
-                        site,
+                        (index as u32 / 12 + 1, index % 12 + 1),
                         Degrees::new(60.0),
                         AtmosphericConditions::paranal_average(),
                         sfu,
-                        lower,
-                        upper,
+                        [lower, upper].map(Nanometers::new),
                     )
                     .unwrap()
                 };
-                let (reference, sigma) = at(100.0);
+                let [reference, sigma] = at(100.0);
                 for sfu in 60..=300 {
                     let sfu = f64::from(sfu);
                     let line = 1.0 + 0.01 * cell[family][1] * (sfu - 100.0);
-                    let (mean, spread) = at(sfu);
+                    let [mean, spread] = at(sfu);
                     assert!((mean - reference * line.max(0.0)).abs() <= 1.0e-14);
                     assert_eq!(spread, sigma, "the spread has no solar term");
                     floored += usize::from(line < 0.0);

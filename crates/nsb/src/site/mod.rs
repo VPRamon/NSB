@@ -9,6 +9,7 @@
 //! Observatory- or project-named planning markers belong at an application or
 //! data layer; the core crate only provides the generic mechanism.
 
+pub(crate) mod air_column;
 /// Portable registered continuum calibration workflow.
 pub mod airglow_profile;
 /// Shared atmospheric assumptions used by site-aware NSB components.
@@ -275,6 +276,11 @@ impl SiteProfileConfig {
 
     pub(crate) fn atmosphere_provenance(&self) -> &str {
         &self.atmosphere_provenance
+    }
+
+    /// Factor of the airglow continuum at the site.
+    pub(crate) const fn airglow_scale(&self) -> Ratios {
+        self.airglow.scale
     }
 
     /// Atmosphere above `observer`, without the descriptive fields of [`Self::resolve`].

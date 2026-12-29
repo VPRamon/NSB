@@ -119,12 +119,10 @@ fn sub_bands_of_any_partition_add_up_to_the_band() {
 /// Fine midpoint sum over the tabulated solar spectrum, without Gauss nodes.
 #[test]
 fn source_fractions_follow_the_solar_photon_spectrum() {
-    let sun = bundled_solar_spectrum();
+    let sun = solar::irradiance();
     let photons = |low: f64, high: f64| -> f64 {
-        let table = sun.xs_raw().windows(2).zip(sun.ys_raw().windows(2));
-        table
-            .filter(|(x, _)| x[0] >= low && x[1] <= high)
-            .map(|(x, y)| 0.5 * (x[1] - x[0]) * (x[0] * y[0] + x[1] * y[1]))
+        (low as usize..high as usize)
+            .map(|x| 0.5 * (x as f64 * sun[x - 300] + (x + 1) as f64 * sun[x - 299]))
             .sum()
     };
     for (low, high) in [

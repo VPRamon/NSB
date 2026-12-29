@@ -9,7 +9,8 @@
 use crate::{NsbError, Result};
 
 use siderust::atmosphere::{
-    rayleigh_optical_depth_bodhaine99, AtmosphereProfile, MieParams, DEFAULT_SCALE_HEIGHT,
+    mie_optical_depth, rayleigh_optical_depth_bodhaine99, AtmosphereProfile, MieParams,
+    DEFAULT_SCALE_HEIGHT,
 };
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
@@ -88,6 +89,14 @@ impl AtmosphericConditions {
     /// Paranal-like average clear-sky conditions from Siderust's built-in profile.
     pub fn paranal_average() -> Self {
         Self::from_profile_without_altitude(AtmosphereProfile::EL_PARANAL)
+    }
+
+    /// Vertical optical depths of the molecules and of the aerosol.
+    pub(crate) fn vertical_depths(&self, wavelength: Nanometers) -> [OpticalDepths; 2] {
+        [
+            rayleigh_optical_depth_local_pressure(wavelength, *self),
+            mie_optical_depth(&self.mie_params, wavelength),
+        ]
     }
 
     pub(crate) fn validate(&self) -> Result<()> {

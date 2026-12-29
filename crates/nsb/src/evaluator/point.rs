@@ -23,6 +23,7 @@ pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<N
     let jd = time.to::<TT>().to::<JD>();
     let orientation = Orientation::at(observer, jd);
     let sight = orientation.sight(query.target);
+    let air = evaluator.air_column(observer)?;
     let mut components = Vec::new();
     let mut total = BandPhotonRadiance::new(0.0);
     let (mut b_total, mut v_total) = (S10::new(0.0), S10::new(0.0));
@@ -32,8 +33,7 @@ pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<N
     let sun = LazyCell::new(|| SunPosition::at(jd));
 
     if query.components.contains(ComponentMask::ZODIACAL) {
-        let atmosphere = evaluator.config().site_profile().atmosphere_at(observer);
-        let out = evaluator.zodiacal().compute(sight, *sun, atmosphere)?;
+        let out = evaluator.zodiacal().spectrum(sight, *sun, &air)?.light();
         total += out.integrated;
         b_total += out.b_flux_s10;
         v_total += out.v_flux_s10;
@@ -86,7 +86,7 @@ pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<N
             night: is_airglow_night(sun.seen_from(&orientation)),
         };
         let out = evaluator
-            .airglow_at(observer)
+            .airglow_at(observer, &air)
             .compute(now, sight.direction.alt())?;
         total += out.integrated;
         b_total += out.b_flux_s10;
@@ -129,7 +129,8 @@ pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<N
     }
     if query.components.contains(ComponentMask::MOON) {
         let sky = MoonlightSky::at(jd, &orientation, *sun);
-        let out = evaluator.evaluate_moonlight(observer, sight.direction, &sky)?;
+        let model = evaluator.model_config().moonlight_model();
+        let out = model.light(sight.direction, &sky, &air)?;
         total += out.integrated;
         b_total += out.b_flux_s10;
         v_total += out.v_flux_s10;
@@ -143,11 +144,7 @@ pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<N
             statistical_uncertainty: None,
             systematic_uncertainty: None,
             total_uncertainty: None,
-            metadata: moonlight_metadata(
-                evaluator.model_config().moonlight_model(),
-                evaluator.model_config().site_profile(),
-                observer,
-            ),
+            metadata: moonlight_metadata(model, evaluator.model_config().site_profile(), observer),
         });
     }
 

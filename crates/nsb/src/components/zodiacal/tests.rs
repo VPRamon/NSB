@@ -3,34 +3,42 @@
 //! Tests for the zodiacal-light module.
 
 use super::extinction::ZodiacalExtinction;
-use super::geometry::ZodiacalGeometry;
+use super::geometry::{test_support::compute_exoatmospheric, ZodiacalGeometry};
 use super::leinert::{distance_factor, test_support::reference_lookup_s10, Leinert1998Grid};
-use super::model::ZodiacalLight;
-use super::output::ZodiacalOutputs;
-use super::spectrum::{compute_band, compute_outputs};
+use super::model::{ZodiacalLight, ZodiacalModel};
+use super::spectrum::at_ground;
 use crate::components::sun::SunPosition;
 use crate::error::{NsbError, Result};
 use crate::evaluator::{Observer, Orientation, Sight, Target};
-use crate::site::AtmosphericConditions;
+use crate::site::{air_column::AirColumn, AtmosphericConditions};
+use crate::spectra::{PhotonSpectrum, BAND};
 use crate::units::angular::{Degrees, Radians};
 use crate::units::radiometry::{S10s, S10s as S10};
 use siderust::catalogs::observatories;
 use siderust::qtty::{AstronomicalUnits, Nanometers, DEG};
+use std::sync::Arc;
 use tempoch::{Time, JD, TT, UTC};
 
-fn leinert1998() -> ZodiacalLight {
-    ZodiacalLight::leinert1998().expect("model")
+fn leinert1998(extinction: ZodiacalExtinction) -> ZodiacalLight {
+    ZodiacalLight {
+        model: ZodiacalModel::Leinert1998,
+        extinction,
+    }
 }
 
 /// Zodiacal light toward a star, through the air of a site without its own profile.
 fn toward(
-    model: &ZodiacalLight,
+    extinction: ZodiacalExtinction,
     time: Time<UTC>,
     observer: Observer,
     target: Target,
-) -> Result<ZodiacalOutputs> {
-    let air = AtmosphericConditions::generic_clear_sky(observer);
-    model.compute(sight(time, observer, target), sun_at(time), air)
+) -> Result<PhotonSpectrum> {
+    let air = AirColumn::shared(AtmosphericConditions::generic_clear_sky(observer))?;
+    leinert1998(extinction).spectrum(sight(time, observer, target), sun_at(time), &air)
+}
+
+fn paranal_air() -> Arc<AirColumn> {
+    AirColumn::shared(AtmosphericConditions::paranal_average()).unwrap()
 }
 
 fn sight(time: Time<UTC>, observer: Observer, target: Target) -> Sight {
@@ -216,26 +224,29 @@ fn published_noll_transmission(i0: f64, wavelength: f64) -> f64 {
 #[test]
 fn noll2012_extinction_matches_published_equations() {
     // Reference intensity is always at 500 nm.
+    // The fits have their own atmosphere. The air of the site does not matter.
+    let air = AirColumn::shared(AtmosphericConditions::generic_clear_sky(
+        observatories::MAUNA_KEA.geodetic(),
+    ))
+    .unwrap();
     for i0 in [100.0, 10_f64.powf(2.25), 10_f64.powf(2.5), 60.0] {
-        for wave in [350.0, 500.0, 650.0] {
+        let input =
+            crate::units::Quantity::<crate::units::WattPerSquareMeterSteradianMicrometer>::new(
+                i0 * 1e-8,
+            )
+            .to::<crate::units::unit::WattPerSquareMeterSteradianNanometer>();
+        let transmission = |extinction: ZodiacalExtinction, zenith| {
+            extinction
+                .transmission(input, Degrees::new(zenith), &air)
+                .unwrap()
+        };
+        let vertical = transmission(ZodiacalExtinction::Noll2012Approx, 0.0);
+        let inclined = transmission(ZodiacalExtinction::Noll2012Approx, 50.0);
+        assert_eq!(transmission(ZodiacalExtinction::None, 50.0), [1.0; 351]);
+        for sample in 0..=350 {
+            let wave = 300.0 + sample as f64;
             let expected = published_noll_transmission(i0, wave);
-            let input =
-                crate::units::Quantity::<crate::units::WattPerSquareMeterSteradianMicrometer>::new(
-                    i0 * 1e-8,
-                )
-                .to::<crate::units::unit::WattPerSquareMeterSteradianNanometer>();
-            let transmission = |extinction: ZodiacalExtinction, zenith| {
-                extinction
-                    .transmission(
-                        input,
-                        Nanometers::new(wave),
-                        Degrees::new(zenith),
-                        AtmosphericConditions::paranal_average(),
-                    )
-                    .unwrap()
-                    .value()
-            };
-            let actual = transmission(ZodiacalExtinction::Noll2012Approx, 0.0);
+            let actual = vertical[sample];
             assert!(
                 (actual - expected).abs() < 1e-13,
                 "I0={i0}, wavelength={wave}"
@@ -246,10 +257,28 @@ fn noll2012_extinction_matches_published_equations() {
             if i0 == 100.0 {
                 assert!(actual < 1.0, "positive extinction");
             }
-            let inclined = transmission(ZodiacalExtinction::Noll2012Approx, 50.0);
             // Airmass must amplify either extinction or net in-scattering.
-            assert!((inclined - 1.0).abs() > (actual - 1.0).abs());
-            assert_eq!(transmission(ZodiacalExtinction::None, 50.0), 1.0);
+            assert!((inclined[sample] - 1.0).abs() > (actual - 1.0).abs());
+        }
+    }
+}
+
+#[test]
+fn direct_extinction_is_the_transport_model_of_the_site() {
+    let conditions = AtmosphericConditions::generic_clear_sky(observatories::MAUNA_KEA.geodetic());
+    let air = AirColumn::shared(conditions).unwrap();
+    let transport = crate::transport::TransportModel::direct_rayleigh_mie();
+    for zenith in [0.0, 41.3, 80.0].map(Degrees::new) {
+        let transmission = ZodiacalExtinction::DirectRayleighMie
+            .transmission(crate::units::S10_TO_W_M2_SR_NM * 150.0, zenith, &air)
+            .unwrap();
+        let geometry = crate::transport::DirectPathGeometry::new(zenith).unwrap();
+        for (sample, actual) in transmission.into_iter().enumerate() {
+            let wavelength = Nanometers::new(300.0 + sample as f64);
+            let expected = transport
+                .transmission(wavelength, geometry, conditions)
+                .unwrap();
+            assert!((actual / expected.value() - 1.0).abs() < 1.0e-14);
         }
     }
 }
@@ -266,11 +295,11 @@ fn at_the_zenith(beta: f64, delta_lambda: f64, sun_distance: f64) -> ZodiacalGeo
 
 /// Integrated radiance, B and V diagnostics, and radiance from 400 to 500 nm.
 fn outputs(geometry: &ZodiacalGeometry, extinction: ZodiacalExtinction) -> [f64; 4] {
-    let solar = crate::spectra::solar::load().unwrap();
-    let atmosphere = AtmosphericConditions::paranal_average();
-    let out = compute_outputs(geometry, &solar, extinction, atmosphere).unwrap();
-    let [lower, upper] = [400.0, 500.0].map(Nanometers::new);
-    let band = compute_band(geometry, &solar, extinction, atmosphere, lower, upper).unwrap();
+    let spectrum = leinert1998(extinction)
+        .spectrum_of(geometry, &paranal_air())
+        .unwrap();
+    let out = spectrum.light();
+    let band = spectrum.between([400.0, 500.0].map(Nanometers::new));
     [
         out.integrated.value(),
         out.b_flux_s10.value(),
@@ -338,7 +367,6 @@ fn noll_extinction_uses_the_brightness_at_the_distance_of_the_earth() {
 #[test]
 fn the_same_direction_from_the_sun_is_brighter_in_january_than_in_july() {
     let observer = observatories::EL_PARANAL.geodetic();
-    let model = leinert1998().with_extinction(ZodiacalExtinction::None);
     // 120° ahead of the Sun and 40° south of the ecliptic, near local midnight.
     let radiance = |time: &str, sun_longitude: f64| {
         let time = parse_utc(time);
@@ -350,14 +378,8 @@ fn the_same_direction_from_the_sun_is_brighter_in_january_than_in_july() {
             y.atan2(x).to_degrees().rem_euclid(360.0) * DEG,
             z.asin().to_degrees() * DEG,
         );
-        let all = toward(&model, time, observer, target).unwrap();
-        let air = AtmosphericConditions::generic_clear_sky(observer);
-        let whole = [300.0, 650.0].map(Nanometers::new);
-        let band = model
-            .compute_band(sight(time, observer, target), sun_at(time), air, whole)
-            .unwrap();
-        assert_eq!(all.integrated, band);
-        all.integrated.value()
+        let light = toward(ZodiacalExtinction::None, time, observer, target).unwrap();
+        light.between(BAND).value()
     };
     // Almanac longitudes, equinox of J2000.0, and distances: 0.98330 and 1.01664 au.
     let january = radiance("2026-01-03T04:00:00Z", 282.55);
@@ -372,7 +394,6 @@ fn the_same_direction_from_the_sun_is_brighter_in_january_than_in_july() {
 
 #[test]
 fn geometry_folds_delta_lambda_to_0_pi() {
-    use super::geometry::test_support::compute_exoatmospheric;
     let time = parse_utc("2023-09-04T01:48:00Z");
     let target = sgr_a_star();
 
@@ -383,7 +404,6 @@ fn geometry_folds_delta_lambda_to_0_pi() {
 
 #[test]
 fn geometry_known_case_is_stable() {
-    use super::geometry::test_support::compute_exoatmospheric;
     let time = parse_utc("2023-09-04T01:48:00Z");
     let target = sgr_a_star();
 
@@ -398,12 +418,12 @@ fn geometry_known_case_is_stable() {
 
 #[test]
 fn exoatmospheric_does_not_need_location() {
-    let model = leinert1998();
     let time = parse_utc("2023-09-04T01:48:00Z");
-    let target = sgr_a_star();
-
-    let out = super::model::test_support::compute_exoatmospheric(&model, time, target)
-        .expect("exoatmospheric compute");
+    let geometry = compute_exoatmospheric(time, sgr_a_star()).expect("geometry");
+    let out = leinert1998(ZodiacalExtinction::None)
+        .spectrum_of(&geometry, &paranal_air())
+        .expect("exoatmospheric compute")
+        .light();
 
     assert!(out.integrated.value() > 0.0);
     assert!(out.b_flux_s10.value() >= 0.0);
@@ -418,8 +438,8 @@ fn observed_extinction_reduces_or_preserves_flux() {
 
     let [no_ext, with_ext] =
         [ZodiacalExtinction::None, ZodiacalExtinction::Noll2012Approx].map(|extinction| {
-            let model = leinert1998().with_extinction(extinction);
-            toward(&model, time, observer, target).expect("compute")
+            let spectrum = toward(extinction, time, observer, target).expect("compute");
+            spectrum.light()
         });
 
     assert!(with_ext.integrated.value() <= no_ext.integrated.value() + 1e-30);
@@ -433,57 +453,10 @@ fn below_horizon_observed_returns_zero() {
     let target = Target::new(0.0 * DEG, 89.0 * DEG);
     let time = parse_utc("2023-09-04T01:48:00Z");
 
-    let out = toward(&leinert1998(), time, observer, target)
+    let out = toward(ZodiacalExtinction::Noll2012Approx, time, observer, target)
         .expect("below-horizon compute should not error");
 
-    assert_eq!(out.integrated.value(), 0.0);
-}
-
-#[test]
-fn b_and_v_diagnostics_follow_spectrally_resolved_solar_shape() {
-    use crate::spectra::solar::SolarSpectrum;
-    use siderust::optica::data::Provenance;
-    use siderust::optica::grid::OutOfRange;
-    use siderust::optica::spectrum::Interpolation;
-
-    // Non-flat spectrum: B (~440 nm) is bright, V (~550 nm) is faint so the
-    // band diagnostics cannot collapse to one nearest-sample value.
-    let lam: Vec<f64> = (300..=650).map(|i| i as f64).collect();
-    let flux: Vec<f64> = lam
-        .iter()
-        .map(|wavelength| if *wavelength < 500.0 { 2.0 } else { 0.25 })
-        .collect();
-    let solar = SolarSpectrum::from_raw(
-        lam,
-        flux,
-        Interpolation::Linear,
-        OutOfRange::ClampToEndpoints,
-        Some(Provenance::computed("test-step")),
-    )
-    .expect("step spectrum");
-
-    let geom = ZodiacalGeometry {
-        beta: Radians::new(0.3),
-        delta_lambda: Radians::new(1.5),
-        sun_distance: AstronomicalUnits::new(1.0),
-        zenith: Some(Degrees::new(30.0)),
-    };
-
-    let out = compute_outputs(
-        &geom,
-        &solar,
-        ZodiacalExtinction::Noll2012Approx,
-        AtmosphericConditions::paranal_average(),
-    )
-    .expect("compute outputs");
-
-    assert!(out.b_flux_s10.value() > 0.0);
-    assert!(out.v_flux_s10.value() > 0.0);
-    assert!(out.b_flux_s10.value().is_finite() && out.v_flux_s10.value().is_finite());
-    assert!(
-        out.b_flux_s10.value() > 2.0 * out.v_flux_s10.value(),
-        "B diagnostic must track the brighter blue continuum relative to V"
-    );
+    assert_eq!(out.integrated().value(), 0.0);
 }
 
 #[test]
@@ -509,16 +482,13 @@ fn custom_brightness_grid_evaluates_finite_positive_radiance() {
             geom.delta_lambda.to::<crate::units::angular::Degree>(),
         )
         .expect("custom brightness");
-    let solar = crate::spectra::solar::load().expect("solar spectrum");
-    let custom = super::spectrum::compute_outputs_with_s10(
-        &geom,
-        &solar,
-        ZodiacalExtinction::Noll2012Approx,
-        AtmosphericConditions::paranal_average(),
-        s10_500,
-    )
-    .expect("custom grid compute");
-    let leinert = toward(&leinert1998(), time, observer, target).expect("leinert compute");
+    let noll = ZodiacalExtinction::Noll2012Approx;
+    let custom = at_ground(&geom, s10_500, noll, &paranal_air())
+        .expect("custom grid compute")
+        .light();
+    let leinert = toward(noll, time, observer, target)
+        .expect("leinert compute")
+        .light();
 
     assert!(custom.integrated.value() > 0.0);
     assert!(custom.b_flux_s10.value() > 0.0);
@@ -527,12 +497,12 @@ fn custom_brightness_grid_evaluates_finite_positive_radiance() {
 }
 #[test]
 fn regression_known_case_sgr_a_star_paranal() {
-    let model = leinert1998();
     let time = parse_utc("2023-09-04T01:48:00Z");
     let observer = observatories::EL_PARANAL.geodetic();
-    let target = sgr_a_star();
-
-    let out = toward(&model, time, observer, target).expect("regression compute");
+    let noll = ZodiacalExtinction::Noll2012Approx;
+    let out = toward(noll, time, observer, sgr_a_star())
+        .expect("regression compute")
+        .light();
 
     // The Earth is 1.0087 au from the Sun, so the source is 2.0 % fainter than at 1 au.
     let integrated = out.integrated.value();
@@ -560,15 +530,10 @@ fn zero_custom_zodiacal_source_remains_finite_with_effective_extinction() {
         sun_distance: AstronomicalUnits::new(1.0),
         zenith: Some(Degrees::new(30.0)),
     };
-    let solar = crate::spectra::solar::load().unwrap();
-    let out = super::spectrum::compute_outputs_with_s10(
-        &geom,
-        &solar,
-        ZodiacalExtinction::Noll2012Approx,
-        AtmosphericConditions::paranal_average(),
-        crate::units::radiometry::S10s::new(0.0),
-    )
-    .unwrap();
+    let noll = ZodiacalExtinction::Noll2012Approx;
+    let out = at_ground(&geom, S10::new(0.0), noll, &paranal_air())
+        .unwrap()
+        .light();
     assert_eq!(out.integrated.value(), 0.0);
     assert_eq!(out.b_flux_s10.value(), 0.0);
     assert_eq!(out.v_flux_s10.value(), 0.0);

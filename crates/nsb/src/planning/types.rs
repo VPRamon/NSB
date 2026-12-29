@@ -3,6 +3,7 @@
 use crate::components::airglow;
 use crate::components::starlight::StarlightPlace;
 use crate::evaluator::{ComponentMask, Observer, TargetDirection};
+use crate::site::air_column::AirColumn;
 use crate::units::angular::Degrees;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
@@ -103,6 +104,7 @@ pub struct SiteWindowContext {
     /// Nights with airglow, whose edges cut the search. `None` when no airglow is
     /// selected, or when the ceiling of the Sun leaves only nights.
     pub(crate) night_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
+    pub(crate) air: Arc<AirColumn>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
     /// When the Moon is up, for moonlight. Its edges cut the search.
@@ -176,6 +178,7 @@ pub(crate) struct PreparedThresholdQuery {
     pub(crate) tt_window: TimePeriod<ModifiedJulianDate>,
     pub(crate) night_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
     pub(crate) candidate_windows: Vec<TimePeriod<ModifiedJulianDate>>,
+    pub(crate) air: Arc<AirColumn>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,

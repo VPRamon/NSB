@@ -56,7 +56,8 @@ pub(crate) fn prepare_site_context(
         .components
         .contains(ComponentMask::MOON)
         .then(|| ephemeris.moon_up());
-    let airglow_model = uses_airglow.then(|| evaluator.airglow_at(query.observer));
+    let air = evaluator.air_column(query.observer)?;
+    let airglow_model = uses_airglow.then(|| evaluator.airglow_at(query.observer, &air));
     let solar_activity_cache = uses_airglow
         .then(|| {
             crate::solar_activity::SolarActivityValueCache::new(
@@ -76,6 +77,7 @@ pub(crate) fn prepare_site_context(
         tt_window,
         sun_filter_periods: Arc::from(sun_filter_periods),
         night_periods: night_periods.map(Arc::from),
+        air,
         airglow_model,
         solar_activity_cache,
         moon_visible_periods: moon_visible_periods.map(Arc::from),
@@ -134,6 +136,7 @@ pub(crate) fn prepare_target_threshold(
         tt_window: context.tt_window,
         night_periods: context.night_periods.clone(),
         candidate_windows,
+        air: Arc::clone(&context.air),
         airglow_model: context.airglow_model.clone(),
         solar_activity_cache: context.solar_activity_cache.clone(),
         moon_visible_periods: context.moon_visible_periods.clone(),

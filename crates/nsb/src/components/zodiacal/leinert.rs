@@ -129,9 +129,6 @@ const TABLE_1998: [[f64; 11]; 19] = [
     [ NONE,  NONE,  NONE, 2450., 1260., 770., 500., 215., 117., 78., 60.], // 0°
 ];
 
-/// Re-exported as the canonical name used by zodiacal spectrum calculations.
-pub(super) use crate::units::S10_TO_W_M2_SR_UM as LEINERT_S10_TO_W_M2_SR_UM;
-
 /// x-axis = β [deg, ascending], y-axis = λ-λ_sun [deg, descending].
 type LeinertGrid = Grid2D<Degree, Degree, S10Unit>;
 

@@ -14,51 +14,6 @@ fn check(family: &str, input: Value, actual: f64, reference: f64, atol: f64, uni
 }
 
 #[test]
-fn clipped_linear_spectral_integrals() {
-    // This is exactly the public upstream kernel called by nsb::band::integrate_linear.
-    // Analytic constant/linear spectra on irregular nodes and clipped endpoints.
-    let x = [300.0, 351.0, 469.0, 650.0];
-    for (slope, intercept) in [(0.0, 2.0), (0.002, 0.4)] {
-        let y = x.map(|w| slope * w + intercept);
-        for (a, b) in [(300.0, 650.0), (350.25, 570.75), (469.0, 650.0)] {
-            let reference = (slope * (a + b) / 2.0 + intercept) * (b - a);
-            let actual = siderust::optica::spectrum::integrate::trapz_range(&x, &y, a, b);
-            check(
-                "clipped_linear",
-                json!({"slope":slope,"intercept":intercept,"lower_nm":a,"upper_nm":b}),
-                actual,
-                reference,
-                1e-10,
-                "photons cm^-2 ns^-1 sr^-1 (synthetic density per nm)",
-            );
-        }
-    }
-}
-
-#[test]
-fn quadratic_trapezoid_convergence() {
-    // Quadratic composite trapezoid has exact error L*h^2/6. This tests
-    // convergence of the kernel, not a nonexistent sky-model resolution knob.
-    for n in [8, 16, 32, 64] {
-        let x: Vec<_> = (0..=n)
-            .map(|i| 300.0 + 350.0 * i as f64 / n as f64)
-            .collect();
-        let y: Vec<_> = x.iter().map(|w| ((w - 300.0) / 350.0).powi(2)).collect();
-        let actual = siderust::optica::spectrum::integrate::trapz_range(&x, &y, 300.0, 650.0);
-        let reference = 350.0 / 3.0;
-        let error = 350.0 / (6.0 * (n as f64).powi(2));
-        check(
-            "quadratic_convergence",
-            json!({"intervals":n,"analytic_integral":reference,"analytic_discretization_error":error,"computed_discretization_error":actual-reference}),
-            actual,
-            reference + error,
-            1e-10,
-            "photons cm^-2 ns^-1 sr^-1 (synthetic)",
-        );
-    }
-}
-
-#[test]
 fn radiance_unit_conversion() {
     // 1 ph cm^-2 ns^-1 sr^-1 = 10^4 * 10^9 ph m^-2 s^-1 sr^-1.
     let si = PhotonsPerSquareCentimeterNanosecondSteradian::new(1.0)

@@ -21,8 +21,9 @@
 //! f_M = 1.732 x - 0.318
 //! ```
 //!
-//! Wavelength-dependent transmission uses Rayleigh and Mie vertical optical
-//! depths `τ_R(λ)` and `τ_M(λ)` from the selected [`AtmosphericConditions`]:
+//! Wavelength-dependent transmission uses the Rayleigh and Mie vertical optical
+//! depths `τ_R(λ)` and `τ_M(λ)` of the [`AirColumn`](crate::site::air_column::AirColumn)
+//! above the site:
 //!
 //! ```text
 //! τ_eff(λ, z) = f_R(z) τ_R(λ) + f_M(z) τ_M(λ)
@@ -39,16 +40,6 @@
 //! numerical stability, but results beyond that fitted range should be treated
 //! as extrapolations with weaker upstream validation.
 //!
-//! # Rayleigh optical depth and local pressure
-//!
-//! [`AtmosphericConditions::surface_pressure`] is the observatory-local
-//! pressure. Siderust's [`siderust::atmosphere::rayleigh_optical_depth_bodhaine99`] scales by
-//! both `surface_pressure / 1013.25 hPa` and `exp(-observer_altitude / H)`. Passing
-//! local pressure together with a non-zero observer altitude therefore applies
-//! the atmospheric-column reduction twice. Airglow therefore evaluates Bodhaine
-//! Rayleigh depth with the local pressure only (`observer_altitude = 0` in the
-//! Siderust call) through the shared site-atmosphere helper.
-//!
 //! Molecular atmospheric absorption from the full Cerro Paranal ASM/SkyCalc
 //! pipeline is not reproduced here.
 //!
@@ -57,12 +48,7 @@
 //! Noll, S., et al. (2012). "An atmospheric radiation model for Cerro Paranal".
 //! *A&A* 543, A92. §4.1; Eqs. (23)–(25).
 
-use crate::site::atmosphere::rayleigh_optical_depth_local_pressure;
-use crate::site::AtmosphericConditions;
 use crate::units::angular::{Degrees, Radian};
-use crate::units::dimensionless::Transmittances;
-use siderust::atmosphere::mie_optical_depth;
-use siderust::qtty::Nanometers;
 
 /// Noll effective-extinction fit is calibrated primarily through this zenith angle.
 pub(crate) const NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG: f64 = 60.0;
@@ -79,21 +65,7 @@ const F_MIE_SLOPE: f64 = 1.732;
 #[allow(clippy::approx_constant)] // Noll Eq. (25) intercept, not 1/π
 const F_MIE_INTERCEPT: f64 = -0.318;
 
-/// Zenith-dependent Noll airglow scattering geometry factors.
-///
-/// Precomputed from zenith angle so wavelength loops do not repeat airmass work.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct NollAirglowScatteringGeometry {
-    /// Effective airglow airmass `X_ag`.
-    pub effective_airmass: f64,
-    /// Rayleigh multiplier `f_R`.
-    pub f_rayleigh: f64,
-    /// Mie multiplier `f_M`.
-    pub f_mie: f64,
-}
-
 /// Effective airglow airmass `X_ag` for zenith distance `z` (Noll Eq. 23).
-#[inline]
 pub(crate) fn effective_airglow_airmass(zenith: Degrees) -> f64 {
     let sin_z = zenith.to::<Radian>().value().sin();
     let denom = 1.0 - AIRGLOW_AIRMASS_SIN2_COEFF * sin_z * sin_z;
@@ -103,47 +75,30 @@ pub(crate) fn effective_airglow_airmass(zenith: Degrees) -> f64 {
     denom.powf(-0.5)
 }
 
-/// Noll Rayleigh and Mie scattering multipliers for zenith distance `z`.
-#[inline]
-pub(crate) fn noll_scattering_factors(zenith: Degrees) -> (f64, f64) {
-    let x_ag = effective_airglow_airmass(zenith);
-    let log_x = x_ag.log10();
-    let f_rayleigh = F_RAYLEIGH_SLOPE * log_x + F_RAYLEIGH_INTERCEPT;
-    let f_mie = F_MIE_SLOPE * log_x + F_MIE_INTERCEPT;
-    (f_rayleigh, f_mie)
+/// Noll Rayleigh and Mie scattering multipliers for an effective airmass.
+pub(crate) fn noll_scattering_factors(effective_airmass: f64) -> [f64; 2] {
+    let log_x = effective_airmass.log10();
+    [
+        F_RAYLEIGH_SLOPE * log_x + F_RAYLEIGH_INTERCEPT,
+        F_MIE_SLOPE * log_x + F_MIE_INTERCEPT,
+    ]
 }
 
-/// Build precomputed geometry factors for a zenith angle.
-pub(crate) fn noll_airglow_scattering_geometry(zenith: Degrees) -> NollAirglowScatteringGeometry {
+/// Multiples of the molecular and the aerosol depth that airglow crosses.
+///
+/// `X_ag` is the length of the path in Noll Eqs. (18) and (25); `f_R` and `f_M` are
+/// effective optical-depth coefficients, not a substitute for it.
+pub(crate) fn scattering_path(zenith: Degrees) -> [f64; 2] {
     let effective_airmass = effective_airglow_airmass(zenith);
-    let (f_rayleigh, f_mie) = noll_scattering_factors(zenith);
-    NollAirglowScatteringGeometry {
-        effective_airmass,
-        f_rayleigh,
-        f_mie,
-    }
-}
-
-pub(crate) fn spectral_airglow_scattering_transmission_with_geometry(
-    wavelength: Nanometers,
-    atmosphere: AtmosphericConditions,
-    geometry: &NollAirglowScatteringGeometry,
-) -> Transmittances {
-    let tau_rayleigh = rayleigh_optical_depth_local_pressure(wavelength, atmosphere).value();
-    let tau_mie = mie_optical_depth(&atmosphere.mie_params, wavelength).value();
-    let tau_eff = geometry.f_rayleigh * tau_rayleigh + geometry.f_mie * tau_mie;
-    // `X_ag` is the path-length/airmass multiplier in Noll Eq. (18)/(25); `f_R` and
-    // `f_M` are effective optical-depth coefficients, not a substitute for `X_ag`.
-    let exponent = -geometry.effective_airmass * tau_eff;
-    if !exponent.is_finite() {
-        return Transmittances::new(0.0);
-    }
-    Transmittances::new(exponent.exp())
+    noll_scattering_factors(effective_airmass).map(|factor| effective_airmass * factor)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::site::air_column::attenuation;
+    use crate::site::atmosphere::rayleigh_optical_depth_local_pressure;
+    use crate::site::AtmosphericConditions;
 
     /// Independent Bodhaine sea-level kernel used only for regression tests.
     pub(crate) fn bodhaine_rayleigh_tau_sea_level(wavelength_um: f64) -> f64 {
@@ -154,17 +109,13 @@ mod tests {
     }
 
     /// Wavelength-dependent Noll effective airglow scattering transmission.
-    pub(crate) fn spectral_airglow_scattering_transmission(
-        wavelength: Nanometers,
-        zenith: Degrees,
-        atmosphere: AtmosphericConditions,
-    ) -> Transmittances {
-        let geometry = noll_airglow_scattering_geometry(zenith);
-        spectral_airglow_scattering_transmission_with_geometry(wavelength, atmosphere, &geometry)
+    fn transmission(wavelength: f64, zenith: Degrees, atmosphere: AtmosphericConditions) -> f64 {
+        let depths = atmosphere.vertical_depths(Nanometers::new(wavelength));
+        attenuation(depths, scattering_path(zenith))
     }
     use siderust::atmosphere::profile::AtmosphereProfile;
-    use siderust::atmosphere::{mie_optical_depth, rayleigh_optical_depth_bodhaine99};
-    use siderust::qtty::{Hectopascals, Kilometers};
+    use siderust::atmosphere::rayleigh_optical_depth_bodhaine99;
+    use siderust::qtty::{Hectopascals, Kilometers, Nanometers};
 
     const SEA_LEVEL_PRESSURE_HPA: f64 = 1013.25;
 
@@ -180,7 +131,7 @@ mod tests {
 
     #[test]
     fn scattering_factors_are_negative_near_zenith() {
-        let (f_r, f_m) = noll_scattering_factors(Degrees::new(0.0));
+        let [f_r, f_m] = noll_scattering_factors(1.0);
         assert!(f_r < 0.0, "f_R at zenith should be negative: {f_r}");
         assert!(f_m < 0.0, "f_M at zenith should be negative: {f_m}");
     }
@@ -218,12 +169,8 @@ mod tests {
     fn transmission_is_wavelength_dependent_at_fixed_zenith() {
         let atmosphere = paranal_atmosphere();
         let zenith = Degrees::new(45.0);
-        let blue =
-            spectral_airglow_scattering_transmission(Nanometers::new(350.0), zenith, atmosphere)
-                .value();
-        let red =
-            spectral_airglow_scattering_transmission(Nanometers::new(600.0), zenith, atmosphere)
-                .value();
+        let blue = transmission(350.0, zenith, atmosphere);
+        let red = transmission(600.0, zenith, atmosphere);
         assert!(blue.is_finite() && red.is_finite());
         assert!(
             blue < red,
@@ -247,23 +194,21 @@ mod tests {
         let expected_tau_eff = expected_f_r * expected_tau_r + expected_f_m * expected_tau_m;
         let expected_transmission = 0.995_268_142_865_769;
 
-        let geometry = noll_airglow_scattering_geometry(zenith);
-        assert!((geometry.effective_airmass - expected_x_ag).abs() < 1e-12);
-        assert!((geometry.f_rayleigh - expected_f_r).abs() < 1e-12);
-        assert!((geometry.f_mie - expected_f_m).abs() < 1e-12);
+        let effective_airmass = effective_airglow_airmass(zenith);
+        let [f_rayleigh, f_mie] = noll_scattering_factors(effective_airmass);
+        assert!((effective_airmass - expected_x_ag).abs() < 1e-12);
+        assert!((f_rayleigh - expected_f_r).abs() < 1e-12);
+        assert!((f_mie - expected_f_m).abs() < 1e-12);
 
-        let tau_r = rayleigh_optical_depth_local_pressure(wavelength, atmosphere).value();
-        let tau_m = mie_optical_depth(&atmosphere.mie_params, wavelength).value();
+        let depths = atmosphere.vertical_depths(wavelength);
+        let [tau_r, tau_m] = depths.map(|depth| depth.value());
         assert!((tau_r - expected_tau_r).abs() < 1e-12);
         assert!((tau_m - expected_tau_m).abs() < 1e-12);
 
-        let tau_eff = geometry.f_rayleigh * tau_r + geometry.f_mie * tau_m;
+        let tau_eff = f_rayleigh * tau_r + f_mie * tau_m;
         assert!((tau_eff - expected_tau_eff).abs() < 1e-15);
 
-        let got = spectral_airglow_scattering_transmission_with_geometry(
-            wavelength, atmosphere, &geometry,
-        )
-        .value();
+        let got = attenuation(depths, scattering_path(zenith));
         assert!(
             (got - expected_transmission).abs() < 1e-12,
             "transmission: got {got}, expected {expected_transmission}"
@@ -280,7 +225,6 @@ mod tests {
     #[test]
     fn different_atmospheres_change_transmission() {
         let zenith = Degrees::new(45.0);
-        let wl = Nanometers::new(500.0);
         let low_pressure = AtmosphericConditions {
             surface_pressure: Hectopascals::new(600.0),
             ..paranal_atmosphere()
@@ -289,8 +233,8 @@ mod tests {
             surface_pressure: Hectopascals::new(900.0),
             ..paranal_atmosphere()
         };
-        let low = spectral_airglow_scattering_transmission(wl, zenith, low_pressure).value();
-        let high = spectral_airglow_scattering_transmission(wl, zenith, high_pressure).value();
+        let low = transmission(500.0, zenith, low_pressure);
+        let high = transmission(500.0, zenith, high_pressure);
         assert_ne!(low, high);
     }
 }

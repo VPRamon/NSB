@@ -10,10 +10,10 @@ use super::point;
 use super::target::{validate_observer, HorizontalTarget};
 use super::types::*;
 use crate::components::airglow::AirglowContinuum;
-use crate::components::moonlight::MoonlightModel;
-use crate::components::zodiacal::{self, ZodiacalLight};
-use crate::components::{airglow, moonlight, starlight};
+use crate::components::zodiacal::ZodiacalLight;
+use crate::components::{airglow, starlight};
 use crate::error::{NsbError, Result};
+use crate::site::air_column::AirColumn;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian;
 use std::sync::Arc;
@@ -23,7 +23,6 @@ use tempoch::{Time, JD, TT, UTC};
 #[cfg_attr(feature = "python", pyo3::pyclass(frozen, module = "nsb"))]
 pub struct NsbEvaluator {
     identity: Arc<()>,
-    zodiacal: ZodiacalLight,
     airglow_continuum: Arc<AirglowContinuum>,
     airglow_resolved: airglow::ResolvedAirglowSelection,
     starlight: Option<starlight::Starlight>,
@@ -45,10 +44,6 @@ impl NsbEvaluator {
         {
             return Err(NsbError::Unsupported("registered continuum fits and experimental oxygen require the standard continuum geometry; oxygen uses separate source heights".into()));
         }
-        let zodiacal = match config.zodiacal_model() {
-            zodiacal::ZodiacalModel::Leinert1998 => ZodiacalLight::leinert1998()?,
-        }
-        .with_extinction(config.zodiacal_extinction());
         let airglow_continuum = airglow::load_continuum_for_model(airglow_resolved.model)?;
         let starlight = match config.starlight_product() {
             None => None,
@@ -64,7 +59,6 @@ impl NsbEvaluator {
         };
         Ok(Self {
             identity: Arc::new(()),
-            zodiacal,
             airglow_continuum,
             airglow_resolved,
             starlight,
@@ -266,40 +260,15 @@ impl NsbEvaluator {
         Ok(self.starlight_source(sight.target)?.integrated * air.direct.value() + air.scattered)
     }
 
-    /// Moonlight between two wavelengths.
-    pub(crate) fn evaluate_moonlight_band(
-        &self,
-        observer: Observer,
-        direction: HorizontalTarget,
-        sky: &moonlight::MoonlightSky,
-        [lower, upper]: [Nanometers; 2],
-    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
-        match self.config.moonlight_model() {
-            MoonlightModel::Jones2013Spectral => {
-                moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute_band(direction, sky, lower, upper)
-            }
-            MoonlightModel::KrisciunasSchaefer1991 => {
-                // Without light there is nothing to divide among wavelengths.
-                let full = self
-                    .evaluate_moonlight(observer, direction, sky)?
-                    .integrated;
-                if full.value() == 0.0 {
-                    return Ok(full);
-                }
-                Err(NsbError::Unsupported(
-                    "the Krisciunas & Schaefer moonlight model has no spectrum for a sub-band; use Jones2013Spectral".into(),
-                ))
-            }
-        }
-    }
-
     pub(crate) fn identity(&self) -> &Arc<()> {
         &self.identity
     }
 
-    pub(crate) fn zodiacal(&self) -> &ZodiacalLight {
-        &self.zodiacal
+    pub(crate) fn zodiacal(&self) -> ZodiacalLight {
+        ZodiacalLight {
+            model: self.config.zodiacal_model(),
+            extinction: self.config.zodiacal_extinction(),
+        }
     }
 
     pub(crate) fn airglow_continuum(&self) -> &Arc<AirglowContinuum> {
@@ -318,15 +287,22 @@ impl NsbEvaluator {
         &self.config
     }
 
-    /// The configured airglow model at one place.
-    pub(crate) fn airglow_at(&self, observer: Observer) -> airglow::Airglow {
+    /// The air above a place, in the atmosphere of the site profile.
+    pub(crate) fn air_column(&self, observer: Observer) -> Result<Arc<AirColumn>> {
+        AirColumn::shared(self.config.site_profile().atmosphere_at(observer))
+    }
+
+    /// The configured airglow model at one place, through the air above it.
+    pub(crate) fn airglow_at(&self, observer: Observer, air: &Arc<AirColumn>) -> airglow::Airglow {
         let site = self.config.site_profile();
-        let profile = site.resolve(observer);
-        airglow::Airglow::with_shared_continuum(observer, Arc::clone(&self.airglow_continuum))
-            .with_atmosphere(profile.atmosphere)
-            .with_geometry(self.config.airglow_geometry().clone())
-            .with_scale(profile.airglow.scale)
-            .with_calibration(site.airglow_profile.clone())
+        airglow::Airglow::new(
+            observer,
+            Arc::clone(&self.airglow_continuum),
+            Arc::clone(air),
+        )
+        .with_geometry(self.config.airglow_geometry().clone())
+        .with_scale(site.airglow_scale())
+        .with_calibration(site.airglow_profile.clone())
     }
 
     /// Starlight that reaches the observer from a direction.
@@ -373,24 +349,6 @@ impl NsbEvaluator {
                 .to_string(),
             )
         })
-    }
-
-    /// Moonlight in one direction, for the Moon of that instant.
-    pub(crate) fn evaluate_moonlight(
-        &self,
-        observer: Observer,
-        direction: HorizontalTarget,
-        sky: &moonlight::MoonlightSky,
-    ) -> Result<moonlight::MoonOutputs> {
-        match self.config.moonlight_model() {
-            MoonlightModel::KrisciunasSchaefer1991 => {
-                moonlight::KrisciunasSchaefer1991::published_reference().compute(direction, sky)
-            }
-            MoonlightModel::Jones2013Spectral => {
-                moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute(direction, sky)
-            }
-        }
     }
 }
 

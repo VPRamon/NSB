@@ -114,9 +114,10 @@ Rename that test or binary only together with `.github/workflows/scientific-vali
 ## Numerical and interface regression
 
 `cargo test --workspace --all-features --locked` runs `numerical_contracts`
-(clipped analytic spectra, quadratic trapezoid convergence, radiance units,
-Beer–Lambert composition), `interface_equivalence` (registered public Rust
-results and deterministic evaluation), and the exact-SI S10 unit regression.
+(radiance units, Beer–Lambert composition), `interface_equivalence` (registered
+public Rust results and deterministic evaluation), and the exact-SI S10 unit
+regression. The unit tests of `spectra` compare the sums over wavelength with
+straight lines and with the integral of Siderust.
 These verify implementation contracts, not observational accuracy.
 
 The Linux installed-wheel CI job also compares Rust, installed Python and CLI:
