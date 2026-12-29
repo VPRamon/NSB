@@ -7,13 +7,15 @@ use super::metadata::{
 };
 use super::types::{ComponentMask, NsbComponent, NsbResult, PreparedPointQuery};
 use super::NsbEvaluator;
+use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
 use crate::units::photometry::s10_to_surface_brightness;
 use crate::units::radiometry::{
     PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s as S10,
 };
 use crate::NSB_S10_ZP;
-use tempoch::{Time, UTC};
+use std::cell::LazyCell;
+use tempoch::{Time, JD, TT, UTC};
 
 pub(crate) fn evaluate(
     evaluator: &NsbEvaluator,
@@ -27,9 +29,12 @@ pub(crate) fn evaluate(
     // The summed 300–650 nm radiance can be available even when B/V
     // diagnostics are missing. Never present a partial B/V sum as complete.
     let mut bv_complete = true;
+    let sun = LazyCell::new(|| SunPosition::at(time.to::<TT>().to::<JD>()));
 
     if query.components.contains(ComponentMask::ZODIACAL) {
-        let out = evaluator.zodiacal().compute(time, query.observer, target)?;
+        let out = evaluator
+            .zodiacal()
+            .compute(time, query.observer, target, *sun)?;
         total += out.integrated;
         b_total += out.b_flux_s10;
         v_total += out.v_flux_s10;
@@ -116,7 +121,8 @@ pub(crate) fn evaluate(
         });
     }
     if query.components.contains(ComponentMask::MOON) {
-        let out = evaluator.evaluate_moonlight(query.observer, time, target)?;
+        let sky = MoonlightSky::at(time, query.observer, *sun);
+        let out = evaluator.evaluate_moonlight(query.observer, time, target, &sky)?;
         total += out.integrated;
         b_total += out.b_flux_s10;
         v_total += out.v_flux_s10;

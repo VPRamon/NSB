@@ -533,17 +533,19 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
                 for pair in actual.windows(2) {
                     let a = pair[0].end.raw().value();
                     let b = pair[1].start.raw().value();
-                    if (b - a) * 86400.0 < 1.0 {
+                    if (b - a) * 86400.0 < 2.0 {
                         // The 10 s reference misses a real sub-second excursion.
                         // Resolve it independently on a local grid. Near a maximum
-                        // the rounding of the time moves a crossing by about 10 ms.
+                        // the rounding of the time moves a crossing by about 10 ms,
+                        // and the margin of the edges by half a second.
+                        let level = q.threshold * (1.0 - discovery::MARGIN);
                         let local =
                             Interval::new(Mjd::new(a - 1.0 / 86400.0), Mjd::new(b + 1.0 / 86400.0));
                         let above = super::reference_scan::above_threshold_periods(
                             local,
                             Days::new(0.05 / 86400.0),
                             &|t| threshold::evaluate_integrated(&evaluator, &p, t),
-                            q.threshold,
+                            level,
                         )
                         .unwrap();
                         assert_eq!(
@@ -1210,7 +1212,8 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     q.window.end = q.window.start + Seconds::new(7.0 * 86400.0);
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
-    // The sky is this dark for 2.4 s around a minimum.
+    // The sky is this dark for about 2.4 s around a minimum. The rounding of the lunar
+    // series, 1e-10 of the radiance, moves each edge by a tenth of a second.
     let trough = Interval::new(Mjd::new(61046.922), Mjd::new(61046.924));
     q.threshold = radiance_near_extremum(&evaluator, &p, trough, -1.0, Seconds::new(1.2));
     let actual: Vec<_> = evaluator
@@ -1226,7 +1229,7 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
         .find(|w| w.start > trough.start && w.end < trough.end)
         .expect("corrected physical trough must be discovered");
     let (left, right) = (island.start, island.end);
-    assert!((2.3..2.5).contains(&((right - left).value() * 86400.0)));
+    assert!((2.0..2.8).contains(&((right - left).value() * 86400.0)));
     assert!(fine.iter().all(|w| w.end <= left || w.start >= right));
     let local = Interval::new(left - Seconds::new(1.0), right + Seconds::new(1.0));
     let above = super::reference_scan::above_threshold_periods_precise(
@@ -1609,7 +1612,7 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
 }
 
 #[test]
-fn cached_astronomy_matches_uncached_authoritative_components_bit_for_bit() {
+fn searches_have_the_radiance_of_the_exact_positions() {
     for north in [false, true] {
         for moon in [
             MoonlightModel::Jones2013Spectral,
@@ -1631,18 +1634,56 @@ fn cached_astronomy_matches_uncached_authoritative_components_bit_for_bit() {
                     let t = p.tt_window.start + p.tt_window.length() * u;
                     let expected =
                         super::reference_scan::evaluate_integrated(&evaluator, &p, t).unwrap();
-                    for _ in 0..2 {
-                        assert_eq!(
-                            threshold::evaluate_integrated(&evaluator, &p, t)
-                                .unwrap()
-                                .value()
-                                .to_bits(),
-                            expected.value().to_bits(),
-                            "site north={north}, model {moon:?}, mask {bits}, fraction {u}"
-                        );
-                    }
+                    let actual = threshold::evaluate_integrated(&evaluator, &p, t).unwrap();
+                    let error = (actual - expected).value().abs();
+                    assert!(
+                        error <= 1.0e-9 * expected.value(),
+                        "site north={north}, model {moon:?}, mask {bits}, fraction {u}: {error}"
+                    );
                 }
             }
         }
     }
+}
+
+/// A search takes the Sun and the Moon from polynomials, and a point does not. The edges
+/// stay further from the limits than the two can differ.
+#[test]
+fn a_point_evaluation_accepts_the_edges_of_a_period() {
+    let margin = 0.9 * discovery::MARGIN;
+    let evaluator = super::test_fixtures::continuum_default_evaluator();
+    let mut edges = 0;
+    for components in [ComponentMask::ZODIACAL, ComponentMask::ALL] {
+        let mut query = query(components.bits());
+        let context = evaluator.prepare_site_window_context(&query).unwrap();
+        let radiance = |time: Time<UTC>| {
+            let point = crate::PointQuery::new(query.observer, time, query.target);
+            let point = point.with_components(components);
+            evaluator.evaluate(&point).unwrap().integrated
+        };
+        let bands: Vec<_> = (0..40)
+            .map(|step| query.window.start + Seconds::new(5_400.0 + 353.0 * f64::from(step)))
+            .map(|time| (radiance(time), radiance(time + Seconds::new(900.0))))
+            .map(|(a, b)| (a.min(b), a.max(b)))
+            .collect();
+        for (minimum, maximum) in bands {
+            query.threshold = maximum;
+            let found = evaluator
+                .periods_in_band_adaptive_with_context(&context, &query, minimum)
+                .unwrap();
+            for edge in found.periods.iter().flat_map(|p| [p.start, p.end]) {
+                let there = radiance(edge);
+                assert!(
+                    there >= minimum * (1.0 + margin),
+                    "{edge}: {there}, {minimum}"
+                );
+                assert!(
+                    there <= maximum * (1.0 - margin),
+                    "{edge}: {there}, {maximum}"
+                );
+                edges += 1;
+            }
+        }
+    }
+    assert!(edges > 150, "{edges}");
 }

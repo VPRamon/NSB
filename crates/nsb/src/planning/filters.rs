@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Physical regime partitions and eligibility edges for numerical discovery.
 
+use super::ephemeris::WindowEphemeris;
 use super::types::{PreparedStarlight, PreparedThresholdQuery};
 use crate::components::airglow;
 use crate::components::zodiacal::extinction::noll_branch_limits;
-use crate::components::zodiacal::geometry::SunPosition;
 use crate::components::zodiacal::leinert::Leinert1998Grid;
 use crate::evaluator::{resolve_target_direction, ComponentMask, TargetDirection};
 use crate::units::angular::Radians;
@@ -131,9 +131,12 @@ fn zodiacal_boundaries(
     let noll =
         evaluator.config().zodiacal_extinction() == crate::ZodiacalExtinction::Noll2012Approx;
     match prepared.target {
-        TargetDirection::Equatorial(target) => {
-            zodiacal_boundaries_fixed_ecliptic(prepared.tt_window, target, noll)
-        }
+        TargetDirection::Equatorial(target) => zodiacal_boundaries_fixed_ecliptic(
+            &prepared.ephemeris,
+            prepared.tt_window,
+            target,
+            noll,
+        ),
         TargetDirection::Horizontal(_) => {
             zodiacal_boundaries_moving_target(prepared, windows, noll)
         }
@@ -141,6 +144,7 @@ fn zodiacal_boundaries(
 }
 
 fn zodiacal_boundaries_fixed_ecliptic(
+    ephemeris: &WindowEphemeris,
     window: TimePeriod<ModifiedJulianDate>,
     target: crate::Target,
     noll: bool,
@@ -168,7 +172,8 @@ fn zodiacal_boundaries_fixed_ecliptic(
     // Root coordinates are elapsed TT days, never a flattened absolute MJD.
     let origin = window.start;
     let solar = |offset_days: f64| {
-        SunPosition::at((origin + Days::new(offset_days)).to::<tempoch::JD>())
+        ephemeris
+            .sun(origin + Days::new(offset_days))
             .longitude
             .value()
             .to_degrees()
@@ -212,7 +217,7 @@ fn zodiacal_boundaries_fixed_ecliptic(
         // Inside a cell the brightness is linear in longitude, and the distance to the
         // Sun changes it by less than 0.07 % per day: one probe per half day is enough.
         out.extend(super::transitions::discover(&pieces, 1.0, |mjd| {
-            let sun = SunPosition::at(mjd.to::<tempoch::JD>());
+            let sun = ephemeris.sun(mjd);
             noll_branches(beta, lon.abs_separation(sun.longitude), sun.distance)
         })?);
     }
@@ -263,7 +268,7 @@ fn zodiacal_boundaries_moving_target(
         let time = tt_mjd_to_utc_time(mjd);
         let target = resolve_target_direction(prepared.target, prepared.observer, time)?;
         let ecl: Direction<EclipticMeanJ2000> = target.to_frame();
-        let sun = prepared.astronomy.solar(time);
+        let sun = prepared.ephemeris.sun(mjd);
         let (beta, lon) = (ecl.lat().to::<Radian>(), ecl.lon().to::<Radian>());
         let branches = if noll {
             noll_branches(beta, lon.abs_separation(sun.longitude), sun.distance)?
@@ -458,7 +463,9 @@ mod zodiacal_partition_tests {
                 let s10 = reference_lookup_s10(lat, offset) * x.hypot(y).powf(-2.3);
                 (s10 * 1.28).log10()
             };
-            let mut cuts = zodiacal_boundaries_fixed_ecliptic(window, target, true).unwrap();
+            let ephemeris = WindowEphemeris::new(window, ComponentMask::ZODIACAL);
+            let mut cuts =
+                zodiacal_boundaries_fixed_ecliptic(&ephemeris, window, target, true).unwrap();
             cuts.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let mut last = None;
             for piece in between_cuts(window, &cuts) {

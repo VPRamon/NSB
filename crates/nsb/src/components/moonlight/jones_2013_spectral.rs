@@ -35,14 +35,6 @@ impl Jones2013Spectral {
         &self,
         time: Time<UTC>,
         target: SphericalDirection<EquatorialMeanJ2000>,
-    ) -> Result<MoonOutputs> {
-        self.compute_with_sky(time, target, &MoonlightSky::at(time, self.location))
-    }
-
-    pub(crate) fn compute_with_sky(
-        &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
         sky: &MoonlightSky,
     ) -> Result<MoonOutputs> {
         let geometry = sky.geometry(time.to::<TT>().to::<JD>(), self.location, target);
@@ -62,10 +54,10 @@ impl Jones2013Spectral {
         &self,
         time: Time<UTC>,
         target: SphericalDirection<EquatorialMeanJ2000>,
+        sky: &MoonlightSky,
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
-        let sky = MoonlightSky::at(time, self.location);
         let geometry = sky.geometry(time.to::<TT>().to::<JD>(), self.location, target);
         let spectrum = jones_2013_spectrum(
             &geometry,

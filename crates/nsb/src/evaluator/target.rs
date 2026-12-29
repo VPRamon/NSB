@@ -15,11 +15,17 @@
 
 use crate::error::{NsbError, Result};
 use crate::evaluator::{Observer, Target};
-use siderust::coordinates::frames::{EquatorialMeanJ2000, Horizontal};
-use siderust::coordinates::spherical::{direction, Direction as SphericalDirection};
-use siderust::coordinates::transform::SphericalDirectionAstroExt;
-use siderust::event::horizontal::star_horizontal;
-use siderust::qtty::Degrees;
+use siderust::astro::nutation::Iau2000B;
+use siderust::coordinates::cartesian;
+use siderust::coordinates::centers::{Geocentric, Topocentric};
+use siderust::coordinates::frames::{EclipticMeanJ2000, EquatorialMeanJ2000, Horizontal};
+use siderust::coordinates::spherical::{self, direction, Direction as SphericalDirection};
+use siderust::coordinates::transform::{AstroContext, SphericalDirectionAstroExt};
+use siderust::event::horizontal::{
+    equatorial_to_horizontal_true_of_date_with_ctx,
+    geocentric_j2000_to_apparent_topocentric_with_ctx, star_horizontal,
+};
+use siderust::qtty::{AstronomicalUnits, Degrees, LengthUnit, Meter, Quantity};
 use siderust::time::JulianDate;
 use tempoch::{Time, JD, TT, UTC};
 
@@ -177,6 +183,27 @@ pub(crate) fn horizontal_direction(
     seen_at(star.dec() + Degrees::new(1.0e-5))
 }
 
+/// Where `observer` sees a body of the solar system, without refraction.
+///
+/// The nutation is that of [`horizontal_direction`]. The longer series that Siderust uses
+/// here by default moves the body by less than 0.001″ and takes ten times longer.
+pub(crate) fn horizontal_position<U: LengthUnit>(
+    body: cartesian::Position<Geocentric, EclipticMeanJ2000, U>,
+    observer: &Observer,
+    time: JulianDate,
+) -> spherical::Position<Topocentric, Horizontal, U>
+where
+    Quantity<U>: From<Quantity<Meter>> + From<AstronomicalUnits>,
+{
+    use siderust::coordinates::transform::TransformFrame;
+    let context: AstroContext = AstroContext::default();
+    let context = context.with_model::<Iau2000B>();
+    let equatorial: cartesian::Position<Geocentric, EquatorialMeanJ2000, U> = body.to_frame();
+    let apparent =
+        geocentric_j2000_to_apparent_topocentric_with_ctx(&equatorial, *observer, time, &context);
+    equatorial_to_horizontal_true_of_date_with_ctx(&apparent, *observer, time, &context)
+}
+
 /// Resolve a frame-preserving target to mean equator/equinox J2000 at `time`.
 pub(crate) fn resolve_target_direction(
     target: TargetDirection,
@@ -324,6 +351,29 @@ mod tests {
                     SphericalDirection::<EquatorialTrueOfDate>::new(0.0 * DEG, pole * DEG);
                 let expected = latitude.copysign(latitude * pole);
                 assert!((altitude(of_date.to_frame(&time)) - expected).abs() < 2.0e-5);
+            }
+        }
+    }
+
+    #[test]
+    fn the_shorter_nutation_series_leaves_the_moon_where_the_full_one_does() {
+        use siderust::bodies::Moon;
+        use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
+        use siderust::qtty::Kilometer;
+        for site in [EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS] {
+            let observer = site.geodetic();
+            // From 1961 to 2033.
+            for step in 0..300 {
+                let time = JulianDate::new(2_437_400.5 + 88.13 * f64::from(step));
+                let moon = Vsop87Ephemeris::moon_geocentric(time);
+                let short = horizontal_position(moon, &observer, time).direction();
+                let full = Moon::get_horizontal::<Kilometer>(time, observer).direction();
+                let altitude = (short.alt() - full.alt()).value().abs();
+                let azimuth = short.az().abs_separation(full.az()).value() * full.alt().cos();
+                assert!(
+                    altitude.max(azimuth) < 3.0e-7,
+                    "{time}: {altitude} {azimuth}"
+                );
             }
         }
     }

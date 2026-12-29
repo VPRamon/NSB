@@ -4,8 +4,8 @@ The regression suite tests production discovery and strict classification, with
 analytic functions, authoritative physical evaluations and independent local
 references. It contains no historical certificate-feasibility engine. A compact
 test-only discrete reference retains the original grid and Illinois crossing
-rules for numerical comparisons and scan600 timing. Its separate uncached
-radiance path also checks exact astronomical cache equivalence. Historical full
+rules for numerical comparisons and scan600 timing. Its separate
+radiance path uses the series of the Sun and the Moon directly. Historical full
 implementations remain available in Git.
 
 ## Coverage and interpretation
@@ -79,15 +79,15 @@ conditions do not permit a general duration filter or relaxed boundary tolerance
 - Native endpoints separated below a scalar MJD ULP remain distinct physical
   partitions and coalesce in precise temporal order; target eligibility matches
   the upstream J2000-to-ICRS transformation.
-- Native leap-second windows, fallible CLI UTC history parsing, cache poisoning,
-  and incompatible observer reuse have focused regressions.
+- Native leap-second windows, fallible CLI UTC history parsing and incompatible
+  observer reuse have focused regressions.
 - Invalid point/planning coordinates and filters fail before eligibility can
   turn them into an apparently valid empty schedule. CLI ICRS coordinates round
   trip through the native target frame with the actual frame bias applied.
 - Invalid lunar states fail for both models; the reused geocentric phase kernel
   matches all upstream phase fields hourly through a full lunation.
-- Exact cached/uncached component equality across both sites, both Moon models,
-  all masks and repeated reads; distinct sub-microsecond keys and bounded capacity.
+- The radiance of a search equals that of the direct series within 1e-9, across both
+  sites, both Moon models and all masks.
 - A context populated under an earlier Tempoch time-data identity is rejected
   through the public API; preparing a fresh context restores valid evaluation.
   This regression simulates stale identity without mutating global time data.

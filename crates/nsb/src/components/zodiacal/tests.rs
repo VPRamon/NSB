@@ -7,6 +7,7 @@ use super::geometry::ZodiacalGeometry;
 use super::leinert::{distance_factor, test_support::reference_lookup_s10, Leinert1998Grid};
 use super::model::ZodiacalLight;
 use super::spectrum::{compute_band, compute_outputs};
+use crate::components::sun::SunPosition;
 use crate::error::{NsbError, Result};
 use crate::evaluator::Target;
 use crate::site::{AtmosphericConditions, SiteProfile};
@@ -14,7 +15,7 @@ use crate::units::angular::{Degrees, Radians};
 use crate::units::radiometry::{S10s, S10s as S10};
 use siderust::catalogs::observatories;
 use siderust::qtty::{AstronomicalUnits, Nanometers, DEG};
-use tempoch::{Time, UTC};
+use tempoch::{Time, JD, TT, UTC};
 
 fn leinert1998() -> ZodiacalLight {
     ZodiacalLight::leinert1998(SiteProfile::generic_clear_sky().erase()).expect("model")
@@ -333,10 +334,10 @@ fn the_same_direction_from_the_sun_is_brighter_in_january_than_in_july() {
             y.atan2(x).to_degrees().rem_euclid(360.0) * DEG,
             z.asin().to_degrees() * DEG,
         );
-        let all = model.compute(time, observer, target).unwrap();
+        let all = model.compute(time, observer, target, sun_at(time)).unwrap();
         let [lower, upper] = [300.0, 650.0].map(Nanometers::new);
         let band = model
-            .compute_band(time, observer, target, lower, upper)
+            .compute_band(time, observer, target, sun_at(time), lower, upper)
             .unwrap();
         assert_eq!(all.integrated, band);
         all.integrated.value()
@@ -400,12 +401,12 @@ fn observed_extinction_reduces_or_preserves_flux() {
 
     let no_ext = leinert1998()
         .with_extinction(ZodiacalExtinction::None)
-        .compute_observed(time, observer, target)
+        .compute(time, observer, target, sun_at(time))
         .expect("no-extinction compute");
 
     let with_ext = leinert1998()
         .with_extinction(ZodiacalExtinction::Noll2012Approx)
-        .compute_observed(time, observer, target)
+        .compute(time, observer, target, sun_at(time))
         .expect("extinction compute");
 
     assert!(with_ext.integrated.value() <= no_ext.integrated.value() + 1e-30);
@@ -420,7 +421,7 @@ fn below_horizon_observed_returns_zero() {
     let time = parse_utc("2023-09-04T01:48:00Z");
 
     let out = leinert1998()
-        .compute_observed(time, observer, target)
+        .compute(time, observer, target, sun_at(time))
         .expect("below-horizon compute should not error");
 
     assert_eq!(out.integrated.value(), 0.0);
@@ -488,7 +489,8 @@ fn custom_brightness_grid_evaluates_finite_positive_radiance() {
     let time = parse_utc("2023-09-04T01:48:00Z");
     let observer = observatories::EL_PARANAL.geodetic();
     let target = sgr_a_star();
-    let geom = super::geometry::compute_observed(time, observer, target).expect("geometry");
+    let geom =
+        super::geometry::compute_observed(time, observer, target, sun_at(time)).expect("geometry");
     let s10_500 = grid
         .lookup_s10(
             geom.beta.abs().to::<crate::units::angular::Degree>(),
@@ -505,7 +507,7 @@ fn custom_brightness_grid_evaluates_finite_positive_radiance() {
     )
     .expect("custom grid compute");
     let leinert = leinert1998()
-        .compute(time, observer, target)
+        .compute(time, observer, target, sun_at(time))
         .expect("leinert compute");
 
     assert!(custom.integrated.value() > 0.0);
@@ -521,7 +523,7 @@ fn regression_known_case_sgr_a_star_paranal() {
     let target = sgr_a_star();
 
     let out = model
-        .compute(time, observer, target)
+        .compute(time, observer, target, sun_at(time))
         .expect("regression compute");
 
     // The Earth is 1.0087 au from the Sun, so the source is 2.0 % fainter than at 1 au.
@@ -566,6 +568,10 @@ fn zero_custom_zodiacal_source_remains_finite_with_effective_extinction() {
 
 fn sgr_a_star() -> Target {
     Target::new(266.41683 * DEG, -29.00781 * DEG)
+}
+
+fn sun_at(time: Time<UTC>) -> SunPosition {
+    SunPosition::at(time.to::<TT>().to::<JD>())
 }
 
 fn parse_utc(s: &str) -> Time<UTC> {

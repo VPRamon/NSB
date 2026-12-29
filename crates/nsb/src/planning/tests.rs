@@ -5,6 +5,7 @@ use super::intervals::{
 };
 use super::reference_scan::{above_threshold_periods, complement_periods};
 use super::types::{ThresholdQuery, ThresholdQueryResult};
+use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
 use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, Target};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
@@ -436,15 +437,37 @@ fn site_context_rejects_another_evaluator_or_incompatible_site_state() {
     assert!(evaluator
         .periods_below_threshold_with_context(&context, &incompatible)
         .is_err());
-    // A populated context cannot carry observer-dependent Moon state to a
-    // different site, even when all other query settings match.
-    context.astronomy.moon(query.window.start);
+    // A context belongs to its site, even when all other query settings match.
     incompatible = query.clone();
     incompatible.observer = high_arctic();
     assert!(matches!(
         evaluator.periods_below_threshold_with_context(&context, &incompatible),
         Err(crate::NsbError::OutOfRange(_))
     ));
+}
+
+#[test]
+fn a_context_is_refused_after_the_time_data_changed() {
+    let evaluator = continuum_default_evaluator();
+    let query = threshold_query(
+        paranal(),
+        target_sgr_a(),
+        "2026-01-03T00:00:00Z",
+        24,
+        ComponentMask::MOON,
+    );
+    let mut context = evaluator.prepare_site_window_context(&query).unwrap();
+    // Change the snapshot and not Tempoch's data, which other tests share.
+    context.time_data.source = match context.time_data.source {
+        tempoch::ActiveTimeDataSource::Override => tempoch::ActiveTimeDataSource::Bundled,
+        _ => tempoch::ActiveTimeDataSource::Override,
+    };
+    let refused = evaluator.periods_below_threshold_with_context(&context, &query);
+    assert!(
+        matches!(&refused, Err(crate::NsbError::Unsupported(message)) if message.contains("time-data bundle changed")),
+        "{refused:?}"
+    );
+    assert!(evaluator.periods_below_threshold(&query).is_ok());
 }
 
 #[test]
@@ -689,12 +712,15 @@ fn threshold_moon_context_skips_only_moon_down_samples() {
         let mjd = tt_time(time);
         let context =
             crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, mjd).unwrap();
+        let sun = SunPosition::at(mjd.to::<tempoch::JD>());
+        let sky = MoonlightSky::at(time, observer, sun);
         let exact = evaluator
-            .evaluate_moonlight(observer, time, target)
+            .evaluate_moonlight(observer, time, target, &sky)
             .unwrap();
 
         if crate::planning::filters::contains_time(moon_periods, mjd) {
-            assert!((context.value() - exact.integrated.value()).abs() < 1.0e-12);
+            let error = (context - exact.integrated).value().abs();
+            assert!(error <= 1.0e-9 * exact.integrated.value(), "{error}");
             checked_up = true;
         } else {
             assert_eq!(context.value(), 0.0);

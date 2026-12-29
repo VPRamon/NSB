@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+use crate::components::sun::SunPosition;
 use crate::error::Result;
 use crate::evaluator::Target;
 use crate::site::{AtmosphericConditions, SiteProfileConfig};
@@ -70,18 +71,13 @@ impl ZodiacalLight {
         time: Time<UTC>,
         location: Geodetic<ECEF>,
         target: Target,
+        sun: SunPosition,
     ) -> Result<ZodiacalOutputs> {
-        self.compute_observed(time, location, target)
-    }
-
-    pub(crate) fn compute_observed(
-        &self,
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-        target: Target,
-    ) -> Result<ZodiacalOutputs> {
-        let geom = geometry::compute_observed(time, location, target)?;
-        self.evaluate_observed(&geom, location)
+        let geom = geometry::compute_observed(time, location, target, sun)?;
+        if is_below_horizon(&geom) {
+            return Ok(zero_outputs());
+        }
+        self.evaluate_geometry(&geom, self.extinction, self.site.atmosphere_at(location))
     }
 
     pub(crate) fn compute_band(
@@ -89,10 +85,11 @@ impl ZodiacalLight {
         time: Time<UTC>,
         location: Geodetic<ECEF>,
         target: Target,
+        sun: SunPosition,
         lower: crate::units::length::Nanometers,
         upper: crate::units::length::Nanometers,
     ) -> Result<crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian> {
-        let geom = geometry::compute_observed(time, location, target)?;
+        let geom = geometry::compute_observed(time, location, target, sun)?;
         if is_below_horizon(&geom) {
             return Ok(
                 crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian::new(0.0),
@@ -106,28 +103,6 @@ impl ZodiacalLight {
             lower,
             upper,
         )
-    }
-
-    pub(crate) fn compute_with_sun(
-        &self,
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-        target: Target,
-        sun: geometry::SunPosition,
-    ) -> Result<ZodiacalOutputs> {
-        let geom = geometry::compute_observed_with_sun(time, location, target, sun)?;
-        self.evaluate_observed(&geom, location)
-    }
-
-    fn evaluate_observed(
-        &self,
-        geom: &geometry::ZodiacalGeometry,
-        location: Geodetic<ECEF>,
-    ) -> Result<ZodiacalOutputs> {
-        if is_below_horizon(geom) {
-            return Ok(zero_outputs());
-        }
-        self.evaluate_geometry(geom, self.extinction, self.site.atmosphere_at(location))
     }
 
     fn evaluate_geometry(

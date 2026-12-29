@@ -8,10 +8,13 @@ use super::types::{
     PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery,
     ThresholdQueryResult,
 };
+use crate::components::moonlight::MoonlightSky;
 use crate::error::Result;
 use crate::evaluator::{resolve_target_direction, ComponentMask, NsbEvaluator, Target};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::ModifiedJulianDate;
+use std::cell::LazyCell;
+use tempoch::JD;
 
 pub(crate) fn resolve_prepared_target(
     prepared: &PreparedThresholdQuery,
@@ -29,15 +32,13 @@ pub(crate) fn evaluate_integrated(
     let time = tt_mjd_to_utc_time(mjd_tt);
     let target = resolve_prepared_target(prepared, mjd_tt)?;
     let mut total = BandPhotonRadiance::new(0.0);
+    let sun = LazyCell::new(|| prepared.ephemeris.sun(mjd_tt));
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
-        let out = evaluator.zodiacal().compute_with_sun(
-            time,
-            prepared.observer,
-            target,
-            prepared.astronomy.solar(time),
-        )?;
-        total += out.integrated;
+        total += evaluator
+            .zodiacal()
+            .compute(time, prepared.observer, target, *sun)?
+            .integrated;
     }
     match prepared.starlight {
         PreparedStarlight::Disabled => {}
@@ -69,10 +70,12 @@ pub(crate) fn evaluate_integrated(
             .as_ref()
             .is_none_or(|periods| super::filters::contains_time(periods, mjd_tt));
         if moon_visible {
-            let sky = prepared.astronomy.moon(time);
-            let out =
-                evaluator.evaluate_moonlight_with_sky(prepared.observer, time, target, &sky)?;
-            total += out.integrated;
+            let moon = prepared.ephemeris.moon(mjd_tt);
+            let sky =
+                MoonlightSky::from_positions(mjd_tt.to::<JD>(), prepared.observer, moon, *sun);
+            total += evaluator
+                .evaluate_moonlight(prepared.observer, time, target, &sky)?
+                .integrated;
         }
     }
 

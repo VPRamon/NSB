@@ -269,17 +269,20 @@ impl NsbEvaluator {
         observer: Observer,
         time: Time<UTC>,
         target: Target,
+        sky: &moonlight::MoonlightSky,
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
         match self.config.moonlight_model() {
             MoonlightModel::Jones2013Spectral => {
                 moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute_band(time, target, lower, upper)
+                    .compute_band(time, target, sky, lower, upper)
             }
             MoonlightModel::KrisciunasSchaefer1991 => {
                 // Without light there is nothing to divide among wavelengths.
-                let full = self.evaluate_moonlight(observer, time, target)?.integrated;
+                let full = self
+                    .evaluate_moonlight(observer, time, target, sky)?
+                    .integrated;
                 if full.value() == 0.0 {
                     return Ok(full);
                 }
@@ -385,7 +388,8 @@ impl NsbEvaluator {
         model.compute(target)
     }
 
-    pub(crate) fn evaluate_moonlight_with_sky(
+    /// Moonlight towards a target, for the Moon of that instant.
+    pub(crate) fn evaluate_moonlight(
         &self,
         observer: Observer,
         time: Time<UTC>,
@@ -395,29 +399,11 @@ impl NsbEvaluator {
         match self.config.moonlight_model() {
             MoonlightModel::KrisciunasSchaefer1991 => {
                 moonlight::KrisciunasSchaefer1991::published_reference(observer)
-                    .compute_with_sky(time, target, sky)
+                    .compute(time, target, sky)
             }
             MoonlightModel::Jones2013Spectral => {
                 moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute_with_sky(time, target, sky)
-            }
-        }
-    }
-
-    pub(crate) fn evaluate_moonlight(
-        &self,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-    ) -> Result<moonlight::MoonOutputs> {
-        match self.config.moonlight_model() {
-            MoonlightModel::KrisciunasSchaefer1991 => {
-                moonlight::KrisciunasSchaefer1991::published_reference(observer)
-                    .compute(time, target)
-            }
-            MoonlightModel::Jones2013Spectral => {
-                moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute(time, target)
+                    .compute(time, target, sky)
             }
         }
     }

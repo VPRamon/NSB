@@ -14,7 +14,7 @@ astronomical event calculations retain their scientific meaning.
 | Module | Responsibility |
 | --- | --- |
 | Scientific components | Authoritative geometry, radiance, spectra and atmosphere |
-| `astronomy` | Exact reusable solar/lunar state bound to one observer |
+| `ephemeris` | Polynomials of the Sun and the Moon over the window |
 | `prepare` | Query/context validation, model preparation and eligibility |
 | `filters` | Physical regime and calendar partitions |
 | `discovery` / `bounds` | Empirical numerical discovery / admitted strict enclosures |
@@ -76,7 +76,7 @@ track true elongation at 30/90 degrees and the Noll brightness switches at
 log10(I500 / (1e-8 W m^-2 sr^-1 um^-1)) = 2.244/2.255. Wavelength branches are
 fixed during a query and introduce no temporal edges. Discovery probes are
 15 s apart, with the same recursive refinement and empirical limitation for
-unwitnessed return excursions. Solar longitude uses the exact shared cache.
+unwitnessed return excursions. Solar longitude comes from the polynomials of the window.
 
 Default Starlight follows the altitude of the target through the atmosphere, so
 an equatorial target reads the map once (`PreparedStarlight::Propagated`) and
@@ -99,8 +99,11 @@ kernel therefore remains: Vincenty elongation, Sun–Moon–Earth cosine triangl
 eastward elongation, and waxing on `(0, pi)`, following pinned upstream equations.
 Qtty supplies the AU scale while preserving division order. An hourly full
 lunation checks all phase fields against the authoritative upstream API, including
-near-new/full Moon and both waxing conventions. This preserves expensive state
-reuse without introducing approximate astronomy.
+near-new/full Moon and both waxing conventions.
+
+The position of the Moon uses the IAU 2000B nutation, like that of a target. Siderust
+uses the longer IAU 2006A series by default. Between 1961 and 2033 both agree within
+0.001″ for the Moon, and the short one takes a tenth of the time.
 
 ## Discovery
 
@@ -123,37 +126,43 @@ reuse without introducing approximate astronomy.
    validation and candidate probe when constructing sign brackets.
 5. Refine crossings with safeguarded Illinois/secant steps and periodic
    bisection until the authoritative bracket is at most 0.1 s. Export its
-   accepted side. Inclusive minimum/maximum bands share the fit and exact cache;
-   both final endpoints must satisfy both thresholds.
+   accepted side, which stays inside the threshold by at least 1e-9 of it, more than
+   the difference between a search and a point evaluation. Inclusive minimum/maximum
+   bands share the fit and exact cache; both final endpoints must satisfy both
+   thresholds.
 6. Preserve split coordinates through physical partitions. Native UTC, Python
    microseconds and CLI milliseconds project boundaries inward. An output
    boundary that cannot be represented within the contract returns an error.
 
-## Exact reuse and resource bounds
+## Polynomials of the Sun and the Moon
 
-Each initial physical interval owns a bounded cache of authoritative radiance
-probes. A context also shares exact target-independent solar longitude and lunar
-horizontal position/phase/distance across targets. Keys contain both parts of
-Tempoch's TT instant; no rounded time, approximate ephemeris or interpolated
-physical radiance is cached. The existing Siderust calculation computes each
-miss. Target directions and component radiances still evaluate at the requested
-instant. Caches belong to the context's validated evaluator/site/window identity.
-The lunar cache owns its observer; callers cannot provide a different observer
-for a cache lookup. A poisoned cache lock bypasses reuse and computes normally.
+The series of Siderust for the Earth and the Moon (VSOP87 and ELP2000) take longer than
+the rest of an evaluation, and every target needs the same positions. A context
+evaluates each series once, at the nodes of Chebyshev polynomials with 12 terms, and
+the search reads the polynomials. One polynomial covers 8 days of the Earth or 4 days
+of the Moon. A context has only those that its components need.
 
-Each astronomical component cache admits at most 100,000 instants. Once full,
-new instants compute normally. Ephemeris work occurs outside the lock; concurrent
-misses can duplicate work without changing outputs. Context clones share the
-cache. Context preparation and query entry/exit check Tempoch time-data identity;
-a refreshed bundle requires a new context. Keep upstream time data fixed while
-a query runs. These checks detect observed changes; they do not pin the bundle
-inside all upstream calls and cannot establish isolation across an update followed
-by restoration between checks. Concurrent searches require the same fixed-data
-condition. Python result validation and its lazy datetime getter additionally
+The polynomials repeat the series within the rounding of the series themselves: about
+1e-11 of the distance for the Earth and 1e-10 for the Moon. A test compares them in five
+decades between 1961 and 2032, with limits of 1e-10 and 1e-9, and another one compares
+the radiance of a search with that of the direct series (1e-9). A point evaluation
+always uses the series.
+
+Contexts never change after their preparation, so targets and threads share them without
+locks, and clones share the polynomials. Target directions and component radiances are
+still evaluated at each instant.
+
+Preparation and the start and end of a query check the identity of Tempoch's time
+data. A refreshed bundle requires a new context. Keep the time data fixed while a query
+runs: the checks see a change, but they do not pin the bundle inside the upstream calls
+and cannot see an update that was undone between two checks. Concurrent searches have
+the same condition. Python result validation and its lazy datetime getter additionally
 share one immutable upstream `TimeContext` for consistent civil representation.
-Historical memory and cold-context costs are
-[archived with the original performance study](https://github.com/VPRamon/NSB/blob/421cf9db5ab08ffe158120193fa8af40f2ea642b/docs/specifications/adaptive-performance.md).
-Rebenchmark the current build before making performance claims.
+
+## Resource bounds
+
+Each initial physical interval owns a bounded cache of authoritative radiance probes,
+with both parts of Tempoch's TT instant as the key.
 
 A query admits at most 25,000 physical windows. With
 `C = sum(max(1, ceil(window_days / 0.25)))`, query limits are

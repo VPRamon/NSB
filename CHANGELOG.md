@@ -36,6 +36,11 @@ tag-triggered publication workflow succeeds.
 - Airglow lasts until the Sun is 10° below the horizon, where the PALACE climatologies
   start, and not until 18°. A point between the two limits had none. Searches with the
   Sun below −18°, the default, give the same periods (#159).
+- Window searches with zodiacal light or moonlight are faster. With the default
+  components, one year of 40 targets takes 13.4 s instead of 20.1 s on 8 cores, and one
+  night of one target 7 ms instead of 25 ms on one. The Sun and the Moon come from
+  polynomials that repeat their series within the rounding of the series. The start and
+  the end of a period move by less than 0.1 s.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a

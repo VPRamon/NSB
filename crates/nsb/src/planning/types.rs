@@ -91,7 +91,8 @@ impl ThresholdQuery {
 #[derive(Clone)]
 pub struct SiteWindowContext {
     pub(crate) evaluator_identity: Arc<()>,
-    pub(crate) astronomy: Arc<super::astronomy::AstronomyCache>,
+    pub(crate) time_data: tempoch::TimeDataStatus,
+    pub(crate) ephemeris: Arc<super::ephemeris::WindowEphemeris>,
     pub(crate) observer: Observer,
     pub(crate) window: Period<UTC>,
     pub(crate) components: ComponentMask,
@@ -161,7 +162,7 @@ pub(crate) enum PreparedStarlight {
 
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedThresholdQuery {
-    pub(crate) astronomy: Arc<super::astronomy::AstronomyCache>,
+    pub(crate) ephemeris: Arc<super::ephemeris::WindowEphemeris>,
     pub(crate) observer: Observer,
     pub(crate) target: TargetDirection,
     pub(crate) components: ComponentMask,

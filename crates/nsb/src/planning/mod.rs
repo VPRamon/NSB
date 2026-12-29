@@ -11,7 +11,7 @@
 //! remain available as thin wrappers defined in this module so the evaluator
 //! does not depend on planning.
 
-mod astronomy;
+mod ephemeris;
 mod filters;
 mod healpix_partition;
 mod intervals;

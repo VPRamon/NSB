@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Restricted integrals of the component spectra.
+use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::evaluator::{
     airglow_selection_metadata, moonlight_metadata, starlight_band_metadata, zodiacal_metadata,
 };
@@ -8,7 +9,9 @@ use crate::solar_activity::ResolvedSolarActivity;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
 use crate::{ComponentMask, NsbError, NsbEvaluator, PointQuery, Result};
+use std::cell::LazyCell;
 use std::sync::Arc;
+use tempoch::{JD, TT};
 
 pub(crate) fn integrate_linear(x: &[f64], y: &[f64], lower: f64, upper: f64) -> f64 {
     siderust::optica::spectrum::integrate::trapz_range(x, y, lower, upper)
@@ -182,10 +185,16 @@ impl NsbEvaluator {
         let target =
             crate::evaluator::resolve_target_direction(query.target, query.observer, query.time)?;
         let mut total = Radiance::new(0.0);
+        let sun = LazyCell::new(|| SunPosition::at(query.time.to::<TT>().to::<JD>()));
         if query.components.contains(ComponentMask::ZODIACAL) {
-            let value =
-                self.zodiacal()
-                    .compute_band(query.time, query.observer, target, lower, upper)?;
+            let value = self.zodiacal().compute_band(
+                query.time,
+                query.observer,
+                target,
+                *sun,
+                lower,
+                upper,
+            )?;
             total += value;
             emit(BandContribution::Zodiacal(value));
         }
@@ -213,8 +222,15 @@ impl NsbEvaluator {
             emit(BandContribution::Airglow(value, &solar));
         }
         if query.components.contains(ComponentMask::MOON) {
-            let value =
-                self.evaluate_moonlight_band(query.observer, query.time, target, lower, upper)?;
+            let sky = MoonlightSky::at(query.time, query.observer, *sun);
+            let value = self.evaluate_moonlight_band(
+                query.observer,
+                query.time,
+                target,
+                &sky,
+                lower,
+                upper,
+            )?;
             total += value;
             emit(BandContribution::Moon(value));
         }

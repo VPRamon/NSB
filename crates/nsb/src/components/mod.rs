@@ -19,4 +19,5 @@
 pub mod airglow;
 pub mod moonlight;
 pub mod starlight;
+pub(crate) mod sun;
 pub mod zodiacal;

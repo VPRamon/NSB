@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Target-independent and target-specific preparation for window searches.
 
+use super::ephemeris::WindowEphemeris;
 use super::types::{PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery};
 use crate::components::airglow;
 use crate::components::starlight::StarlightExtinction;
@@ -43,7 +44,8 @@ pub(crate) fn prepare_site_context(
     query: &ThresholdQuery,
     tt_window: TimePeriod<ModifiedJulianDate>,
 ) -> Result<SiteWindowContext> {
-    let astronomy = Arc::new(super::astronomy::AstronomyCache::new(query.observer));
+    let time_data = tempoch::time_data_status();
+    let ephemeris = Arc::new(WindowEphemeris::new(tt_window, query.components));
     let uses_airglow = query.components.contains(ComponentMask::AIRGLOW);
     let uses_moon = query.components.contains(ComponentMask::MOON);
     // Under a low enough ceiling there is airglow whenever the search looks.
@@ -103,10 +105,11 @@ pub(crate) fn prepare_site_context(
             )
         })
         .transpose()?;
-    astronomy.validate_time_data()?;
+    validate_time_data(&time_data)?;
     Ok(SiteWindowContext {
         evaluator_identity: Arc::clone(evaluator.identity()),
-        astronomy,
+        time_data,
+        ephemeris,
         observer: query.observer,
         window: query.window,
         components: query.components,
@@ -140,7 +143,18 @@ pub(crate) fn validate_site_context(
                 .to_string(),
         ));
     }
-    context.astronomy.validate_time_data()
+    validate_time_data(&context.time_data)
+}
+
+/// Civil times keep their meaning only with the time data that prepared a context.
+fn validate_time_data(prepared_with: &tempoch::TimeDataStatus) -> Result<()> {
+    if *prepared_with == tempoch::time_data_status() {
+        return Ok(());
+    }
+    Err(NsbError::Unsupported(
+        "time-data bundle changed; prepare a new site window context; no partial schedule returned"
+            .into(),
+    ))
 }
 
 pub(crate) fn prepare_target_threshold(
@@ -153,7 +167,7 @@ pub(crate) fn prepare_target_threshold(
     let candidate_windows =
         intersect_periods(context.sun_filter_periods.as_ref(), &target_visible_periods);
     let prepared = PreparedThresholdQuery {
-        astronomy: Arc::clone(&context.astronomy),
+        ephemeris: Arc::clone(&context.ephemeris),
         observer: query.observer,
         target: query.target,
         components: query.components,

@@ -5,6 +5,7 @@
 //! uses millisecond roots and one-sided physical partition endpoints.
 use super::intervals::tt_mjd_to_utc_time;
 use super::types::PreparedThresholdQuery;
+use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::{Quantity, Unit};
@@ -202,7 +203,7 @@ fn push_non_empty_period(
     }
 }
 
-// Independent pre-optimization radiance path for scanner and cache equivalence.
+// Independent radiance path: it evaluates the series of the Sun and the Moon every time.
 pub(crate) fn evaluate_integrated(
     evaluator: &NsbEvaluator,
     prepared: &PreparedThresholdQuery,
@@ -211,11 +212,12 @@ pub(crate) fn evaluate_integrated(
     let time = tt_mjd_to_utc_time(mjd_tt);
     let target = super::threshold::resolve_prepared_target(prepared, mjd_tt)?;
     let mut total = BandPhotonRadiance::new(0.0);
+    let sun = SunPosition::at(time.to::<tempoch::TT>().to::<tempoch::JD>());
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
         let out = evaluator
             .zodiacal()
-            .compute_observed(time, prepared.observer, target)?;
+            .compute(time, prepared.observer, target, sun)?;
         total += out.integrated;
     }
     if prepared.components.contains(ComponentMask::STARLIGHT) {
@@ -249,7 +251,8 @@ pub(crate) fn evaluate_integrated(
             .as_ref()
             .is_none_or(|periods| super::filters::contains_time(periods, mjd_tt));
         if moon_visible {
-            let out = evaluator.evaluate_moonlight(prepared.observer, time, target)?;
+            let sky = MoonlightSky::at(time, prepared.observer, sun);
+            let out = evaluator.evaluate_moonlight(prepared.observer, time, target, &sky)?;
             total += out.integrated;
         }
     }

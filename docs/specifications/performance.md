@@ -39,8 +39,8 @@ performance of every future release.
 - Resolved F10.7 values may be cached by stable UTC date; issue/retrieval
   transition dates bypass unsafe reuse.
 - A `SiteWindowContext` may be reused across targets and thresholds when its
-  invariant fields match. Exact ephemeris reuse must preserve the original
-  instant and model state.
+  invariant fields match. Its polynomials of the Sun and the Moon must repeat the
+  series within the rounding of the series.
 - Astronomical event finding remains in Siderust. Adaptive fits require
   authoritative validation and cannot substitute for interval certificates.
 
