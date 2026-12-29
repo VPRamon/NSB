@@ -5,17 +5,16 @@ use super::continuum::{
     evaluate_continuum, integrate_attenuated_continuum_band, validate_airglow_inputs,
     AirglowEvaluationContext,
 };
-use super::geometry::{target_altitude, AirglowGeometryModel, VanRhijnConfig};
+use super::geometry::{AirglowGeometryModel, VanRhijnConfig};
 use super::output::AirglowOutputs;
-use super::temporal::is_airglow_night;
-use super::units::{SolarFluxUnits, DEFAULT_SOLAR_RADIO_FLUX};
+use super::units::SolarFluxUnits;
 use crate::error::Result;
 use crate::site::AtmosphericConditions;
+use crate::units::angular::Degrees;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::ScaleFactors;
 use siderust::coordinates::centers::Geodetic;
-use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
-use siderust::coordinates::spherical::Direction as SphericalDirection;
+use siderust::coordinates::frames::ECEF;
 use std::sync::Arc;
 use tempoch::{Time, UTC};
 
@@ -69,6 +68,15 @@ impl AirglowModel {
     }
 }
 
+/// What airglow depends on besides the place and the direction.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AirglowMoment {
+    pub(crate) time: Time<UTC>,
+    pub(crate) solar_radio_flux: SolarFluxUnits,
+    /// Whether the Sun is low enough; see [`super::temporal::is_airglow_night`].
+    pub(crate) night: bool,
+}
+
 #[derive(Debug, Clone)]
 /// Empirical airglow continuum evaluator for an arbitrary Earth location.
 ///
@@ -80,7 +88,6 @@ pub(crate) struct Airglow {
     continuum: Arc<AirglowContinuum>,
     atmosphere: AtmosphericConditions,
     geometry: AirglowGeometryModel,
-    solar_radio_flux: SolarFluxUnits,
     scale: ScaleFactors,
     profile: Option<Arc<crate::site::AirglowCalibrationProfile>>,
 }
@@ -98,7 +105,6 @@ impl Airglow {
             continuum,
             atmosphere: AtmosphericConditions::generic_clear_sky(location),
             geometry,
-            solar_radio_flux: DEFAULT_SOLAR_RADIO_FLUX,
             scale: ScaleFactors::new(1.0),
             profile: None,
         }
@@ -111,15 +117,16 @@ impl Airglow {
         self.profile = profile;
         self
     }
+
     fn validate_calibration(
         &self,
-        time: Time<UTC>,
-        altitude: crate::units::angular::Degrees,
-        solar: SolarFluxUnits,
+        now: AirglowMoment,
+        altitude: Degrees,
         band: [f64; 2],
     ) -> Result<()> {
         if let Some(profile) = &self.profile {
-            profile.validate_query(self.location, time, altitude, solar.value(), band)?;
+            let flux = now.solar_radio_flux.value();
+            profile.validate_query(self.location, now.time, altitude, flux, band)?;
         }
         Ok(())
     }
@@ -143,15 +150,6 @@ impl Airglow {
         self
     }
 
-    /// Set the F10.7 solar-radio-flux input.
-    ///
-    /// Solar activity changes the empirical correction only; it cannot confer
-    /// site calibration.
-    pub fn with_solar_radio_flux(mut self, flux: SolarFluxUnits) -> Self {
-        self.solar_radio_flux = flux;
-        self
-    }
-
     /// Apply an explicit multiplicative continuum scale.
     ///
     /// A caller-provided scale is operational input, not calibration evidence,
@@ -161,30 +159,21 @@ impl Airglow {
         self
     }
 
-    /// Evaluate airglow toward a target at one UTC instant.
-    pub fn compute(
-        &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-    ) -> Result<AirglowOutputs> {
-        let altitude = target_altitude(time, self.location, target);
-        self.validate_calibration(time, altitude, self.solar_radio_flux, [300., 650.])?;
-        let mut out = evaluate_continuum(
-            &self.continuum,
-            time,
-            altitude,
-            self.context(self.solar_radio_flux),
-        )?;
+    /// Evaluate airglow at one altitude.
+    pub fn compute(&self, now: AirglowMoment, altitude: Degrees) -> Result<AirglowOutputs> {
+        self.validate_calibration(now, altitude, [300., 650.])?;
+        let context = self.context(now);
+        let mut out = evaluate_continuum(&self.continuum, now.time, altitude, now.night, &context)?;
         if let Some(profile) = &self.profile {
             if let Some(relative) = out.relative_uncertainty {
                 let total = out.integrated.value();
                 let lines = if self.continuum.oxygen_enabled {
                     super::oxygen::integrate(
-                        time,
+                        now.time,
                         self.location,
                         altitude,
                         self.atmosphere,
-                        self.solar_radio_flux.value(),
+                        now.solar_radio_flux.value(),
                         300.,
                         650.,
                     )?
@@ -200,48 +189,25 @@ impl Airglow {
         Ok(out)
     }
 
+    /// The part of [`Self::compute`] between two wavelengths in nm.
+    ///
+    /// Inputs are checked by day too: an invalid one is never a physical zero.
     pub(crate) fn compute_band(
         &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-        lower: f64,
-        upper: f64,
-    ) -> Result<BandPhotonRadiance> {
-        let night = is_airglow_night(time, self.location);
-        self.integrate(time, target, self.solar_radio_flux, night, [lower, upper])
-    }
-
-    /// Integrated radiance for a caller that already knows whether it is night.
-    pub(crate) fn compute_integrated(
-        &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-        solar_radio_flux: SolarFluxUnits,
-        night: bool,
-    ) -> Result<BandPhotonRadiance> {
-        self.integrate(time, target, solar_radio_flux, night, [300., 650.])
-    }
-
-    /// Inputs are checked by day too: an invalid one is never a physical zero.
-    fn integrate(
-        &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-        solar_radio_flux: SolarFluxUnits,
-        night: bool,
+        now: AirglowMoment,
+        altitude: Degrees,
         band: [f64; 2],
     ) -> Result<BandPhotonRadiance> {
-        let altitude = target_altitude(time, self.location, target);
-        self.validate_calibration(time, altitude, solar_radio_flux, band)?;
-        let context = self.context(solar_radio_flux);
+        self.validate_calibration(now, altitude, band)?;
+        let context = self.context(now);
         validate_airglow_inputs(altitude, &context, self.continuum.oxygen_enabled)?;
-        if !night {
+        if !now.night {
             return Ok(BandPhotonRadiance::new(0.0));
         }
         let [lower, upper] = band;
         Ok(integrate_attenuated_continuum_band(
             &self.continuum,
-            time,
+            now.time,
             altitude,
             &context,
             lower,
@@ -250,12 +216,21 @@ impl Airglow {
         .integrated)
     }
 
-    fn context(&self, solar_radio_flux: SolarFluxUnits) -> AirglowEvaluationContext {
+    /// The integrated value of [`Self::compute`], without its other outputs.
+    pub(crate) fn compute_integrated(
+        &self,
+        now: AirglowMoment,
+        altitude: Degrees,
+    ) -> Result<BandPhotonRadiance> {
+        self.compute_band(now, altitude, [300., 650.])
+    }
+
+    fn context(&self, now: AirglowMoment) -> AirglowEvaluationContext {
         AirglowEvaluationContext {
             location: self.location,
             atmosphere: self.atmosphere,
             geometry: self.geometry.clone(),
-            solar_radio_flux,
+            solar_radio_flux: now.solar_radio_flux,
             user_scale: self.scale,
         }
     }
@@ -264,8 +239,35 @@ impl Airglow {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::super::calibration::load_builtin_standard;
+    use super::super::temporal::is_airglow_night;
     use super::*;
+    use crate::components::sun::SunPosition;
+    use crate::evaluator::{Orientation, Target};
     use crate::site::SiteProfileConfig;
+    use tempoch::{JD, TT};
+
+    pub(crate) fn is_night_at(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
+        let jd = time.to::<TT>().to::<JD>();
+        is_airglow_night(SunPosition::at(jd).seen_from(location, jd))
+    }
+
+    impl Airglow {
+        /// Airglow toward a star at one instant.
+        pub(crate) fn toward(
+            &self,
+            time: Time<UTC>,
+            target: Target,
+            solar_radio_flux: SolarFluxUnits,
+        ) -> Result<AirglowOutputs> {
+            let orientation = Orientation::at(self.location, time.to::<TT>().to::<JD>());
+            let now = AirglowMoment {
+                time,
+                solar_radio_flux,
+                night: is_night_at(time, self.location),
+            };
+            self.compute(now, orientation.sight(target.into()).direction.alt())
+        }
+    }
 
     pub(crate) fn standard_clear_sky(location: Geodetic<ECEF>) -> Result<Airglow> {
         let continuum = Arc::new(load_builtin_standard()?);

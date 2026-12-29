@@ -41,6 +41,10 @@ tag-triggered publication workflow succeeds.
   night of one target 7 ms instead of 25 ms on one. The Sun and the Moon come from
   polynomials that repeat their series within the rounding of the series. The start and
   the end of a period move by less than 0.1 s.
+- An evaluation finds the direction of its target once, not once for every component.
+  One year of 40 targets takes 10.6 s instead of 13.5 s on 8 cores. The starlight that
+  the air scatters now follows the precession of the equinoxes, which changes starlight
+  by less than 0.05 % and moves the edges of a period by less than 4 s.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a

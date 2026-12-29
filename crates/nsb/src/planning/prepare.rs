@@ -5,7 +5,6 @@
 use super::ephemeris::WindowEphemeris;
 use super::types::{PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery};
 use crate::components::airglow;
-use crate::components::starlight::StarlightExtinction;
 use crate::error::{NsbError, Result};
 use crate::evaluator::{ComponentMask, NsbEvaluator, TargetDirection};
 use siderust::bodies::Moon as MoonBody;
@@ -45,7 +44,11 @@ pub(crate) fn prepare_site_context(
     tt_window: TimePeriod<ModifiedJulianDate>,
 ) -> Result<SiteWindowContext> {
     let time_data = tempoch::time_data_status();
-    let ephemeris = Arc::new(WindowEphemeris::new(tt_window, query.components));
+    let ephemeris = Arc::new(WindowEphemeris::new(
+        tt_window,
+        query.observer,
+        query.components,
+    ));
     let uses_airglow = query.components.contains(ComponentMask::AIRGLOW);
     let uses_moon = query.components.contains(ComponentMask::MOON);
     // Under a low enough ceiling there is airglow whenever the search looks.
@@ -78,26 +81,7 @@ pub(crate) fn prepare_site_context(
         rayon::join(prepare_sun_filter, || {
             rayon::join(prepare_nights, prepare_moon)
         });
-    let airglow_model = uses_airglow.then(|| {
-        let profile = evaluator
-            .model_config()
-            .site_profile()
-            .resolve(query.observer);
-        airglow::Airglow::with_shared_continuum(
-            query.observer,
-            Arc::clone(evaluator.airglow_continuum()),
-        )
-        .with_atmosphere(profile.atmosphere)
-        .with_geometry(evaluator.model_config().airglow_geometry().clone())
-        .with_scale(profile.airglow.scale)
-        .with_calibration(
-            evaluator
-                .model_config()
-                .site_profile()
-                .airglow_profile
-                .clone(),
-        )
-    });
+    let airglow_model = uses_airglow.then(|| evaluator.airglow_at(query.observer));
     let solar_activity_cache = uses_airglow
         .then(|| {
             crate::solar_activity::SolarActivityValueCache::new(
@@ -189,16 +173,17 @@ fn prepare_starlight(
     if !query.components.contains(ComponentMask::STARLIGHT) {
         return Ok(PreparedStarlight::Disabled);
     }
-    match query.target {
+    let place = evaluator.starlight_place(query.observer)?;
+    Ok(match query.target {
         TargetDirection::Equatorial(target) => {
             let source = evaluator.starlight_source(target)?.integrated;
-            Ok(match evaluator.config().starlight_extinction() {
-                StarlightExtinction::None => PreparedStarlight::Constant(source),
-                StarlightExtinction::SolarShapeFirstOrder => PreparedStarlight::Propagated(source),
-            })
+            match place {
+                None => PreparedStarlight::Constant(source),
+                Some(place) => PreparedStarlight::Propagated { source, place },
+            }
         }
-        TargetDirection::Horizontal(_) => Ok(PreparedStarlight::Dynamic),
-    }
+        TargetDirection::Horizontal(_) => PreparedStarlight::Dynamic { place },
+    })
 }
 
 /// Target altitude eligibility over the search window.

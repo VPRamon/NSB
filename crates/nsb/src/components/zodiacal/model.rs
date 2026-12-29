@@ -2,15 +2,13 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::components::sun::SunPosition;
 use crate::error::Result;
-use crate::evaluator::Target;
-use crate::site::{AtmosphericConditions, SiteProfileConfig};
+use crate::evaluator::Sight;
+use crate::site::AtmosphericConditions;
 use crate::spectra::solar;
-use crate::units::length::Nanometer;
+use crate::units::length::{Nanometer, Nanometers};
+use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::SolarSpectralIrradianceUnit;
-use siderust::coordinates::centers::Geodetic;
-use siderust::coordinates::frames::ECEF;
 use siderust::optica::spectrum::SampledSpectrum;
-use tempoch::{Time, UTC};
 
 use super::extinction::ZodiacalExtinction;
 use super::geometry;
@@ -48,16 +46,14 @@ pub(crate) struct ZodiacalLight {
     brightness_model: ZodiacalBrightnessModel,
     solar_spectrum: SampledSpectrum<Nanometer, SolarSpectralIrradianceUnit>,
     extinction: ZodiacalExtinction,
-    site: SiteProfileConfig,
 }
 
 impl ZodiacalLight {
-    pub(crate) fn leinert1998(site: SiteProfileConfig) -> Result<Self> {
+    pub(crate) fn leinert1998() -> Result<Self> {
         Ok(Self {
             brightness_model: ZodiacalBrightnessModel::Leinert1998,
             solar_spectrum: solar::load()?,
             extinction: ZodiacalExtinction::Noll2012Approx,
-            site,
         })
     }
 
@@ -68,38 +64,33 @@ impl ZodiacalLight {
 
     pub(crate) fn compute(
         &self,
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-        target: Target,
+        sight: Sight,
         sun: SunPosition,
+        atmosphere: AtmosphericConditions,
     ) -> Result<ZodiacalOutputs> {
-        let geom = geometry::compute_observed(time, location, target, sun)?;
+        let geom = geometry::compute_observed(sight, sun)?;
         if is_below_horizon(&geom) {
             return Ok(zero_outputs());
         }
-        self.evaluate_geometry(&geom, self.extinction, self.site.atmosphere_at(location))
+        self.evaluate_geometry(&geom, self.extinction, atmosphere)
     }
 
     pub(crate) fn compute_band(
         &self,
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-        target: Target,
+        sight: Sight,
         sun: SunPosition,
-        lower: crate::units::length::Nanometers,
-        upper: crate::units::length::Nanometers,
-    ) -> Result<crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian> {
-        let geom = geometry::compute_observed(time, location, target, sun)?;
+        atmosphere: AtmosphericConditions,
+        [lower, upper]: [Nanometers; 2],
+    ) -> Result<BandPhotonRadiance> {
+        let geom = geometry::compute_observed(sight, sun)?;
         if is_below_horizon(&geom) {
-            return Ok(
-                crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian::new(0.0),
-            );
+            return Ok(BandPhotonRadiance::new(0.0));
         }
         zl_spectrum::compute_band(
             &geom,
             &self.solar_spectrum,
             self.extinction,
-            self.site.atmosphere_at(location),
+            atmosphere,
             lower,
             upper,
         )
@@ -126,9 +117,7 @@ fn is_below_horizon(geom: &geometry::ZodiacalGeometry) -> bool {
 }
 
 fn zero_outputs() -> ZodiacalOutputs {
-    use crate::units::radiometry::{
-        PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s as S10,
-    };
+    use crate::units::radiometry::S10s as S10;
     ZodiacalOutputs {
         integrated: BandPhotonRadiance::new(0.0),
         b_flux_s10: S10::new(0.0),
@@ -139,6 +128,8 @@ fn zero_outputs() -> ZodiacalOutputs {
 #[cfg(test)]
 pub(super) mod test_support {
     use super::*;
+    use crate::evaluator::Target;
+    use tempoch::{Time, UTC};
 
     pub(in crate::components::zodiacal) fn compute_exoatmospheric(
         model: &ZodiacalLight,

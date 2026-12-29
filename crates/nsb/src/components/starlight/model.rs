@@ -1,23 +1,47 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+use super::harmonics::{Harmonics, Tilt};
 use super::map::StarlightMap;
 use super::output::StarlightOutputs;
 use super::propagation::{GroundStarlight, PropagationTable};
+use super::recent::Recent;
 #[cfg(nsb_bundled_production_starlight)]
 use super::validated::ValidatedStarlightMap;
-use super::whole_sky::Horizon;
+use super::whole_sky::{zenith_from_pole, Horizon};
 #[cfg(nsb_bundled_production_starlight)]
 use crate::data::bundled::{
     BUNDLED_PRODUCTION_STARLIGHT_MANIFEST, BUNDLED_PRODUCTION_STARLIGHT_MAP,
 };
 use crate::error::{NsbError, Result};
-use crate::evaluator::{HorizontalTarget, Observer, Target};
+use crate::evaluator::{HorizontalTarget, Observer, Orientation, Target};
 use crate::site::AtmosphericConditions;
 use crate::units::length::Nanometers;
+use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::coordinates::spherical::direction;
 use siderust::coordinates::transform::TransformFrame;
 use std::sync::Arc;
-use tempoch::{Time, UTC};
+
+/// How the air of one place carries starlight, at any instant.
+#[derive(Debug, Clone)]
+pub(crate) struct StarlightPlace {
+    table: Arc<PropagationTable>,
+    tilt: Arc<Tilt>,
+}
+
+impl StarlightPlace {
+    pub(crate) fn new(observer: Observer, atmosphere: AtmosphericConditions) -> Result<Self> {
+        static TILTS: Recent<f64, Tilt> = Recent::new();
+        let from_pole = zenith_from_pole(observer);
+        Ok(Self {
+            table: PropagationTable::shared(atmosphere)?,
+            tilt: TILTS.get(from_pole, || Ok(Tilt::new(from_pole)))?,
+        })
+    }
+
+    fn horizon(&self, orientation: &Orientation) -> Horizon<'_> {
+        Horizon::new(&self.tilt, orientation)
+    }
+}
 
 #[derive(Debug, Clone)]
 /// Directional starlight evaluator backed by one immutable shared map.
@@ -81,37 +105,53 @@ impl Starlight {
     pub(crate) fn at_ground(
         &self,
         source: StarlightOutputs,
-        atmosphere: AtmosphericConditions,
-        observer: Observer,
-        time: Time<UTC>,
+        place: &StarlightPlace,
+        orientation: &Orientation,
         direction: HorizontalTarget,
-    ) -> Result<StarlightOutputs> {
-        let table = PropagationTable::shared(atmosphere)?;
-        let horizon = Horizon::new(observer, time)?;
-        Ok(table.apply(source, self.map.whole_sky(), &horizon, direction))
+    ) -> StarlightOutputs {
+        let horizon = place.horizon(orientation);
+        place
+            .table
+            .apply(source, self.map.whole_sky(), &horizon, direction)
+    }
+
+    /// The integrated part of [`Self::at_ground`].
+    pub(crate) fn integrated_at_ground(
+        &self,
+        source: BandPhotonRadiance,
+        place: &StarlightPlace,
+        orientation: &Orientation,
+        direction: HorizontalTarget,
+    ) -> BandPhotonRadiance {
+        let sky = self.sky_over(place, orientation);
+        place.table.apply_integrated(source, &sky, direction)
     }
 
     /// The integrated part of [`Self::at_ground`] for any map value and direction.
     pub(crate) fn propagation(
         &self,
-        atmosphere: AtmosphericConditions,
-        observer: Observer,
-        time: Time<UTC>,
-    ) -> Result<GroundStarlight> {
-        let sky = Horizon::new(observer, time)?.turn(&self.map.whole_sky().parts[0]);
-        Ok(PropagationTable::shared(atmosphere)?.whole_band(sky))
+        place: &StarlightPlace,
+        orientation: &Orientation,
+    ) -> GroundStarlight {
+        place.table.whole_band(self.sky_over(place, orientation))
     }
 
     /// Like [`Self::propagation`], for the light between two wavelengths.
     pub(crate) fn band_propagation(
         &self,
-        atmosphere: AtmosphericConditions,
-        observer: Observer,
-        time: Time<UTC>,
+        place: &StarlightPlace,
+        orientation: &Orientation,
         band: [Nanometers; 2],
     ) -> Result<GroundStarlight> {
-        let sky = Horizon::new(observer, time)?.turn(&self.map.whole_sky().parts[0]);
-        PropagationTable::shared(atmosphere)?.sub_band(sky, band)
+        place
+            .table
+            .sub_band(self.sky_over(place, orientation), band)
+    }
+
+    /// The integrated light of the map in the axes of an observer.
+    fn sky_over(&self, place: &StarlightPlace, orientation: &Orientation) -> Harmonics {
+        let [integrated, ..] = &self.map.whole_sky().parts;
+        place.horizon(orientation).turn(integrated)
     }
 
     pub(crate) fn shared_map(&self) -> Arc<StarlightMap> {

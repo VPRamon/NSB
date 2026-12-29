@@ -6,7 +6,11 @@
 //! residual cannot identify continuum normalization separately from omitted lines.
 use super::calibration::SiteCalibrationAsset;
 use super::AtmosphericConditions;
-use crate::components::airglow::ValidatedZenithDomain;
+use crate::components::airglow::{
+    temporal::is_airglow_night, Airglow, AirglowMoment, ValidatedZenithDomain,
+};
+use crate::components::sun::SunPosition;
+use crate::evaluator::Orientation;
 use crate::{NsbError, Result, SolarFluxUnits, Target};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,7 +18,7 @@ use siderust::checksum::{sha256, to_hex};
 use siderust::coordinates::{centers::Geodetic, frames::ECEF};
 use siderust::qtty::{Degrees, Hectopascals, Kilometers, Meters, Nanometers, OpticalDepths};
 use std::collections::{BTreeMap, BTreeSet};
-use tempoch::{Time, UTC};
+use tempoch::{Time, JD, TT, UTC};
 
 /// Declared physical assumptions, using NSB's existing site-evidence contract.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -277,7 +281,9 @@ impl AirglowCalibrationProfile {
                 .map_err(|e| invalid(e.to_string()))?;
             crate::time_range::validate_time(time)?;
             let target = Target::new(Degrees::new(o.ra_deg), Degrees::new(o.dec_deg));
-            let altitude = crate::components::airglow::target_altitude(time, d.observer(), target);
+            let jd = time.to::<TT>().to::<JD>();
+            let orientation = Orientation::at(d.observer(), jd);
+            let altitude = orientation.sight(target.into()).direction.alt();
             validate_query(
                 d,
                 d.observer(),
@@ -286,14 +292,14 @@ impl AirglowCalibrationProfile {
                 o.solar_flux_sfu,
                 o.wavelength_nm,
             )?;
-            let model = crate::components::airglow::Airglow::with_shared_continuum(
-                d.observer(),
-                std::sync::Arc::clone(&continuum),
-            )
-            .with_atmosphere(atmosphere)
-            .with_solar_radio_flux(SolarFluxUnits::new(o.solar_flux_sfu));
-            let x = model
-                .compute_band(time, target, o.wavelength_nm[0], o.wavelength_nm[1])?
+            let now = AirglowMoment {
+                time,
+                solar_radio_flux: SolarFluxUnits::new(o.solar_flux_sfu),
+                night: is_airglow_night(SunPosition::at(jd).seen_from(d.observer(), jd)),
+            };
+            let x = Airglow::with_shared_continuum(d.observer(), std::sync::Arc::clone(&continuum))
+                .with_atmosphere(atmosphere)
+                .compute_band(now, altitude, o.wavelength_nm)?
                 .value();
             if !x.is_finite() || x <= 0. {
                 return Err(invalid(

@@ -5,26 +5,22 @@ use crate::units::Nanolamberts;
 
 /// Published analytic V-band moonlight reference model.
 pub(crate) struct KrisciunasSchaefer1991 {
-    location: Geodetic<ECEF>,
     k_ext: MagnitudesPerAirmass,
 }
 
 impl KrisciunasSchaefer1991 {
-    pub(crate) fn published_reference(location: Geodetic<ECEF>) -> Self {
+    pub(crate) fn published_reference() -> Self {
         Self {
-            location,
             k_ext: DEFAULT_K_EXT,
         }
     }
 
     pub(crate) fn compute(
         &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
+        direction: HorizontalTarget,
         sky: &MoonlightSky,
     ) -> Result<MoonOutputs> {
-        let geometry = sky.geometry(time.to::<TT>().to::<JD>(), self.location, target);
-        compute_krisciunas_schaefer_1991(&geometry, self.k_ext)
+        compute_krisciunas_schaefer_1991(&sky.geometry(direction), self.k_ext)
     }
 }
 

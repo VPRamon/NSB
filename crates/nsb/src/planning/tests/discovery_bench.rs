@@ -181,6 +181,15 @@ fn confirm_accepted_island(
         accepted.extend(super::reference_scan::complement_periods(w, &above));
     }
     scan::coalesce_periods(&mut accepted);
+    // The Moon moves in steps of 40 µs, the resolution of a Julian date. Near an edge they
+    // can repeat a crossing within milliseconds.
+    accepted.dedup_by(|next, last| {
+        let repeated = (next.start - last.end).value() * 86400.0 <= 0.02;
+        if repeated {
+            last.end = next.end;
+        }
+        repeated
+    });
     accepted.len() == 1
         && (accepted[0].start - island.start).value().abs() * 86400.0 <= 0.106
         && (accepted[0].end - island.end).value().abs() * 86400.0 <= 0.106
@@ -446,7 +455,7 @@ fn measure(
             let p = prepare::prepare_target_threshold(&evaluator, &context, q).unwrap();
             q.threshold += match p.starlight {
                 super::types::PreparedStarlight::Constant(v) => v,
-                super::types::PreparedStarlight::Propagated(source) => source,
+                super::types::PreparedStarlight::Propagated { source, .. } => source,
                 _ => panic!("expected one starlight map value"),
             };
         }

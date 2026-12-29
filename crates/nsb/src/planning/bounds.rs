@@ -73,7 +73,7 @@ pub(super) fn prepared_bounds(
     }
     if matches!(
         prepared.starlight,
-        PreparedStarlight::Propagated(_) | PreparedStarlight::Dynamic
+        PreparedStarlight::Propagated { .. } | PreparedStarlight::Dynamic { .. }
     ) {
         // Propagated Starlight follows the target altitude and the sky above it;
         // horizontal Starlight also varies with Earth rotation and HEALPix pixels.
@@ -102,8 +102,8 @@ pub(super) fn prepared_bounds(
     let value = match prepared.starlight {
         PreparedStarlight::Constant(value) => value,
         PreparedStarlight::Disabled
-        | PreparedStarlight::Propagated(_)
-        | PreparedStarlight::Dynamic => Radiance::new(0.0),
+        | PreparedStarlight::Propagated { .. }
+        | PreparedStarlight::Dynamic { .. } => Radiance::new(0.0),
     };
     Ok(BoundOutcome::enclosure(RadianceBounds::constant(value)?))
 }

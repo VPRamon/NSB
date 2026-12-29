@@ -7,7 +7,7 @@ use super::extinction::{
 use super::geometry::AirglowGeometryModel;
 use super::output::AirglowOutputs;
 use super::selection::{AirglowPhysicalOutcome, AirglowPhysicalZeroReason};
-use super::temporal::{is_airglow_night, palace_climatology_coordinates};
+use super::temporal::palace_climatology_coordinates;
 use super::units::{is_valid_solar_flux, SolarFluxUnits};
 use crate::error::{NsbError, Result};
 use crate::site::AtmosphericConditions;
@@ -49,15 +49,16 @@ pub(crate) fn evaluate_continuum(
     continuum: &AirglowContinuum,
     time: Time<UTC>,
     altitude: Degrees,
-    ctx: AirglowEvaluationContext,
+    night: bool,
+    ctx: &AirglowEvaluationContext,
 ) -> Result<AirglowOutputs> {
-    validate_airglow_inputs(altitude, &ctx, continuum.oxygen_enabled)?;
-    if !is_airglow_night(time, ctx.location) {
+    validate_airglow_inputs(altitude, ctx, continuum.oxygen_enabled)?;
+    if !night {
         return Ok(AirglowOutputs::zero(
             AirglowPhysicalZeroReason::OutsideAstronomicalNight,
         ));
     }
-    let spectral = integrate_attenuated_continuum(continuum, time, altitude, &ctx)?;
+    let spectral = integrate_attenuated_continuum(continuum, time, altitude, ctx)?;
     let integrated_value = spectral.integrated.value();
     let relative_uncertainty = (integrated_value > 0.0)
         .then(|| spectral.integrated_uncertainty.value().abs() / integrated_value.abs());

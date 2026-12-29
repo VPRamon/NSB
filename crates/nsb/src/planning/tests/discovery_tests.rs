@@ -1367,7 +1367,7 @@ fn physical_boundary_accuracy_reference() {
                 {
                     q.threshold += match p.starlight {
                         super::types::PreparedStarlight::Constant(v) => v,
-                        super::types::PreparedStarlight::Propagated(source) => source,
+                        super::types::PreparedStarlight::Propagated { source, .. } => source,
                         _ => panic!("expected one starlight map value"),
                     };
                 }

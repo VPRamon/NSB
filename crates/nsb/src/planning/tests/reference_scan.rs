@@ -5,8 +5,10 @@
 //! uses millisecond roots and one-sided physical partition endpoints.
 use super::intervals::tt_mjd_to_utc_time;
 use super::types::PreparedThresholdQuery;
+use crate::components::airglow::AirglowMoment;
 use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
+use crate::evaluator::Orientation;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::{Quantity, Unit};
 use crate::ComponentMask;
@@ -203,37 +205,40 @@ fn push_non_empty_period(
     }
 }
 
-// Independent radiance path: it evaluates the series of the Sun and the Moon every time.
+// Independent radiance path: it evaluates the series of the Sun, the Moon and the
+// orientation of the observer every time.
 pub(crate) fn evaluate_integrated(
     evaluator: &NsbEvaluator,
     prepared: &PreparedThresholdQuery,
     mjd_tt: ModifiedJulianDate,
 ) -> Result<BandPhotonRadiance> {
     let time = tt_mjd_to_utc_time(mjd_tt);
-    let target = super::threshold::resolve_prepared_target(prepared, mjd_tt)?;
+    let observer = prepared.observer;
+    let jd = time.to::<tempoch::TT>().to::<tempoch::JD>();
+    let orientation = Orientation::at(observer, jd);
+    let sight = orientation.sight(prepared.target);
     let mut total = BandPhotonRadiance::new(0.0);
-    let sun = SunPosition::at(time.to::<tempoch::TT>().to::<tempoch::JD>());
+    let sun = SunPosition::at(jd);
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
-        let out = evaluator
-            .zodiacal()
-            .compute(time, prepared.observer, target, sun)?;
+        let atmosphere = evaluator.config().site_profile().atmosphere_at(observer);
+        let out = evaluator.zodiacal().compute(sight, sun, atmosphere)?;
         total += out.integrated;
     }
     if prepared.components.contains(ComponentMask::STARLIGHT) {
         match prepared.starlight {
             super::types::PreparedStarlight::Constant(value) => total += value,
-            super::types::PreparedStarlight::Propagated(_)
-            | super::types::PreparedStarlight::Dynamic => {
+            super::types::PreparedStarlight::Propagated { .. }
+            | super::types::PreparedStarlight::Dynamic { .. } => {
                 total += evaluator
-                    .evaluate_starlight(prepared.observer, time, target)?
+                    .evaluate_starlight(observer, &orientation, sight)?
                     .integrated;
             }
             super::types::PreparedStarlight::Disabled => {}
         }
     }
     if prepared.components.contains(ComponentMask::AIRGLOW) {
-        let solar = prepared
+        let solar_radio_flux = prepared
             .solar_activity_cache
             .as_ref()
             .expect("solar activity cache is prepared with airglow")
@@ -242,8 +247,12 @@ pub(crate) fn evaluate_integrated(
             .airglow_model
             .as_ref()
             .expect("airglow model is prepared when airglow is selected");
-        let night = super::filters::is_night(prepared, mjd_tt);
-        total += airglow.compute_integrated(time, target, solar, night)?;
+        let now = AirglowMoment {
+            time,
+            solar_radio_flux,
+            night: super::filters::is_night(prepared, mjd_tt),
+        };
+        total += airglow.compute_integrated(now, sight.direction.alt())?;
     }
     if prepared.components.contains(ComponentMask::MOON) {
         let moon_visible = prepared
@@ -251,8 +260,8 @@ pub(crate) fn evaluate_integrated(
             .as_ref()
             .is_none_or(|periods| super::filters::contains_time(periods, mjd_tt));
         if moon_visible {
-            let sky = MoonlightSky::at(time, prepared.observer, sun);
-            let out = evaluator.evaluate_moonlight(prepared.observer, time, target, &sky)?;
+            let sky = MoonlightSky::at(jd, observer, sun);
+            let out = evaluator.evaluate_moonlight(observer, sight.direction, &sky)?;
             total += out.integrated;
         }
     }

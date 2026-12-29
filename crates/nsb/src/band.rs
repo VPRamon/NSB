@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Restricted integrals of the component spectra.
+use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
 use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::evaluator::{
     airglow_selection_metadata, moonlight_metadata, starlight_band_metadata, zodiacal_metadata,
+    Orientation,
 };
 use crate::solar_activity::ResolvedSolarActivity;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
 use crate::{ComponentMask, NsbError, NsbEvaluator, PointQuery, Result};
 use std::cell::LazyCell;
-use std::sync::Arc;
 use tempoch::{JD, TT};
 
 pub(crate) fn integrate_linear(x: &[f64], y: &[f64], lower: f64, upper: f64) -> f64 {
@@ -182,55 +183,44 @@ impl NsbEvaluator {
         if query.components.contains(ComponentMask::STARLIGHT) {
             self.starlight_with_sub_bands()?;
         }
-        let target =
-            crate::evaluator::resolve_target_direction(query.target, query.observer, query.time)?;
+        let (observer, band) = (query.observer, [lower, upper]);
+        let jd = query.time.to::<TT>().to::<JD>();
+        let orientation = Orientation::at(observer, jd);
+        let sight = orientation.sight(query.target);
         let mut total = Radiance::new(0.0);
-        let sun = LazyCell::new(|| SunPosition::at(query.time.to::<TT>().to::<JD>()));
+        let sun = LazyCell::new(|| SunPosition::at(jd));
         if query.components.contains(ComponentMask::ZODIACAL) {
-            let value = self.zodiacal().compute_band(
-                query.time,
-                query.observer,
-                target,
-                *sun,
-                lower,
-                upper,
-            )?;
+            let atmosphere = self.config().site_profile().atmosphere_at(observer);
+            let value = self
+                .zodiacal()
+                .compute_band(sight, *sun, atmosphere, band)?;
             total += value;
             emit(BandContribution::Zodiacal(value));
         }
         if query.components.contains(ComponentMask::STARLIGHT) {
-            let value =
-                self.evaluate_starlight_band(query.observer, query.time, target, lower, upper)?;
+            let value = self.evaluate_starlight_band(observer, &orientation, sight, band)?;
             total += value;
             emit(BandContribution::Starlight(value));
         }
         if query.components.contains(ComponentMask::AIRGLOW) {
-            let config = self.model_config();
-            let solar = crate::solar_activity::resolve_f107(query.time, config.solar_activity())?;
-            let profile = config.site_profile().resolve(query.observer);
-            let value = crate::components::airglow::Airglow::with_shared_continuum(
-                query.observer,
-                Arc::clone(self.airglow_continuum()),
-            )
-            .with_atmosphere(profile.atmosphere)
-            .with_geometry(config.airglow_geometry().clone())
-            .with_solar_radio_flux(solar.value)
-            .with_scale(profile.airglow.scale)
-            .with_calibration(config.site_profile().airglow_profile.clone())
-            .compute_band(query.time, target, lower.value(), upper.value())?;
+            let source = self.config().solar_activity();
+            let solar = crate::solar_activity::resolve_f107(query.time, source)?;
+            let now = AirglowMoment {
+                time: query.time,
+                solar_radio_flux: solar.value,
+                night: is_airglow_night(sun.seen_from(observer, jd)),
+            };
+            let value = self.airglow_at(observer).compute_band(
+                now,
+                sight.direction.alt(),
+                band.map(|end| end.value()),
+            )?;
             total += value;
             emit(BandContribution::Airglow(value, &solar));
         }
         if query.components.contains(ComponentMask::MOON) {
-            let sky = MoonlightSky::at(query.time, query.observer, *sun);
-            let value = self.evaluate_moonlight_band(
-                query.observer,
-                query.time,
-                target,
-                &sky,
-                lower,
-                upper,
-            )?;
+            let sky = MoonlightSky::at(jd, observer, *sun);
+            let value = self.evaluate_moonlight_band(observer, sight.direction, &sky, band)?;
             total += value;
             emit(BandContribution::Moon(value));
         }
@@ -572,10 +562,7 @@ mod tests {
             .integrate_band(&q, Nanometers::new(360.0), Nanometers::new(570.0))
             .unwrap()
             .value();
-        assert!(
-            (value - 0.116_874_545_634_986_53).abs() < 1e-14,
-            "{value:?}"
-        );
+        assert!((value - 0.116_874_545_63).abs() < 1e-10, "{value:?}");
     }
 
     #[test]

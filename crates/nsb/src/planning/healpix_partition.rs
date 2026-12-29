@@ -19,10 +19,8 @@
 //! Only eligible intervals are streamed; memory is proportional to discovered
 //! cuts, with separate total probe and transition resource guards.
 
-use super::intervals::tt_mjd_to_utc_time;
 use crate::error::{NsbError, Result};
-use crate::evaluator::{resolve_target_direction, NsbEvaluator, TargetDirection};
-use crate::Observer;
+use crate::evaluator::{NsbEvaluator, Orientation, TargetDirection};
 use siderust::coordinates::transform::TransformFrame;
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
 
@@ -31,9 +29,9 @@ const SIDEREAL_DEG_PER_DAY: f64 = 360.985_612;
 
 pub(crate) fn starlight_healpix_transitions(
     evaluator: &NsbEvaluator,
-    observer: Observer,
     target: TargetDirection,
     windows: &[TimePeriod<ModifiedJulianDate>],
+    orientation: impl Fn(ModifiedJulianDate) -> Orientation,
 ) -> Result<Vec<ModifiedJulianDate>> {
     let TargetDirection::Horizontal(_) = target else {
         return Ok(Vec::new());
@@ -42,14 +40,14 @@ pub(crate) fn starlight_healpix_transitions(
         return Ok(Vec::new());
     };
     let grid = starlight.map().grid();
-    healpix_transitions(grid, observer, target, windows)
+    healpix_transitions(grid, target, windows, orientation)
 }
 
 fn healpix_transitions(
     grid: siderust::healpix::HealpixGrid,
-    observer: Observer,
     target: TargetDirection,
     windows: &[TimePeriod<ModifiedJulianDate>],
+    orientation: impl Fn(ModifiedJulianDate) -> Orientation,
 ) -> Result<Vec<ModifiedJulianDate>> {
     let nside = grid.nside().get() as f64;
     // Mean pixel width ~ sqrt(4π / N_pix) rad ≈ 58.6/nside degrees.
@@ -59,8 +57,7 @@ fn healpix_transitions(
         .clamp(super::transitions::TOLERANCE, 1.0 / 1440.0);
 
     let pixel_at = |mjd: ModifiedJulianDate| -> Result<u64> {
-        let time = tt_mjd_to_utc_time(mjd);
-        let equatorial = resolve_target_direction(target, observer, time)?;
+        let equatorial = orientation(mjd).sight(target).target;
         let galactic: siderust::coordinates::spherical::direction::Galactic = equatorial.to_frame();
         let index = grid
             .direction_to_pixel(galactic.to_cartesian())
@@ -73,11 +70,16 @@ fn healpix_transitions(
 
 #[cfg(test)]
 mod tests {
+    use super::super::intervals::tt_mjd_to_utc_time;
     use super::*;
-    use crate::{HorizontalTarget, NsbEvaluator, NsbModelConfig, Target, TargetDirection, DEG};
+    use crate::{HorizontalTarget, NsbModelConfig, Observer, Target, DEG};
     use siderust::catalogs::observatories::ROQUE_DE_LOS_MUCHACHOS;
     use siderust::qtty::Days;
-    use tempoch::{Time, UTC};
+    use tempoch::{Time, JD, UTC};
+
+    fn over(observer: Observer) -> impl Fn(ModifiedJulianDate) -> Orientation {
+        move |mjd| Orientation::at(observer, mjd.to::<JD>())
+    }
 
     fn utc(s: &str) -> Time<UTC> {
         Time::<UTC>::from_chrono(
@@ -97,9 +99,9 @@ mod tests {
         let evaluator = NsbEvaluator::with_config(NsbModelConfig::generic_clear_sky()).unwrap();
         let cuts = starlight_healpix_transitions(
             &evaluator,
-            ROQUE_DE_LOS_MUCHACHOS.geodetic(),
             TargetDirection::equatorial(Target::new(83.633 * DEG, 22.014 * DEG)),
             &[tt_window("2024-06-18T22:00:00Z", "2024-06-19T04:00:00Z")],
+            over(ROQUE_DE_LOS_MUCHACHOS.geodetic()),
         )
         .unwrap();
         assert!(cuts.is_empty());
@@ -117,18 +119,18 @@ mod tests {
         let zero = TimePeriod::new(start, start);
         assert!(starlight_healpix_transitions(
             &evaluator,
-            ROQUE_DE_LOS_MUCHACHOS.geodetic(),
             horizontal,
             &[zero],
+            over(ROQUE_DE_LOS_MUCHACHOS.geodetic()),
         )
         .unwrap()
         .is_empty());
         let inverted = TimePeriod::new(start + Days::new(1.0), start);
         assert!(starlight_healpix_transitions(
             &evaluator,
-            ROQUE_DE_LOS_MUCHACHOS.geodetic(),
             horizontal,
             &[inverted],
+            over(ROQUE_DE_LOS_MUCHACHOS.geodetic()),
         )
         .unwrap()
         .is_empty());
@@ -142,9 +144,9 @@ mod tests {
         }
         let cuts = starlight_healpix_transitions(
             &evaluator,
-            ROQUE_DE_LOS_MUCHACHOS.geodetic(),
             TargetDirection::horizontal(HorizontalTarget::new(55.0 * DEG, 120.0 * DEG)),
             &[tt_window("2024-06-18T22:00:00Z", "2024-06-19T06:00:00Z")],
+            over(ROQUE_DE_LOS_MUCHACHOS.geodetic()),
         )
         .unwrap();
         assert!(
@@ -175,7 +177,7 @@ mod tests {
                 let gal: siderust::coordinates::spherical::direction::Galactic = eq.to_frame();
                 grid.direction_to_pixel(gal.to_cartesian()).unwrap().get()
             };
-            let cuts = healpix_transitions(grid, observer, target, &[window]).unwrap();
+            let cuts = healpix_transitions(grid, target, &[window], over(observer)).unwrap();
             let mut reference = Vec::new();
             let mut last = pixel(window.start);
             // Independent uniform 0.25 s scan, without discovery or refinement.
@@ -209,7 +211,7 @@ mod tests {
                     center - Days::new(13.7 / 86400.0),
                     center + Days::new(13.7 / 86400.0),
                 );
-                let local = healpix_transitions(grid, observer, target, &[bracket]).unwrap();
+                let local = healpix_transitions(grid, target, &[bracket], over(observer)).unwrap();
                 assert!(
                     local.len() >= 2,
                     "multiple transitions inside old coarse interval"
@@ -219,12 +221,12 @@ mod tests {
             let split = cuts[cuts.len() / 2];
             let split_cuts = healpix_transitions(
                 grid,
-                observer,
                 target,
                 &[
                     TimePeriod::new(window.start, split),
                     TimePeriod::new(split, window.end),
                 ],
+                over(observer),
             )
             .unwrap();
             assert_eq!(split_cuts.len(), cuts.len());
@@ -245,18 +247,18 @@ mod tests {
         let window = tt_window("2024-06-18T22:00:00Z", "2024-06-28T22:00:00Z");
         let observer = ROQUE_DE_LOS_MUCHACHOS.geodetic();
         let target = TargetDirection::from(HorizontalTarget::new(55.0 * DEG, 120.0 * DEG));
-        let cuts = healpix_transitions(grid, observer, target, &[window]).unwrap();
+        let cuts = healpix_transitions(grid, target, &[window], over(observer)).unwrap();
         assert!(cuts.len() > 1000);
         let windows = [
             TimePeriod::new(window.start, window.start + Days::new(0.1)),
             TimePeriod::new(window.end - Days::new(0.1), window.end),
         ];
-        let selected = healpix_transitions(grid, observer, target, &windows).unwrap();
+        let selected = healpix_transitions(grid, target, &windows, over(observer)).unwrap();
         assert!(!selected.is_empty());
         assert!(selected
             .iter()
             .all(|t| windows.iter().any(|w| w.start <= *t && *t <= w.end)));
-        assert!(healpix_transitions(grid, observer, target, &[])
+        assert!(healpix_transitions(grid, target, &[], over(observer))
             .unwrap()
             .is_empty());
     }

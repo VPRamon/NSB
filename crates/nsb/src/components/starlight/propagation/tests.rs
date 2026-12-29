@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::super::harmonics::test_support::{uniform, value, varied};
-use super::super::Starlight;
+use super::super::harmonics::Tilt;
+use super::super::whole_sky::zenith_from_pole;
+use super::super::{Starlight, StarlightPlace};
 use super::*;
+use crate::evaluator::Orientation;
 use siderust::atmosphere::MieParams;
 use siderust::qtty::{Hectopascals, Kilometers, OpticalDepths};
+use tempoch::{JD, TT};
 
 fn atmosphere(pressure: f64, aerosol: f64) -> AtmosphericConditions {
     AtmosphericConditions {
@@ -213,12 +217,10 @@ fn uncertainties_keep_a_valid_triplet_and_absent_values_stay_absent() {
         )
     };
     let direction = HorizontalTarget::new(Degrees::new(50.0), Degrees::new(300.0));
-    let horizon = {
-        let time =
-            tempoch::Time::<tempoch::UTC>::from_chrono("2026-06-14T04:15:00Z".parse().unwrap());
-        let paranal = siderust::catalogs::observatories::EL_PARANAL.geodetic();
-        Horizon::new(paranal, time).unwrap()
-    };
+    let paranal = siderust::catalogs::observatories::EL_PARANAL.geodetic();
+    let orientation = Orientation::at(paranal, siderust::JulianDate::new(2_461_205.68));
+    let tilt = Tilt::new(zenith_from_pole(paranal));
+    let horizon = Horizon::new(&tilt, &orientation);
     let ground = |pixel, mean: StarlightOutputs| {
         let parts = mean.linear_parts().map(uniform);
         propagation.apply(pixel, &WholeSky { mean, parts }, &horizon, direction)
@@ -284,7 +286,9 @@ fn light_of_the_real_sky_matches_the_sum_over_every_pixel() {
         let time = tempoch::Time::<tempoch::UTC>::from_chrono(
             sky["utc"].as_str().unwrap().parse().unwrap(),
         );
-        let starlight = model.propagation(air, observer, time).unwrap();
+        let orientation = Orientation::at(observer, time.to::<TT>().to::<JD>());
+        let place = StarlightPlace::new(observer, air).unwrap();
+        let starlight = model.propagation(&place, &orientation);
         for view in sky["views"].as_array().unwrap() {
             let [altitude, azimuth, expected] = [0, 1, 2].map(|i| number(&view[i]));
             let direction = HorizontalTarget::new(Degrees::new(altitude), Degrees::new(azimuth));

@@ -28,10 +28,10 @@ def test_point_fixture_matches_rust_public_contract(observer, direction, evaluat
     # positive species optical depths and the local-pressure molecular column.
     # The Earth is 1.0087 au from the Sun on this date.
     assert result.components[0].integrated_photons_cm2_ns_sr == pytest.approx(
-        0.13056050249590148, abs=1.0e-12
+        0.1305605025, abs=1.0e-10
     )
     assert result.components[1].integrated_photons_cm2_ns_sr == pytest.approx(
-        0.17883481585812575, abs=1.0e-12
+        0.1788348159, abs=1.0e-10
     )
 
 

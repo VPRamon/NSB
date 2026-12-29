@@ -3,27 +3,29 @@
 //! Frame-preserving observing targets and time-dependent resolution.
 //!
 //! NSB accepts fixed equatorial (mean J2000) and fixed geometric horizontal
-//! targets through one query API. Physical components always evaluate an
-//! instantaneous [`Target`] (`Direction<EquatorialMeanJ2000>`). Equatorial
-//! targets resolve identically at every instant; horizontal targets transform
-//! through true-of-date equatorial coordinates using Siderust's IAU 2000/2006
-//! path (TT for precession/nutation, UT1 via EOP for Earth rotation).
+//! targets through one query API. Physical components always evaluate both
+//! descriptions of one instantaneous direction. An equatorial target keeps its
+//! place among the stars and a horizontal one its place in the local sky; the
+//! other follows from Siderust's IAU 2006 precession, IAU 2000B nutation and
+//! apparent sidereal time (TT for precession/nutation, UT1 via EOP for Earth
+//! rotation).
 //!
 //! Horizontal coordinates are geometric: altitude above the local astronomical
 //! horizon and azimuth from North increasing clockwise through East. NSB does
 //! not apply atmospheric refraction to query targets.
 
+use super::orientation::Orientation;
 use crate::error::{NsbError, Result};
 use crate::evaluator::{Observer, Target};
 use siderust::astro::nutation::Iau2000B;
 use siderust::coordinates::cartesian;
 use siderust::coordinates::centers::{Geocentric, Topocentric};
 use siderust::coordinates::frames::{EclipticMeanJ2000, EquatorialMeanJ2000, Horizontal};
-use siderust::coordinates::spherical::{self, direction, Direction as SphericalDirection};
-use siderust::coordinates::transform::{AstroContext, SphericalDirectionAstroExt};
+use siderust::coordinates::spherical::{self, Direction as SphericalDirection};
+use siderust::coordinates::transform::{AstroContext, TransformFrame};
 use siderust::event::horizontal::{
     equatorial_to_horizontal_true_of_date_with_ctx,
-    geocentric_j2000_to_apparent_topocentric_with_ctx, star_horizontal,
+    geocentric_j2000_to_apparent_topocentric_with_ctx,
 };
 use siderust::qtty::{AstronomicalUnits, Degrees, LengthUnit, Meter, Quantity};
 use siderust::time::JulianDate;
@@ -100,15 +102,16 @@ impl TargetDirection {
 
     /// Resolve this target to the internal scientific frame at `time`.
     ///
-    /// Equatorial targets return the stored direction. Horizontal targets use
-    /// Siderust `Horizontal → EquatorialTrueOfDate → EquatorialMeanJ2000` with
-    /// TT/UT1 handled by Siderust's default EOP-aware transform.
+    /// Equatorial targets return the stored direction. Horizontal targets turn
+    /// with the Earth, with the UT1 of Siderust's Earth orientation data.
     ///
     /// # Errors
     /// Fails for invalid coordinates and for times beyond the UT1 predictions.
     pub fn resolve(self, observer: Observer, time: Time<UTC>) -> Result<Target> {
         crate::time_range::validate_time(time)?;
-        resolve_target_direction(self, observer, time)
+        validate_target_direction(observer, self)?;
+        let orientation = Orientation::at(observer, time.to::<TT>().to::<JD>());
+        Ok(orientation.sight(self).target)
     }
 }
 
@@ -162,31 +165,10 @@ pub(crate) fn validate_target_direction(observer: Observer, target: TargetDirect
     Ok(())
 }
 
-/// Where `observer` sees a fixed direction, without refraction.
-///
-/// Siderust expects ICRS coordinates here, as in its search for risings and settings. Those
-/// of the mean equator of J2000 are 0.023″ away, or more than a millisecond at the horizon.
-pub(crate) fn horizontal_direction(
-    target: Target,
-    observer: &Observer,
-    time: JulianDate,
-) -> HorizontalTarget {
-    use siderust::coordinates::transform::TransformFrame;
-    let star: direction::ICRS = TransformFrame::to_frame(&target);
-    let seen_at = |dec: Degrees| star_horizontal(star.ra(), dec, observer, time);
-    let direction = seen_at(star.dec());
-    if direction.alt().is_finite() {
-        return direction;
-    }
-    // At the zenith, the nadir and the celestial poles, rounding can make a sine larger than
-    // one, and then Siderust 0.15 gives no number. It does 0.04″ away.
-    seen_at(star.dec() + Degrees::new(1.0e-5))
-}
-
 /// Where `observer` sees a body of the solar system, without refraction.
 ///
-/// The nutation is that of [`horizontal_direction`]. The longer series that Siderust uses
-/// here by default moves the body by less than 0.001″ and takes ten times longer.
+/// The nutation is that of [`Orientation`]. The longer series that Siderust uses here by
+/// default moves the body by less than 0.001″ and takes ten times longer.
 pub(crate) fn horizontal_position<U: LengthUnit>(
     body: cartesian::Position<Geocentric, EclipticMeanJ2000, U>,
     observer: &Observer,
@@ -195,7 +177,6 @@ pub(crate) fn horizontal_position<U: LengthUnit>(
 where
     Quantity<U>: From<Quantity<Meter>> + From<AstronomicalUnits>,
 {
-    use siderust::coordinates::transform::TransformFrame;
     let context: AstroContext = AstroContext::default();
     let context = context.with_model::<Iau2000B>();
     let equatorial: cartesian::Position<Geocentric, EquatorialMeanJ2000, U> = body.to_frame();
@@ -204,38 +185,13 @@ where
     equatorial_to_horizontal_true_of_date_with_ctx(&apparent, *observer, time, &context)
 }
 
-/// Resolve a frame-preserving target to mean equator/equinox J2000 at `time`.
-pub(crate) fn resolve_target_direction(
-    target: TargetDirection,
-    observer: Observer,
-    time: Time<UTC>,
-) -> Result<Target> {
-    validate_target_direction(observer, target)?;
-    match target {
-        TargetDirection::Equatorial(direction) => Ok(direction),
-        TargetDirection::Horizontal(direction) => {
-            let jd_tt = time.to::<TT>().to::<JD>();
-            // Siderust's TT-only path derives UT1 from the active EOP table.
-            // Do not substitute UTC for UT1 or TT.
-            let true_of_date = direction.to_equatorial(&jd_tt, &observer);
-            let mean_j2000: SphericalDirection<EquatorialMeanJ2000> = true_of_date.to_frame(&jd_tt);
-            if !mean_j2000.ra().is_finite() || !mean_j2000.dec().is_finite() {
-                return Err(NsbError::OutOfRange(
-                    "horizontal target resolved to a non-finite equatorial direction".into(),
-                ));
-            }
-            Ok(mean_j2000)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::DEG;
     use siderust::catalogs::observatories::{EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS};
     use siderust::coordinates::frames::EquatorialTrueOfDate;
-    use siderust::qtty::Meters;
+    use siderust::coordinates::transform::SphericalDirectionAstroExt;
     use tempoch::Time;
 
     fn utc(s: &str) -> Time<UTC> {
@@ -299,60 +255,13 @@ mod tests {
             .resolve(observer, time)
             .unwrap();
         // Mean J2000 → true of date → horizontal.
-        let true_of_date: SphericalDirection<EquatorialTrueOfDate> = equatorial.to_frame(&jd_tt);
+        let true_of_date: SphericalDirection<EquatorialTrueOfDate> =
+            SphericalDirectionAstroExt::to_frame(&equatorial, &jd_tt);
         let recovered = true_of_date.to_horizontal(&jd_tt, &observer);
         assert!((recovered.alt().value() - original.alt().value()).abs() < 1.0e-6);
         let az_err =
             (recovered.az().value() - original.az().value() + 180.0).rem_euclid(360.0) - 180.0;
         assert!(az_err.abs() < 1.0e-6);
-    }
-
-    #[test]
-    fn the_evaluator_sees_a_target_where_the_search_does() {
-        use siderust::coordinates::transform::TransformFrame;
-        use siderust::event::altitude::AltitudeProvider;
-        use siderust::qtty::Degree;
-        use siderust::time::ModifiedJulianDate;
-        for site in [EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS] {
-            let observer = site.geodetic();
-            for step in 0..200 {
-                let time = ModifiedJulianDate::new(61_000.0 + 0.37 * f64::from(step));
-                let target = Target::new(
-                    f64::from(step) * 7.3 * DEG,
-                    (f64::from(step) * 0.8 - 80.0) * DEG,
-                );
-                let star: direction::ICRS = TransformFrame::to_frame(&target);
-                let searched = star.altitude_at(&observer, time).to::<Degree>();
-                let evaluated = horizontal_direction(target, &observer, time.to::<JD>()).alt();
-                assert!((searched - evaluated).abs() < Degrees::new(1.0e-9));
-            }
-        }
-    }
-
-    #[test]
-    fn the_zenith_and_the_poles_have_an_altitude_everywhere() {
-        // Rounding decides which places fail, so this needs many of them.
-        for step in 0..4_000 {
-            let latitude = f64::from(step) * 0.044 - 88.0;
-            let observer = Observer::new_raw(
-                f64::from(step) * 0.09 * DEG,
-                latitude * DEG,
-                Meters::new(0.0),
-            );
-            let time = JulianDate::new(2_460_000.5 + 0.37 * f64::from(step));
-            let altitude = |target| horizontal_direction(target, &observer, time).alt().value();
-            for vertical in [90.0, -90.0] {
-                let local = HorizontalTarget::new(vertical * DEG, 0.0 * DEG);
-                let target = local.to_equatorial(&time, &observer).to_frame(&time);
-                assert!((altitude(target) - vertical).abs() < 2.0e-5, "{latitude}");
-            }
-            for pole in [90.0, -90.0] {
-                let of_date =
-                    SphericalDirection::<EquatorialTrueOfDate>::new(0.0 * DEG, pole * DEG);
-                let expected = latitude.copysign(latitude * pole);
-                assert!((altitude(of_date.to_frame(&time)) - expected).abs() < 2.0e-5);
-            }
-        }
     }
 
     #[test]

@@ -419,14 +419,6 @@ fn default_starlight_product() -> Option<starlight::StarlightProduct> {
     None
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PreparedPointQuery {
-    pub(crate) observer: Observer,
-    /// Frame-preserving input; resolved to [`Target`] at the evaluation instant.
-    pub(crate) target: TargetDirection,
-    pub(crate) components: ComponentMask,
-}
-
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::NsbModelConfig;

@@ -49,6 +49,10 @@ fn evaluator() -> NsbEvaluator {
     .unwrap()
 }
 
+/// Radiances of two directions that differ by less than 0.001″. The conversion of Siderust
+/// below has a longer series for the nutation, and rounds the date to 40 µs.
+const SAME: f64 = 1.0e-8;
+
 /// Direct upstream conversion for API consistency, not an independent frame oracle.
 fn upstream_horizontal_to_mean_j2000(
     horizontal: HorizontalTarget,
@@ -77,12 +81,12 @@ fn point_horizontal_matches_upstream_converted_equatorial() {
         .evaluate(&PointQuery::new(observer, time, independent))
         .unwrap();
 
-    assert!((via_api.integrated.value() - via_eq.integrated.value()).abs() < 1e-10);
+    assert!((via_api.integrated.value() - via_eq.integrated.value()).abs() < SAME);
     assert_eq!(via_api.components.len(), via_eq.components.len());
     for (left, right) in via_api.components.iter().zip(via_eq.components.iter()) {
         assert_eq!(left.name, right.name);
         assert!(
-            (left.integrated.value() - right.integrated.value()).abs() < 1e-10,
+            (left.integrated.value() - right.integrated.value()).abs() < SAME,
             "{} differed: {} vs {}",
             left.name,
             left.integrated.value(),
@@ -113,7 +117,7 @@ fn point_horizontal_matches_per_component_masks() {
             .evaluate(&PointQuery::new(observer, time, independent).with_components(mask))
             .unwrap();
         assert!(
-            (via_api.integrated.value() - via_eq.integrated.value()).abs() < 1e-10,
+            (via_api.integrated.value() - via_eq.integrated.value()).abs() < SAME,
             "mask {mask:?}"
         );
     }

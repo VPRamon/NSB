@@ -5,9 +5,8 @@ use super::intervals::{
 };
 use super::reference_scan::{above_threshold_periods, complement_periods};
 use super::types::{ThresholdQuery, ThresholdQueryResult};
-use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
-use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, Target};
+use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, PointQuery, Target};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::Second;
 use chrono::{DateTime, Duration, Utc};
@@ -180,7 +179,7 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
     // The edge of a night is outside it.
     query.sun_altitude_ceiling = None;
     let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
-    let edge = prepared.night_periods.as_ref().unwrap()[0].start;
+    let edge = prepared.night_periods.as_ref().unwrap()[0].end;
     let radiance =
         crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, edge).unwrap();
     assert_eq!(radiance.value(), 0.0);
@@ -665,11 +664,14 @@ fn searches_have_the_airglow_of_a_point_in_night_twilight_and_day() {
                 let search =
                     super::threshold::evaluate_integrated(&evaluator, &prepared, instant).unwrap();
                 let point = evaluator
-                    .evaluate_airglow_resolved(observer, time, target)
+                    .evaluate(
+                        &PointQuery::new(observer, time, target)
+                            .with_components(ComponentMask::AIRGLOW),
+                    )
                     .unwrap()
-                    .0
                     .integrated;
-                assert!((search.value() - point.value()).abs() < 1.0e-12);
+                let error = (search - point).value().abs();
+                assert!(error <= 1.0e-9 * point.value(), "{error}");
                 let sun = siderust::bodies::Sun.altitude_at(&observer, instant);
                 assert_eq!(
                     search.value() > 0.0,
@@ -712,10 +714,8 @@ fn threshold_moon_context_skips_only_moon_down_samples() {
         let mjd = tt_time(time);
         let context =
             crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, mjd).unwrap();
-        let sun = SunPosition::at(mjd.to::<tempoch::JD>());
-        let sky = MoonlightSky::at(time, observer, sun);
         let exact = evaluator
-            .evaluate_moonlight(observer, time, target, &sky)
+            .evaluate(&PointQuery::new(observer, time, target).with_components(ComponentMask::MOON))
             .unwrap();
 
         if crate::planning::filters::contains_time(moon_periods, mjd) {

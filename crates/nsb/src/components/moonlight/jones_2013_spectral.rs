@@ -33,13 +33,11 @@ impl Jones2013Spectral {
 
     pub(crate) fn compute(
         &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
+        direction: HorizontalTarget,
         sky: &MoonlightSky,
     ) -> Result<MoonOutputs> {
-        let geometry = sky.geometry(time.to::<TT>().to::<JD>(), self.location, target);
         compute_jones_2013_spectral(
-            &geometry,
+            &sky.geometry(direction),
             bundled_solar_spectrum(),
             ScaleFactors::new(1.0),
             self.atmosphere_profile(),
@@ -52,15 +50,13 @@ impl Jones2013Spectral {
     /// its integrated value.
     pub(crate) fn compute_band(
         &self,
-        time: Time<UTC>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
+        direction: HorizontalTarget,
         sky: &MoonlightSky,
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
-        let geometry = sky.geometry(time.to::<TT>().to::<JD>(), self.location, target);
         let spectrum = jones_2013_spectrum(
-            &geometry,
+            &sky.geometry(direction),
             bundled_solar_spectrum(),
             ScaleFactors::new(1.0),
             self.atmosphere_profile(),

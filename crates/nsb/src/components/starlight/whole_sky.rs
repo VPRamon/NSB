@@ -5,18 +5,14 @@
 use super::harmonics::{Harmonics, Tilt};
 use super::map::StarlightMap;
 use super::output::StarlightOutputs;
-use super::recent::Recent;
-use crate::error::{NsbError, Result};
-use crate::evaluator::Observer;
-use siderust::astro::era::earth_rotation_angle;
+use crate::evaluator::{Observer, Orientation};
 use siderust::coordinates::cartesian::Direction;
 use siderust::coordinates::frames::{Galactic, ICRS};
 use siderust::coordinates::transform::TransformFrame;
 use siderust::healpix::HealpixIndex;
-use siderust::qtty::Radian;
+use siderust::qtty::{Radian, Radians};
 use std::f64::consts::{FRAC_PI_2, PI};
-use std::sync::{Arc, OnceLock};
-use tempoch::{Time, TimeContext, JD, UT1, UTC};
+use std::sync::OnceLock;
 
 /// Smooth brightness of a map and its errors, in ICRS axes.
 #[derive(Debug, Clone)]
@@ -75,33 +71,33 @@ fn galactic_to_icrs(sky: Harmonics) -> Harmonics {
 /// The axes of an observer at one instant: the pole is the zenith, and azimuths go from the
 /// south through the east.
 ///
-/// The axis of the Earth moves among the stars, by 0.15° between 2000 and 2026. Scattering
-/// hides that, so it is left out.
-#[derive(Debug, Clone)]
-pub(super) struct Horizon {
-    tilt: Arc<Tilt>,
+/// The declination of the zenith is taken as the geographic latitude, so that one tilt
+/// serves every instant. The axis of the Earth moves among the stars, by 0.15° between 2000
+/// and 2026, but scattering hides that.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Horizon<'a> {
+    tilt: &'a Tilt,
     /// Right ascension of the zenith.
-    zenith: f64,
+    zenith: Radians,
 }
 
-impl Horizon {
-    pub(super) fn new(observer: Observer, time: Time<UTC>) -> Result<Self> {
-        static TILTS: Recent<f64, Tilt> = Recent::new();
-        let ut1 = time
-            .to_scale_with::<UT1>(&TimeContext::new().allow_pre_definition_utc())
-            .map_err(|error| NsbError::OutOfRange(format!("Earth rotation: {error}")))?;
-        let distance = FRAC_PI_2 - observer.lat.to::<Radian>().value();
-        let zenith = earth_rotation_angle(ut1.to::<JD>()) + observer.lon.to::<Radian>();
-        Ok(Self {
-            tilt: TILTS.get(distance, || Ok(Tilt::new(distance)))?,
-            zenith: zenith.value(),
-        })
+impl<'a> Horizon<'a> {
+    pub(super) fn new(tilt: &'a Tilt, orientation: &Orientation) -> Self {
+        Self {
+            tilt,
+            zenith: orientation.zenith(),
+        }
     }
 
     pub(super) fn turn(&self, sky: &Harmonics) -> Harmonics {
         self.tilt
-            .apply(&sky.clone().with_azimuths_from(self.zenith))
+            .apply(&sky.clone().with_azimuths_from(self.zenith.value()))
     }
+}
+
+/// From the celestial pole to the zenith of an observer.
+pub(super) fn zenith_from_pole(observer: Observer) -> f64 {
+    FRAC_PI_2 - observer.lat.to::<Radian>().value()
 }
 
 #[cfg(test)]
@@ -109,7 +105,7 @@ mod tests {
     use super::*;
     use crate::components::starlight::harmonics::test_support::{largest_difference, uniform};
     use crate::components::starlight::{StarlightPixel, StarlightProvenance};
-    use crate::evaluator::{horizontal_direction, Target};
+    use crate::evaluator::Target;
     use crate::units::radiometry::{
         PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s,
     };
@@ -117,7 +113,7 @@ mod tests {
     use siderust::coordinates::spherical::direction;
     use siderust::healpix::{HealpixGrid, Nside};
     use siderust::qtty::Degrees;
-    use tempoch::TT;
+    use tempoch::{Time, JD, TT, UTC};
 
     fn source(at: [f64; 3]) -> Harmonics {
         let [sky] = Harmonics::of([(at, [1.0])]);
@@ -142,14 +138,15 @@ mod tests {
                 for time in ["1996-03-01T04:00:00Z", "2026-12-26T22:10:00Z"] {
                     let time = time.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
                     let time = Time::<UTC>::from_chrono(time);
-                    let seen = horizontal_direction(target, &observer, time.to::<TT>().to::<JD>());
+                    let orientation = Orientation::at(observer, time.to::<TT>().to::<JD>());
+                    let seen = orientation.sight(target.into()).direction;
                     let [altitude, azimuth] =
                         [seen.alt(), seen.az()].map(|angle| angle.to::<Radian>().value());
                     let (z, radius) = altitude.sin_cos();
                     let azimuth = PI - azimuth;
                     let expected = source([radius * azimuth.cos(), radius * azimuth.sin(), z]);
-                    let horizon = Horizon::new(observer, time).unwrap();
-                    let actual = horizon.turn(&turned);
+                    let tilt = Tilt::new(zenith_from_pole(observer));
+                    let actual = Horizon::new(&tilt, &orientation).turn(&turned);
                     // The axis of the Earth moves 0.0026 radians in 26 years, and an
                     // harmonic changes by its degree times that.
                     let error = largest_difference(&actual, &expected);

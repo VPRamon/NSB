@@ -416,6 +416,17 @@ impl PropagationTable {
         )))
     }
 
+    /// Light of a pixel of the integrated map and of the rest of the sky, in a direction.
+    pub(super) fn apply_integrated(
+        &self,
+        pixel: BandPhotonRadiance,
+        sky: &Harmonics,
+        direction: HorizontalTarget,
+    ) -> BandPhotonRadiance {
+        let view = self.band.view(direction);
+        pixel * view.direct.max(0.0) + BandPhotonRadiance::new(view.scattered(sky))
+    }
+
     /// Ground outputs of a pixel seen in a direction.
     ///
     /// The uncertainties are those of the map and do not cover this model. Every pixel

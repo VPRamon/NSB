@@ -14,7 +14,7 @@ astronomical event calculations retain their scientific meaning.
 | Module | Responsibility |
 | --- | --- |
 | Scientific components | Authoritative geometry, radiance, spectra and atmosphere |
-| `ephemeris` | Polynomials of the Sun and the Moon over the window |
+| `ephemeris` | Polynomials of the Sun, the Moon and the horizon of the observer over the window |
 | `prepare` | Query/context validation, model preparation and eligibility |
 | `filters` | Physical regime and calendar partitions |
 | `discovery` / `bounds` | Empirical numerical discovery / admitted strict enclosures |
@@ -134,7 +134,7 @@ uses the longer IAU 2006A series by default. Between 1961 and 2033 both agree wi
    microseconds and CLI milliseconds project boundaries inward. An output
    boundary that cannot be represented within the contract returns an error.
 
-## Polynomials of the Sun and the Moon
+## Polynomials of the Sun, the Moon and the observer
 
 The series of Siderust for the Earth and the Moon (VSOP87 and ELP2000) take longer than
 the rest of an evaluation, and every target needs the same positions. A context
@@ -142,15 +142,21 @@ evaluates each series once, at the nodes of Chebyshev polynomials with 12 terms,
 the search reads the polynomials. One polynomial covers 8 days of the Earth or 4 days
 of the Moon. A context has only those that its components need.
 
+One rotation per place and instant takes the stars to the horizon of the observer
+(`evaluator::orientation`). It is the rotation of Siderust's `star_horizontal`, with
+precession, the IAU 2000B nutation and apparent sidereal time. All the components read
+the same direction. In a search the nine elements of its matrix are polynomials too,
+over a quarter of a day.
+
 The polynomials repeat the series within the rounding of the series themselves: about
-1e-11 of the distance for the Earth and 1e-10 for the Moon. A test compares them in five
-decades between 1961 and 2032, with limits of 1e-10 and 1e-9, and another one compares
-the radiance of a search with that of the direct series (1e-9). A point evaluation
-always uses the series.
+1e-11 of the distance for the Earth, 1e-10 for the Moon and 1e-11 for the matrix. A test
+compares them in five decades between 1961 and 2032, with limits of 1e-10, 1e-9 and
+1e-10, and another one compares the radiance of a search with that of the direct series
+(1e-9). A point evaluation always uses the series.
 
 Contexts never change after their preparation, so targets and threads share them without
-locks, and clones share the polynomials. Target directions and component radiances are
-still evaluated at each instant.
+locks, and clones share the polynomials. Component radiances are still evaluated at each
+instant.
 
 Preparation and the start and end of a query check the identity of Tempoch's time
 data. A refreshed bundle requires a new context. Keep the time data fixed while a query

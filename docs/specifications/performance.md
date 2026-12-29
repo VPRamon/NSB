@@ -39,8 +39,10 @@ performance of every future release.
 - Resolved F10.7 values may be cached by stable UTC date; issue/retrieval
   transition dates bypass unsafe reuse.
 - A `SiteWindowContext` may be reused across targets and thresholds when its
-  invariant fields match. Its polynomials of the Sun and the Moon must repeat the
-  series within the rounding of the series.
+  invariant fields match. Its polynomials of the Sun, the Moon and the observer must
+  repeat the series within the rounding of the series.
+- One evaluation finds the direction of its target once. Every component receives that
+  direction, and what depends only on the place is prepared before a search.
 - Astronomical event finding remains in Siderust. Adaptive fits require
   authoritative validation and cannot substitute for interval certificates.
 

@@ -62,16 +62,14 @@ pub(crate) mod units;
 
 pub(crate) use calibration::AirglowContinuum;
 pub(crate) use extinction::NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG;
-pub(crate) use geometry::target_altitude;
 pub use geometry::{
     AirglowGeometryMetadata, AirglowGeometryModel, AirglowWavelengthApplicability,
     ValidatedZenithDomain, VanRhijnConfig, VerticalEmissionProfile,
     VerticalEmissionProfileDefinition, VerticalEmissionProfileError, VerticalProfileNormalization,
     VERTICAL_EMISSION_PROFILE_SCHEMA_VERSION,
 };
-pub(crate) use model::Airglow;
 pub use model::AirglowModel;
-pub(crate) use output::AirglowOutputs;
+pub(crate) use model::{Airglow, AirglowMoment};
 pub use oxygen_f107_domain::{OxygenF107DomainDiagnostic, OxygenF107NumericalRange};
 pub(crate) use selection::{
     load_continuum_for_model, resolve_airglow_selection, ResolvedAirglowSelection,

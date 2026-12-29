@@ -5,8 +5,9 @@
 use super::metadata::{
     airglow_metadata, moonlight_metadata, starlight_metadata, zodiacal_metadata,
 };
-use super::types::{ComponentMask, NsbComponent, NsbResult, PreparedPointQuery};
-use super::NsbEvaluator;
+use super::types::{ComponentMask, NsbComponent, NsbResult, PointQuery};
+use super::{NsbEvaluator, Orientation};
+use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
 use crate::components::{moonlight::MoonlightSky, sun::SunPosition};
 use crate::error::Result;
 use crate::units::photometry::s10_to_surface_brightness;
@@ -15,26 +16,24 @@ use crate::units::radiometry::{
 };
 use crate::NSB_S10_ZP;
 use std::cell::LazyCell;
-use tempoch::{Time, JD, TT, UTC};
+use tempoch::{JD, TT};
 
-pub(crate) fn evaluate(
-    evaluator: &NsbEvaluator,
-    query: &PreparedPointQuery,
-    time: Time<UTC>,
-) -> Result<NsbResult> {
-    let target = super::resolve_target_direction(query.target, query.observer, time)?;
+pub(crate) fn evaluate(evaluator: &NsbEvaluator, query: &PointQuery) -> Result<NsbResult> {
+    let (time, observer) = (query.time, query.observer);
+    let jd = time.to::<TT>().to::<JD>();
+    let orientation = Orientation::at(observer, jd);
+    let sight = orientation.sight(query.target);
     let mut components = Vec::new();
     let mut total = BandPhotonRadiance::new(0.0);
     let (mut b_total, mut v_total) = (S10::new(0.0), S10::new(0.0));
     // The summed 300–650 nm radiance can be available even when B/V
     // diagnostics are missing. Never present a partial B/V sum as complete.
     let mut bv_complete = true;
-    let sun = LazyCell::new(|| SunPosition::at(time.to::<TT>().to::<JD>()));
+    let sun = LazyCell::new(|| SunPosition::at(jd));
 
     if query.components.contains(ComponentMask::ZODIACAL) {
-        let out = evaluator
-            .zodiacal()
-            .compute(time, query.observer, target, *sun)?;
+        let atmosphere = evaluator.config().site_profile().atmosphere_at(observer);
+        let out = evaluator.zodiacal().compute(sight, *sun, atmosphere)?;
         total += out.integrated;
         b_total += out.b_flux_s10;
         v_total += out.v_flux_s10;
@@ -56,7 +55,7 @@ pub(crate) fn evaluate(
         });
     }
     if query.components.contains(ComponentMask::STARLIGHT) {
-        let out = evaluator.evaluate_starlight(query.observer, time, target)?;
+        let out = evaluator.evaluate_starlight(observer, &orientation, sight)?;
         total += out.integrated;
         bv_complete &= out.s10_diagnostics_provided;
         b_total += out.b_flux_s10;
@@ -80,14 +79,22 @@ pub(crate) fn evaluate(
         });
     }
     if query.components.contains(ComponentMask::AIRGLOW) {
-        let (out, solar) = evaluator.evaluate_airglow_resolved(query.observer, time, target)?;
+        let solar = crate::solar_activity::resolve_f107(time, evaluator.config().solar_activity())?;
+        let now = AirglowMoment {
+            time,
+            solar_radio_flux: solar.value,
+            night: is_airglow_night(sun.seen_from(observer, jd)),
+        };
+        let out = evaluator
+            .airglow_at(observer)
+            .compute(now, sight.direction.alt())?;
         total += out.integrated;
         b_total += out.b_flux_s10;
         v_total += out.v_flux_s10;
         let mut metadata = airglow_metadata(
             evaluator.airglow_resolved(),
             evaluator.model_config().site_profile(),
-            query.observer,
+            observer,
             Some(&solar),
             evaluator.model_config().airglow_geometry(),
             out.physical_outcome,
@@ -121,8 +128,8 @@ pub(crate) fn evaluate(
         });
     }
     if query.components.contains(ComponentMask::MOON) {
-        let sky = MoonlightSky::at(time, query.observer, *sun);
-        let out = evaluator.evaluate_moonlight(query.observer, time, target, &sky)?;
+        let sky = MoonlightSky::at(jd, observer, *sun);
+        let out = evaluator.evaluate_moonlight(observer, sight.direction, &sky)?;
         total += out.integrated;
         b_total += out.b_flux_s10;
         v_total += out.v_flux_s10;
@@ -139,7 +146,7 @@ pub(crate) fn evaluate(
             metadata: moonlight_metadata(
                 evaluator.model_config().moonlight_model(),
                 evaluator.model_config().site_profile(),
-                query.observer,
+                observer,
             ),
         });
     }

@@ -7,7 +7,7 @@ use super::types::{PreparedStarlight, PreparedThresholdQuery};
 use crate::components::airglow;
 use crate::components::zodiacal::extinction::noll_branch_limits;
 use crate::components::zodiacal::leinert::Leinert1998Grid;
-use crate::evaluator::{resolve_target_direction, ComponentMask, TargetDirection};
+use crate::evaluator::{ComponentMask, TargetDirection};
 use crate::units::angular::Radians;
 use crate::NsbEvaluator;
 use siderust::qtty::{AstronomicalUnits, Days, Radian};
@@ -35,7 +35,7 @@ pub(crate) fn adaptive_threshold_windows(
         .is_empty()
         && !matches!(
             prepared.starlight,
-            PreparedStarlight::Propagated(_) | PreparedStarlight::Dynamic
+            PreparedStarlight::Propagated { .. } | PreparedStarlight::Dynamic { .. }
         )
     {
         return Ok(windows);
@@ -96,12 +96,12 @@ pub(crate) fn adaptive_threshold_windows(
     if prepared.components.contains(ComponentMask::ZODIACAL) {
         cuts.extend(zodiacal_boundaries(evaluator, prepared, &windows)?);
     }
-    if matches!(prepared.starlight, PreparedStarlight::Dynamic) {
+    if matches!(prepared.starlight, PreparedStarlight::Dynamic { .. }) {
         cuts.extend(super::healpix_partition::starlight_healpix_transitions(
             evaluator,
-            prepared.observer,
             prepared.target,
             &windows,
+            |mjd| prepared.ephemeris.orientation(mjd),
         )?);
     }
     cuts.sort_by(|a, b| a.partial_cmp(b).expect("finite TT instants"));
@@ -260,14 +260,12 @@ fn zodiacal_boundaries_moving_target(
     windows: &[TimePeriod<ModifiedJulianDate>],
     noll: bool,
 ) -> crate::Result<Vec<ModifiedJulianDate>> {
-    use super::intervals::tt_mjd_to_utc_time;
     use siderust::coordinates::{
         frames::EclipticMeanJ2000, spherical::Direction, transform::TransformFrame,
     };
     super::transitions::discover(windows, 30.0 / 86400.0, |mjd| {
-        let time = tt_mjd_to_utc_time(mjd);
-        let target = resolve_target_direction(prepared.target, prepared.observer, time)?;
-        let ecl: Direction<EclipticMeanJ2000> = target.to_frame();
+        let sight = prepared.ephemeris.orientation(mjd).sight(prepared.target);
+        let ecl: Direction<EclipticMeanJ2000> = sight.target.to_frame();
         let sun = prepared.ephemeris.sun(mjd);
         let (beta, lon) = (ecl.lat().to::<Radian>(), ecl.lon().to::<Radian>());
         let branches = if noll {
@@ -463,7 +461,8 @@ mod zodiacal_partition_tests {
                 let s10 = reference_lookup_s10(lat, offset) * x.hypot(y).powf(-2.3);
                 (s10 * 1.28).log10()
             };
-            let ephemeris = WindowEphemeris::new(window, ComponentMask::ZODIACAL);
+            let observer = siderust::catalogs::observatories::EL_PARANAL.geodetic();
+            let ephemeris = WindowEphemeris::new(window, observer, ComponentMask::ZODIACAL);
             let mut cuts =
                 zodiacal_boundaries_fixed_ecliptic(&ephemeris, window, target, true).unwrap();
             cuts.sort_by(|a, b| a.partial_cmp(b).unwrap());

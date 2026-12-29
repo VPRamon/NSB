@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::components::airglow;
+use crate::components::starlight::StarlightPlace;
 use crate::evaluator::{ComponentMask, Observer, TargetDirection};
 use crate::units::angular::Degrees;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
@@ -148,16 +149,20 @@ pub struct ThresholdQueryResult {
 /// sweep the map as Earth rotates; radiance must be looked up after resolving
 /// the instantaneous equatorial direction. Certified search only admits the
 /// constant case.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) enum PreparedStarlight {
     /// Component not selected.
     Disabled,
     /// Fixed celestial target without propagation — one scalar for the whole search.
     Constant(BandPhotonRadiance),
     /// Fixed celestial target — one map value, propagated at each sample time.
-    Propagated(BandPhotonRadiance),
-    /// Fixed horizontal pointing — resolve and look up at each sample time.
-    Dynamic,
+    Propagated {
+        source: BandPhotonRadiance,
+        place: StarlightPlace,
+    },
+    /// Fixed horizontal pointing — resolve and look up at each sample time, and
+    /// propagate when there is air.
+    Dynamic { place: Option<StarlightPlace> },
 }
 
 #[derive(Debug, Clone)]

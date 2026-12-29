@@ -31,15 +31,12 @@
 //! [`ZodiacalGeometry`].
 
 use crate::components::sun::SunPosition;
-use crate::evaluator::{horizontal_direction, Target};
+use crate::evaluator::{Sight, Target};
 use crate::units::angular::{Degrees, Radians};
-use siderust::coordinates::centers::Geodetic;
-use siderust::coordinates::frames::{EclipticMeanJ2000, ECEF};
+use siderust::coordinates::frames::EclipticMeanJ2000;
 use siderust::coordinates::spherical::Direction as SphericalDirection;
 use siderust::coordinates::transform::TransformFrame;
 use siderust::qtty::{AstronomicalUnits, Radian};
-use siderust::JulianDate;
-use tempoch::{Time, UTC};
 
 use crate::error::{NsbError, Result};
 
@@ -57,19 +54,10 @@ pub(super) struct ZodiacalGeometry {
     pub zenith: Option<Degrees>,
 }
 
-/// Compute zodiacal geometry from a UTC time, observer location, equatorial
-/// target direction and the Sun at that time. Also computes zenith distance
-/// for the target.
-pub(super) fn compute_observed(
-    time: Time<UTC>,
-    location: Geodetic<ECEF>,
-    target: Target,
-    sun: SunPosition,
-) -> Result<ZodiacalGeometry> {
-    let jd = to_jd(time);
-    let (beta, delta_lambda) = ecliptic_geometry_with_longitude(target, sun.longitude)?;
-    let alt = horizontal_direction(target, &location, jd).alt();
-    let zenith = Degrees::new(90.0) - alt;
+/// Zodiacal geometry of a direction, for the Sun of that instant.
+pub(super) fn compute_observed(sight: Sight, sun: SunPosition) -> Result<ZodiacalGeometry> {
+    let (beta, delta_lambda) = ecliptic_geometry_with_longitude(sight.target, sun.longitude)?;
+    let zenith = Degrees::new(90.0) - sight.direction.alt();
     Ok(ZodiacalGeometry {
         beta,
         delta_lambda,
@@ -101,20 +89,16 @@ fn ecliptic_geometry_with_longitude(
     Ok((beta, delta_lambda))
 }
 
-fn to_jd(time: Time<UTC>) -> JulianDate {
-    use tempoch::{JD, TT};
-    time.to::<TT>().to::<JD>()
-}
-
 #[cfg(test)]
 pub(super) mod test_support {
     use super::*;
+    use tempoch::{Time, JD, TT, UTC};
 
     pub(in crate::components::zodiacal) fn compute_exoatmospheric(
         time: Time<UTC>,
         target: Target,
     ) -> Result<ZodiacalGeometry> {
-        let sun = SunPosition::at(to_jd(time));
+        let sun = SunPosition::at(time.to::<TT>().to::<JD>());
         let (beta, delta_lambda) = ecliptic_geometry_with_longitude(target, sun.longitude)?;
         Ok(ZodiacalGeometry {
             beta,

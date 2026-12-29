@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+use crate::evaluator::HorizontalTarget;
 use crate::time_range::NIGHT_REACH;
 use crate::units::angular::Degrees;
 use chrono::{Datelike, Timelike};
 use siderust::bodies::Sun as SunBody;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
-use siderust::event::altitude::{AltitudeEventsExt, AltitudeProvider, SearchOpts};
-use siderust::qtty::Radian;
+use siderust::event::altitude::{AltitudeEventsExt, SearchOpts};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
 use tempoch::{Time, MJD, UTC};
 
@@ -84,12 +84,9 @@ pub(crate) fn palace_climatology_boundaries_for_window(
     boundaries
 }
 
-/// Whether the Sun is low enough for airglow to be evaluated.
-///
-/// Siderust's event search solves for the edges of a night with this same
-/// altitude.
-pub(crate) fn is_airglow_night(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
-    SunBody.altitude_at(&location, utc_time_to_tt_mjd(time)) < HIGHEST_SUN.to::<Radian>()
+/// Whether an observer sees the Sun low enough for airglow to be evaluated.
+pub(crate) fn is_airglow_night(sun: HorizontalTarget) -> bool {
+    sun.alt() < HIGHEST_SUN
 }
 
 /// Nights with airglow that overlap a window, not clipped to it.
@@ -137,11 +134,10 @@ fn observer_local_mean_solar_datetime(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::angular::Degrees;
+    use crate::components::sun::SunPosition;
     use chrono::{TimeZone, Utc};
-    use siderust::coordinates::centers::Geodetic;
-    use siderust::coordinates::frames::ECEF;
     use siderust::qtty::{Days, Meters};
+    use tempoch::JD;
 
     fn utc(year: i32, month: u32, day: u32) -> Time<UTC> {
         Time::<UTC>::from_chrono(
@@ -170,14 +166,17 @@ mod tests {
         TimePeriod::new(utc_time_to_tt_mjd(start), utc_time_to_tt_mjd(end))
     }
 
-    /// The Sun crosses the threshold within one second of each edge found.
+    /// The Sun of a point evaluation crosses the threshold within one second of each edge.
     fn assert_edges_match_the_solar_altitude(
         location: Geodetic<ECEF>,
         window: TimePeriod<ModifiedJulianDate>,
         threshold: Degrees,
     ) {
         let second = Days::new(1.0 / 86_400.0);
-        let below = |time| SunBody.altitude_at(&location, time) < threshold.to::<Radian>();
+        let below = |time: ModifiedJulianDate| {
+            let jd = time.to::<JD>();
+            SunPosition::at(jd).seen_from(location, jd).alt() < threshold
+        };
         let periods = sun_below_threshold_periods(window, location, threshold);
         let mut edges = 0;
         for period in &periods {

@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Position of the Sun, shared by the components that need it.
 
+use crate::evaluator::{horizontal_position, HorizontalTarget, Observer};
 use crate::units::angular::Radians;
 use siderust::coordinates::cartesian;
-use siderust::coordinates::centers::Heliocentric;
+use siderust::coordinates::centers::{Geocentric, Heliocentric};
 use siderust::coordinates::frames::EclipticMeanJ2000;
 use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
 use siderust::qtty::{AstronomicalUnit, AstronomicalUnits, Radian};
@@ -17,6 +18,7 @@ pub(crate) struct SunPosition {
     pub longitude: Radians,
     /// Distance from the Earth.
     pub distance: AstronomicalUnits,
+    geocentric: cartesian::Position<Geocentric, EclipticMeanJ2000, AstronomicalUnit>,
 }
 
 impl SunPosition {
@@ -28,11 +30,19 @@ impl SunPosition {
     pub(crate) fn opposite_to(
         earth: cartesian::Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit>,
     ) -> Self {
-        let earth = earth.to_spherical();
+        let direction = earth.to_spherical();
         Self {
-            longitude: (earth.azimuth.to::<Radian>() + Radians::HALF_TURN).wrap_pos(),
-            distance: earth.distance,
+            longitude: (direction.azimuth.to::<Radian>() + Radians::HALF_TURN).wrap_pos(),
+            distance: direction.distance,
+            geocentric: cartesian::Position::new(-earth.x(), -earth.y(), -earth.z()),
         }
+    }
+
+    /// Where an observer sees the Sun at that same instant, without refraction.
+    ///
+    /// Siderust's search for the edges of a night uses the same altitude.
+    pub(crate) fn seen_from(self, observer: Observer, time: JulianDate) -> HorizontalTarget {
+        horizontal_position(self.geocentric, &observer, time).direction()
     }
 }
 
@@ -49,6 +59,20 @@ mod tests {
             let longitude = SunPosition::at(jd).longitude;
             let error = longitude.abs_separation(Sun::ecliptic_longitude_geocentric(jd));
             assert!(error < Radians::new(1.0e-8), "{error}");
+        }
+    }
+
+    #[test]
+    fn observers_see_the_sun_where_siderust_does() {
+        use siderust::catalogs::observatories::{EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS};
+        for site in [EL_PARANAL.geodetic(), ROQUE_DE_LOS_MUCHACHOS.geodetic()] {
+            for hour in 0..200 {
+                let jd = JulianDate::new(2_461_041.5 + f64::from(hour) * 1.7);
+                let ours = SunPosition::at(jd).seen_from(site, jd);
+                let theirs = Sun::get_horizontal::<AstronomicalUnit>(jd, site).direction();
+                let error = ours.angular_separation(&theirs);
+                assert!(error.value() < 2.0e-6, "{jd}: {error}");
+            }
         }
     }
 

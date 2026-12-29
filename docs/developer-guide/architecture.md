@@ -88,6 +88,7 @@ metadata.
 | `evaluator::types` | Point query/result types, component masks, and immutable model configuration |
 | `evaluator::core` | Evaluator construction and the public point-evaluation facade |
 | `evaluator::point` | Per-component evaluation and composition for one observing instant |
+| `evaluator::orientation` | The horizon of an observer among the stars at one instant, and the one direction that every component reads |
 | `evaluator::metadata` | Maturity, provenance, uncertainty, and diagnostic-band metadata |
 
 ### Planning modules

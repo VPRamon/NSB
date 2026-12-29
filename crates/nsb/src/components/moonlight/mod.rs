@@ -15,7 +15,7 @@
 
 use crate::components::sun::SunPosition;
 use crate::error::Result;
-use crate::evaluator::{horizontal_direction, horizontal_position};
+use crate::evaluator::{horizontal_position, HorizontalTarget};
 use crate::site::{AtmosphericConditions, SiteProfileConfig};
 use crate::spectra::solar;
 use crate::units::angular::{Degree, Degrees, Radian, Radians};
@@ -31,13 +31,12 @@ use siderust::atmosphere::{
 };
 use siderust::coordinates::cartesian;
 use siderust::coordinates::centers::{Geocentric, Geodetic};
-use siderust::coordinates::frames::{EclipticMeanJ2000, EquatorialMeanJ2000, ECEF};
-use siderust::coordinates::spherical::Direction as SphericalDirection;
+use siderust::coordinates::frames::{EclipticMeanJ2000, ECEF};
 use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
 use siderust::qtty::{AstronomicalUnits, IlluminationFractions, Kilometer, Kilometers, Nanometers};
+use siderust::time::JulianDate;
 use siderust::{reflected_lunar_spectral_irradiance_jones2013, MoonPhaseGeometry};
 use std::sync::OnceLock;
-use tempoch::{Time, JD, TT, UTC};
 
 mod jones_2013_spectral;
 mod krisciunas_schaefer1991;
@@ -83,8 +82,7 @@ impl Jones2013Spectral {
         location: Geodetic<ECEF>,
         site_profile: &SiteProfileConfig,
     ) -> Self {
-        let profile = site_profile.resolve(location);
-        Self::new(location, profile.atmosphere)
+        Self::new(location, site_profile.atmosphere_at(location))
     }
 }
 
@@ -152,20 +150,19 @@ pub(crate) type MoonPosition = cartesian::Position<Geocentric, EclipticMeanJ2000
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MoonlightSky {
-    direction: SphericalDirection<siderust::coordinates::frames::Horizontal>,
+    direction: HorizontalTarget,
     moon_zenith: Degrees,
     phase: MoonPhaseGeometry,
     distance: Kilometers,
 }
 impl MoonlightSky {
-    pub(crate) fn at(time: Time<UTC>, location: Geodetic<ECEF>, sun: SunPosition) -> Self {
-        let jd = time.to::<TT>().to::<JD>();
+    pub(crate) fn at(jd: JulianDate, location: Geodetic<ECEF>, sun: SunPosition) -> Self {
         Self::from_positions(jd, location, Vsop87Ephemeris::moon_geocentric(jd), sun)
     }
 
     /// The Moon seen from a site when both bodies are at these positions.
     pub(crate) fn from_positions(
-        jd: siderust::time::JulianDate,
+        jd: JulianDate,
         location: Geodetic<ECEF>,
         moon: MoonPosition,
         sun: SunPosition,
@@ -180,13 +177,8 @@ impl MoonlightSky {
         }
     }
 
-    fn geometry(
-        &self,
-        jd: siderust::time::JulianDate,
-        location: Geodetic<ECEF>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-    ) -> MoonlightGeometry {
-        let source = horizontal_direction(target, &location, jd);
+    /// A line of sight relative to the Moon.
+    fn geometry(&self, source: HorizontalTarget) -> MoonlightGeometry {
         MoonlightGeometry {
             source_zenith: Degrees::new(90.0) - source.alt(),
             moon_zenith: self.moon_zenith,
@@ -255,9 +247,22 @@ fn zero_outputs() -> MoonOutputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evaluator::Orientation;
+    use siderust::coordinates::frames::EquatorialMeanJ2000;
+    use siderust::coordinates::spherical::Direction as SphericalDirection;
+    use tempoch::{Time, JD, TT, UTC};
+
+    fn seen_from(
+        location: Geodetic<ECEF>,
+        jd: JulianDate,
+        target: SphericalDirection<EquatorialMeanJ2000>,
+    ) -> HorizontalTarget {
+        Orientation::at(location, jd).sight(target.into()).direction
+    }
 
     fn sky_at(time: Time<UTC>, observer: Geodetic<ECEF>) -> MoonlightSky {
-        MoonlightSky::at(time, observer, SunPosition::at(time.to::<TT>().to::<JD>()))
+        let jd = time.to::<TT>().to::<JD>();
+        MoonlightSky::at(jd, observer, SunPosition::at(jd))
     }
 
     #[test]
@@ -265,6 +270,7 @@ mod tests {
         let time = Time::<UTC>::from_chrono("2026-01-14T01:00:00Z".parse().unwrap());
         let observer = siderust::catalogs::observatories::EL_PARANAL.geodetic();
         let target = crate::Target::new(Degrees::new(83.6331), Degrees::new(22.0145));
+        let direction = seen_from(observer, time.to::<TT>().to::<JD>(), target);
         for model in [
             MoonlightModel::Jones2013Spectral,
             MoonlightModel::KrisciunasSchaefer1991,
@@ -282,7 +288,7 @@ mod tests {
                 }
                 assert!(
                     matches!(
-                        evaluator.evaluate_moonlight(observer, time, target, &sky),
+                        evaluator.evaluate_moonlight(observer, direction, &sky),
                         Err(crate::NsbError::OutOfRange(_))
                     ),
                     "{model:?} field {field}"
@@ -332,13 +338,13 @@ mod tests {
     }
 
     fn lunar_geometry_from_position(
-        jd: siderust::time::JulianDate,
+        jd: JulianDate,
         location: Geodetic<ECEF>,
         target: SphericalDirection<EquatorialMeanJ2000>,
         moon_geo_ecliptic: cartesian::Position<Geocentric, EclipticMeanJ2000, Kilometer>,
     ) -> MoonlightGeometry {
         MoonlightSky::from_positions(jd, location, moon_geo_ecliptic, SunPosition::at(jd))
-            .geometry(jd, location, target)
+            .geometry(seen_from(location, jd, target))
     }
 
     use siderust::astro::apparent::CorrectionPolicy;
@@ -353,7 +359,7 @@ mod tests {
     ) -> MoonlightGeometry {
         let jd = time.to::<TT>().to::<JD>();
         let moon = moon_position_meeus_ch47(jd);
-        let source = horizontal_direction(target, &location, jd);
+        let source = seen_from(location, jd, target);
         let moon_geocentric = star_horizontal_with_policy(
             moon.ra.to::<Degree>(),
             moon.dec.to::<Degree>(),
@@ -485,21 +491,22 @@ mod tests {
         );
 
         let sky = sky_at(time, location);
+        let direction = seen_from(location, time.to::<TT>().to::<JD>(), target);
 
         let paranal = Jones2013Spectral::new(location, AtmosphericConditions::paranal_average())
-            .compute(time, target, &sky)
+            .compute(direction, &sky)
             .unwrap();
         let cta_s = Jones2013Spectral::for_site_profile(location, &ctao_south_planning())
-            .compute(time, target, &sky)
+            .compute(direction, &sky)
             .unwrap();
         let cta_n = Jones2013Spectral::for_site_profile(location, &ctao_north_planning())
-            .compute(time, target, &sky)
+            .compute(direction, &sky)
             .unwrap();
         let generic = Jones2013Spectral::for_site_profile(
             location,
             &crate::site::SiteProfile::<crate::GenericClearSky>::generic_clear_sky().erase(),
         )
-        .compute(time, target, &sky)
+        .compute(direction, &sky)
         .unwrap();
 
         for output in [&paranal, &cta_s, &cta_n, &generic] {

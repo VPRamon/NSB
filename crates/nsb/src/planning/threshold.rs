@@ -8,51 +8,50 @@ use super::types::{
     PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery,
     ThresholdQueryResult,
 };
+use crate::components::airglow::AirglowMoment;
 use crate::components::moonlight::MoonlightSky;
 use crate::error::Result;
-use crate::evaluator::{resolve_target_direction, ComponentMask, NsbEvaluator, Target};
+use crate::evaluator::{ComponentMask, NsbEvaluator};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::ModifiedJulianDate;
 use std::cell::LazyCell;
 use tempoch::JD;
-
-pub(crate) fn resolve_prepared_target(
-    prepared: &PreparedThresholdQuery,
-    mjd_tt: ModifiedJulianDate,
-) -> Result<Target> {
-    let time = tt_mjd_to_utc_time(mjd_tt);
-    resolve_target_direction(prepared.target, prepared.observer, time)
-}
 
 pub(crate) fn evaluate_integrated(
     evaluator: &NsbEvaluator,
     prepared: &PreparedThresholdQuery,
     mjd_tt: ModifiedJulianDate,
 ) -> Result<BandPhotonRadiance> {
-    let time = tt_mjd_to_utc_time(mjd_tt);
-    let target = resolve_prepared_target(prepared, mjd_tt)?;
+    let orientation = prepared.ephemeris.orientation(mjd_tt);
+    let sight = orientation.sight(prepared.target);
     let mut total = BandPhotonRadiance::new(0.0);
     let sun = LazyCell::new(|| prepared.ephemeris.sun(mjd_tt));
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
+        let site = evaluator.config().site_profile();
         total += evaluator
             .zodiacal()
-            .compute(time, prepared.observer, target, *sun)?
+            .compute(sight, *sun, site.atmosphere_at(prepared.observer))?
             .integrated;
     }
-    match prepared.starlight {
+    let at_ground = |source, place| {
+        evaluator.integrated_starlight(source, place, &orientation, sight.direction)
+    };
+    match &prepared.starlight {
         PreparedStarlight::Disabled => {}
-        PreparedStarlight::Constant(value) => total += value,
-        PreparedStarlight::Propagated(source) => {
-            total += evaluator.integrated_starlight(source, prepared.observer, time, target)?;
-        }
-        PreparedStarlight::Dynamic => {
-            let source = evaluator.starlight_source(target)?.integrated;
-            total += evaluator.integrated_starlight(source, prepared.observer, time, target)?;
+        PreparedStarlight::Constant(value) => total += *value,
+        PreparedStarlight::Propagated { source, place } => total += at_ground(*source, place)?,
+        PreparedStarlight::Dynamic { place } => {
+            let source = evaluator.starlight_source(sight.target)?.integrated;
+            total += match place {
+                None => source,
+                Some(place) => at_ground(source, place)?,
+            };
         }
     }
     if prepared.components.contains(ComponentMask::AIRGLOW) {
-        let solar = prepared
+        let time = tt_mjd_to_utc_time(mjd_tt);
+        let solar_radio_flux = prepared
             .solar_activity_cache
             .as_ref()
             .expect("solar activity cache is prepared with airglow")
@@ -61,8 +60,12 @@ pub(crate) fn evaluate_integrated(
             .airglow_model
             .as_ref()
             .expect("airglow model is prepared when airglow is selected");
-        let night = super::filters::is_night(prepared, mjd_tt);
-        total += airglow.compute_integrated(time, target, solar, night)?;
+        let now = AirglowMoment {
+            time,
+            solar_radio_flux,
+            night: super::filters::is_night(prepared, mjd_tt),
+        };
+        total += airglow.compute_integrated(now, sight.direction.alt())?;
     }
     if prepared.components.contains(ComponentMask::MOON) {
         let moon_visible = prepared
@@ -74,7 +77,7 @@ pub(crate) fn evaluate_integrated(
             let sky =
                 MoonlightSky::from_positions(mjd_tt.to::<JD>(), prepared.observer, moon, *sun);
             total += evaluator
-                .evaluate_moonlight(prepared.observer, time, target, &sky)?
+                .evaluate_moonlight(prepared.observer, sight.direction, &sky)?
                 .integrated;
         }
     }
