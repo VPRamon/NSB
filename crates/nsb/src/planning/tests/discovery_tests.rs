@@ -1249,7 +1249,7 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
     // The sky is this dark for about 2.4 s around a minimum. The rounding of the lunar
     // series, 1e-10 of the radiance, moves each edge by a tenth of a second.
-    let trough = Interval::new(Mjd::new(61046.927), Mjd::new(61046.928));
+    let trough = Interval::new(Mjd::new(61046.9275), Mjd::new(61046.9285));
     q.threshold = radiance_near_extremum(&evaluator, &p, trough, -1.0, Seconds::new(1.2));
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)

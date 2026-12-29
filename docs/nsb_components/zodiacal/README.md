@@ -59,7 +59,8 @@ it. `ZodiacalExtinction` offers three treatments:
 
 - **`Noll2012Approx`, the default.** The effective extinction of Noll et al. (2012)
   accounts for both directions. It depends on the brightness, and a faint field can
-  gain light. NSB uses the optical depths of Paranal at every site.
+  gain light. The air and the aerosol are those of the site profile. The fit was made
+  for Cerro Paranal, so it is an extrapolation for a site with much more air.
 - **`DirectRayleighMie`.** `exp(-τ X)` from
   [`nsb::transport`](../../specifications/atmospheric-transport.md), with the air and
   the aerosol of the site profile and the airmass of Young (1994). The light
@@ -74,23 +75,23 @@ of 3,432 directions per altitude, over the nights of 2026.
 
 | Altitude | `Noll2012Approx` | `DirectRayleighMie` | Direct / Noll |
 |---:|---:|---:|---:|
-| 85° | 0.95 (0.92–1.00) | 0.82 | 0.87 (0.82–0.90) |
-| 60° | 0.94 (0.90–1.02) | 0.80 | 0.85 (0.79–0.90) |
-| 45° | 0.94 (0.86–1.03) | 0.77 | 0.82 (0.74–0.89) |
-| 31° | 0.92 (0.80–1.04) | 0.70 | 0.76 (0.67–0.88) |
-| 20° | 0.88 (0.69–1.07) | 0.60 | 0.68 (0.56–0.88) |
-| 10° | 0.79 (0.47–1.13) | 0.41 | 0.52 (0.36–0.88) |
+| 85° | 0.95 (0.93–1.00) | 0.87 | 0.91 (0.86–0.93) |
+| 60° | 0.95 (0.91–1.02) | 0.85 | 0.89 (0.83–0.93) |
+| 45° | 0.94 (0.88–1.02) | 0.82 | 0.87 (0.80–0.94) |
+| 31° | 0.93 (0.82–1.03) | 0.77 | 0.82 (0.74–0.94) |
+| 20° | 0.90 (0.72–1.05) | 0.68 | 0.76 (0.65–0.95) |
+| 10° | 0.81 (0.51–1.11) | 0.51 | 0.63 (0.46–1.01) |
 
-With the default components, direct transmission lowers the total by 3 to 4 % in the
-median and by 8 % at most, down to 31° of altitude. For an observer at sea level the
-direct fraction is 0.79 at 85° and 0.35 at 10°.
+With the default components, direct transmission lowers the total by 2 to 3 % in the
+median and by 6 % at most, down to 31° of altitude. For an observer at sea level the
+fractions at 85° and 10° are 0.93 and 0.73 with Noll and 0.79 and 0.33 with direct
+transmission.
 
 No option includes the absorption by ozone. It would remove about 2 % of the light at
 the zenith, 4 % at 31° and 11 % at 10°.
 
 None of these choices is a calibration. Runtime metadata names the treatment that was
-applied and, for direct transmission, the site profile and the origin of its
-atmosphere. The maturity of the component stays `generic-clear-sky` with any profile.
+applied, the site profile and the origin of its atmosphere. The maturity of the component stays `generic-clear-sky` with any profile.
 
 ## Inputs and provenance
 

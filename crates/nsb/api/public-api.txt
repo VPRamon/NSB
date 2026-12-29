@@ -378,7 +378,7 @@ impl nsb::site::SiteProfileTag for nsb::site::GenericClearSky
 pub const nsb::site::GenericClearSky::NAME: &'static str
 pub struct nsb::site::SiteProfile<P: nsb::site::SiteProfileTag>
 impl nsb::site::SiteProfile<nsb::site::CustomSite>
-pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: siderust::atmosphere::mie::MieParams, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: impl core::convert::Into<core::option::Option<siderust::atmosphere::mie::MieParams>>, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
 pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::from_toml(text: &str) -> nsb::Result<Self>
 impl nsb::site::SiteProfile<nsb::site::GenericClearSky>
 pub fn nsb::site::SiteProfile<nsb::site::GenericClearSky>::generic_clear_sky() -> Self
@@ -1111,7 +1111,7 @@ pub nsb::RestrictedBandResult::lower: qtty_core::units::length::Nanometers
 pub nsb::RestrictedBandResult::upper: qtty_core::units::length::Nanometers
 pub struct nsb::SiteProfile<P: nsb::site::SiteProfileTag>
 impl nsb::site::SiteProfile<nsb::site::CustomSite>
-pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: siderust::atmosphere::mie::MieParams, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: impl core::convert::Into<core::option::Option<siderust::atmosphere::mie::MieParams>>, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
 pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::from_toml(text: &str) -> nsb::Result<Self>
 impl nsb::site::SiteProfile<nsb::site::GenericClearSky>
 pub fn nsb::site::SiteProfile<nsb::site::GenericClearSky>::generic_clear_sky() -> Self

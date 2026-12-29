@@ -29,11 +29,12 @@
 //! where `τ_eff = (f_ext_R τ_R(λ) + f_ext_M τ_M(λ)) · X(z)` and `X(z)` is the
 //! airmass at zenith distance `z` computed with the Young (1994) formula.
 //!
-//! **Limitations.** The approximation is not site-calibrated. It uses a
-//! fixed Paranal-like molecular column (744 hPa local pressure) and the
-//! Noll Eq. 4 aerosol law. The brightness factors always use the source at
-//! 500 nm, independently of the wavelength being transported. Negative
-//! effective factors represent net in-scattering and may give T > 1.
+//! `τ_R` and `τ_M` are the vertical optical depths of the site profile.
+//!
+//! **Limitations.** The approximation is not site-calibrated. The factors were fitted for
+//! the air of Cerro Paranal (744 hPa) and are an extrapolation where there is much more.
+//! They always use the source at 500 nm, independently of the wavelength being
+//! transported. Negative factors represent net in-scattering and may give T > 1.
 //! Fits primarily cover night (solar zenith >=108°), target zenith <=50°
 //! (up to 70° for high brightness); other geometries are extrapolations.
 //!
@@ -49,17 +50,13 @@
 //! Noll et al. (2012), *A&A* 543, A92.
 
 use crate::error::Result;
-use crate::site::air_column::{AirColumn, VerticalDepths};
-use crate::site::AtmosphericConditions;
+use crate::site::air_column::AirColumn;
 use crate::spectra::{Samples, SAMPLES};
 use crate::transport::DirectPathGeometry;
 use crate::units::angular::{Degrees, Radian};
-use crate::units::dimensionless::OpticalDepths;
 use crate::units::radiometry::{S10s, WattsPerSquareMeterSteradianNanometer};
 use crate::units::{Quantity, WattPerSquareMeterSteradianMicrometer, S10_TO_W_M2_SR_UM};
 use siderust::atmosphere::{airmass, Young1994};
-use siderust::qtty::Nanometers;
-use std::sync::OnceLock;
 
 /// Atmospheric extinction strategy for zodiacal-light propagation.
 ///
@@ -85,8 +82,8 @@ pub enum ZodiacalExtinction {
 
     /// Noll et al. (2012) piecewise-linear Rayleigh + Mie approximation.
     ///
-    /// This is the default generic approximation and is not calibrated to any
-    /// specific observing site or atmospheric profile.
+    /// The default. It takes the air and the aerosol of the site profile. Its factors
+    /// were fitted for Cerro Paranal, so it is not a calibration of any other site.
     #[default]
     Noll2012Approx,
 
@@ -119,7 +116,7 @@ impl ZodiacalExtinction {
             Self::None => [1.0; SAMPLES],
             Self::Noll2012Approx => {
                 let path = noll_factors(reference_500).map(|factor| airmass() * factor);
-                noll_depths().transmission(path)
+                air.depths.transmission(path)
             }
             Self::DirectRayleighMie => {
                 DirectPathGeometry::new(zenith)?;
@@ -171,24 +168,4 @@ fn noll_factors(reference_500: WattsPerSquareMeterSteradianNanometer) -> [f64; 2
         0.468 * dex - 0.702
     };
     [fext_r, fext_m]
-}
-
-/// The atmosphere of the Noll fits: molecules at 744 hPa and the aerosol law of Eq. 4.
-fn noll_depths() -> &'static VerticalDepths {
-    static DEPTHS: OnceLock<VerticalDepths> = OnceLock::new();
-    DEPTHS.get_or_init(|| {
-        let paranal = AtmosphericConditions::paranal_average();
-        VerticalDepths::new(|wavelength| {
-            let [molecules, _] = paranal.vertical_depths(wavelength);
-            let magnitudes_per_airmass = if wavelength < Nanometers::new(400.0) {
-                0.05
-            } else {
-                0.013 * (wavelength / Nanometers::new(1000.0)).powf(-1.38)
-            };
-            // Noll Eq. 1: positive optical depth τ = 0.4 ln(10) k.
-            let aerosol = 0.4 * std::f64::consts::LN_10 * magnitudes_per_airmass;
-            [molecules, OpticalDepths::new(aerosol)]
-        })
-        .expect("the depths of the Noll atmosphere are positive")
-    })
 }

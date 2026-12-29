@@ -28,11 +28,12 @@ def test_point_fixture_matches_rust_public_contract(observer, direction, evaluat
     # Noll propagation now uses the independently tested 500 nm normalization,
     # positive species optical depths and the local-pressure molecular column.
     # The Earth is 1.0087 au from the Sun on this date.
+    # The air is the generic one at the height of the observer.
     assert result.components[0].integrated_photons_cm2_ns_sr == pytest.approx(
-        0.1305605025, abs=1.0e-10
+        0.1307134418, abs=1.0e-10
     )
     assert result.components[1].integrated_photons_cm2_ns_sr == pytest.approx(
-        0.1788348159, abs=1.0e-10
+        0.1771540315, abs=1.0e-10
     )
 
 

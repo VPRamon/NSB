@@ -143,13 +143,13 @@ map of one component, select it: `components=nsb.ComponentMask.MOON` in `evaluat
 
 `SiteProfile` describes the atmosphere of a site. `SiteProfile.GENERIC_CLEAR_SKY` is the
 default, and `CTA_NORTH` and `CTA_SOUTH` are planning presets. For your own site, give
-the pressure and the aerosol:
+the pressure, the aerosol or both. The default follows from the height of the observer:
 
 ```python
 profile = nsb.SiteProfile(
     "my-observatory-clear",
     provenance="Barometer and sun photometer of the site, clear nights of 2025.",
-    surface_pressure_hpa=920.0,  # without it: from the height of the observer
+    surface_pressure_hpa=920.0,
     aerosol_optical_depth=0.12,
     aerosol_wavelength_nm=550.0,
     angstrom_exponent=1.3,

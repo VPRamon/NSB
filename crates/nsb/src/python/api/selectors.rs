@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 
 use super::errors::to_py_err;
@@ -41,20 +42,34 @@ impl PySiteProfile {
     }
 
     /// Without `surface_pressure_hpa`, the pressure follows from the height of the observer.
+    /// Without the three values of the aerosol, it is the clean continental one at the
+    /// height of that pressure.
     #[new]
-    #[pyo3(signature = (name, *, provenance, aerosol_optical_depth, aerosol_wavelength_nm, angstrom_exponent, surface_pressure_hpa=None))]
+    #[pyo3(signature = (name, *, provenance, aerosol_optical_depth=None, aerosol_wavelength_nm=None, angstrom_exponent=None, surface_pressure_hpa=None))]
     fn new(
         name: String,
         provenance: String,
-        aerosol_optical_depth: f64,
-        aerosol_wavelength_nm: f64,
-        angstrom_exponent: f64,
+        aerosol_optical_depth: Option<f64>,
+        aerosol_wavelength_nm: Option<f64>,
+        angstrom_exponent: Option<f64>,
         surface_pressure_hpa: Option<f64>,
     ) -> PyResult<Self> {
-        let aerosol = MieParams {
-            tau0: OpticalDepths::new(aerosol_optical_depth),
-            alpha: -angstrom_exponent,
-            lambda_ref: Nanometers::new(aerosol_wavelength_nm),
+        let aerosol = match (
+            aerosol_optical_depth,
+            aerosol_wavelength_nm,
+            angstrom_exponent,
+        ) {
+            (Some(depth), Some(wavelength), Some(exponent)) => Some(MieParams {
+                tau0: OpticalDepths::new(depth),
+                alpha: -exponent,
+                lambda_ref: Nanometers::new(wavelength),
+            }),
+            (None, None, None) => None,
+            _ => {
+                return Err(PyTypeError::new_err(
+                    "an aerosol takes aerosol_optical_depth, aerosol_wavelength_nm and angstrom_exponent",
+                ))
+            }
         };
         let pressure = surface_pressure_hpa.map(Hectopascals::new);
         SiteProfile::custom(name, pressure, aerosol, provenance)

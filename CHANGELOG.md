@@ -22,6 +22,18 @@ tag-triggered publication workflow succeeds.
   with about 28 % too many photons below 400 nm and 5 to 11 % too few above.
   Zodiacal light falls by 4.7 % and moonlight by 1.9 %, starlight rises by about 1 %,
   and a dark sky is about 1 % fainter (#164).
+- The aerosol of the atmosphere comes from published measurements. It had an optical depth
+  of 0.05 at 550 nm at every place, 1.8 times the published value for Paranal. By default
+  it is now the clean continental aerosol of Hess et al. (1998) above the height of the
+  site: 0.064 at sea level and 0.018 at 2,000 m. The CTAO presets have the pressure of the
+  site and the aerosol measured at Paranal and at La Palma. With them moonlight falls by
+  11 to 12 % and a dark sky changes by less than 0.2 %. With the default, moonlight falls
+  by 22 % at 2,600 m and by 26 % at 4,200 m, and rises by 4 % at sea level (#38).
+- The zodiacal light goes through the air and the aerosol of the site profile. It went
+  through those of Paranal at every place. It falls by 2.6 % at sea level and rises by
+  1.3 % at 4,200 m (#38).
+- The aerosol of a site profile is optional, like its pressure, in the TOML file, in
+  `SiteProfile::custom` and in `nsb.SiteProfile(…)`.
 - Airglow no longer fails when solar activity is high. The linear PALACE fit of the
   red oxygen lines turns negative above 188 sfu in some months and hours; those
   lines now count as zero. In November and December 2024 the default evaluation

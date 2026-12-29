@@ -35,12 +35,12 @@ depth parameters. Observer altitude remains a property of the query observer
 rather than the site profile, so changing observer coordinates does not silently
 change `MoonlightModel`.
 
-`SiteProfile::<GenericClearSky>::generic_clear_sky()` supplies the altitude-
-derived fallback. Application layers define `SiteProfileTag` markers and call
-`SiteProfile::<P>::planning(...)`; for example, `nsb-cli` defines CTAO North
-and South planning profiles outside the core crate. The current CLI CTAO-S
-planning atmosphere remains Paranal-like until dedicated CTA-S aerosol
-calibration data are bundled.
+`SiteProfile::<GenericClearSky>::generic_clear_sky()` supplies a pressure and an
+aerosol that follow from the altitude. Application layers define `SiteProfileTag`
+markers and call `SiteProfile::<P>::planning(...)`, or read a site-profile file. The
+[CTAO presets](../../specifications/ctao-site-profiles.md) are such files, with the
+published aerosols of Paranal and La Palma. That page also shows how much the
+moonlit sky depends on the aerosol.
 
 Callers select these assumptions with `NsbModelConfig::with_site_profile`.
 There is no stable direct Jones constructor, extinction-scale override, or

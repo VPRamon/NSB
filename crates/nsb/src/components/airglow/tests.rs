@@ -546,9 +546,9 @@ fn regression_paranal_integrated_values_at_representative_zeniths() {
     // PALACE v1 continuum and Noll scattering in the CTAO-South planning atmosphere.
     let model = for_site_profile(paranal(), &ctao_south_planning()).unwrap();
     for (altitude, pinned) in [
-        (60.0, 0.099_886_552_236_023),
-        (30.0, 0.141_905_589_208_388),
-        (10.0, 0.180_435_061_681_603),
+        (60.0, 0.099_188_517_101_698),
+        (30.0, 0.143_189_854_430_488),
+        (10.0, 0.194_280_294_183_022),
     ] {
         let out = at_altitude(&model, NIGHT, altitude).unwrap();
         let value = out.integrated.value();

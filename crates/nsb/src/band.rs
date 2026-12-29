@@ -409,7 +409,7 @@ mod tests {
             .integrate_band(&q, Nanometers::new(360.0), Nanometers::new(570.0))
             .unwrap()
             .value();
-        assert!((value - 0.116_874_545_63).abs() < 1e-10, "{value:?}");
+        assert!((value - 0.116_426_766_79).abs() < 1e-10, "{value:?}");
     }
 
     #[test]

@@ -92,10 +92,9 @@ select propagation independently.
 The component's provenance string includes the selected source identity, the
 Leinert table and its scaling to the Earth-Sun distance, the bundled solar
 spectrum, and the propagation actually applied.
-When extinction is `None`, metadata must not claim Noll-2012 attenuation. With
-`DirectRayleighMie` it names the site profile and the origin of its atmosphere, and the
-component keeps the maturity `generic-clear-sky`: a site profile does not calibrate the
-zodiacal light.
+When extinction is `None`, metadata must not claim Noll-2012 attenuation. The other
+choices name the site profile and the origin of its atmosphere, and the component keeps
+the maturity `generic-clear-sky`: a site profile does not calibrate the zodiacal light.
 It must also describe the actual ground-observer semantics: horizon gating remains
 active and `None` does not select an exoatmospheric evaluation mode.
 The top-level CLI model audit exposes `zodiacal_model` and

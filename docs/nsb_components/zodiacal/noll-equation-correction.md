@@ -18,12 +18,12 @@ Correct composition:
     T_effective = exp(-tau_eff)
 
 The published aerosol coefficient is 0.013 lambda_micron^-1.38 mag/airmass,
-with 0.050 below 0.4 micron. Molecular depth reuses NSB's shared Siderust
-Bodhaine/local-pressure primitive at the fixed 744 hPa reference column.
-This retains a fixed reference atmosphere; the current Copy selector does not
-carry site conditions. It does not duplicate generic atmospheric transport
-(issue #187) or claim arbitrary-site calibration. Young 1994 airmass is retained
-as an explicitly documented approximation to Noll's Rozenberg formulation.
+with 0.050 below 0.4 micron, and the molecules are those of 744 hPa. The tests use
+this atmosphere. A prediction takes both depths from the site profile. In a profile
+with 744 hPa and the same law, but not constant below 0.4 micron, the zodiacal light
+differs by at most 0.02 % in 300-650 nm and by 0.7 % in 300-350 nm. This does not
+claim arbitrary-site calibration. Young 1994 airmass is retained as an explicitly
+documented approximation to Noll's Rozenberg formulation.
 
 Faint-field factors can be negative: atmospheric in-scattering can make
 T_effective exceed one, so the result must not be clamped like direct transmission.

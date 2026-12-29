@@ -46,9 +46,23 @@ def test_file_and_numbers_give_the_same_profile(observer, direction, point_time)
     assert component.integrated_photons_cm2_ns_sr != default.integrated_photons_cm2_ns_sr
 
 
-def test_pressure_is_optional():
+AEROSOL = ("aerosol_optical_depth", "aerosol_wavelength_nm", "angstrom_exponent")
+
+
+def test_pressure_and_aerosol_are_optional():
     values = {**VALUES, "surface_pressure_hpa": None}
     assert "height of the observer" in nsb.SiteProfile("coast-clear", **values).provenance
+
+    values = {name: value for name, value in VALUES.items() if name not in AEROSOL}
+    profile = nsb.SiteProfile("coast-clear", **values)
+    assert "1009.5 hPa; clean continental aerosol" in profile.provenance
+    assert profile == nsb.SiteProfile.from_toml(FILE.split("[aerosol]")[0])
+
+
+@pytest.mark.parametrize("name", AEROSOL)
+def test_an_aerosol_needs_its_three_values(name):
+    with pytest.raises(TypeError, match="an aerosol takes"):
+        nsb.SiteProfile("coast-clear", **{**VALUES, name: None})
 
 
 @pytest.mark.parametrize(

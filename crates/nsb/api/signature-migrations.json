@@ -22,5 +22,9 @@
   {
     "before": "pub fn nsb::NsbEvaluator::starlight_band_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::StarlightPropagation>",
     "after": "pub fn nsb::NsbEvaluator::starlight_band_propagation(&self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::GroundStarlight>"
+  },
+  {
+    "before": "pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: siderust::atmosphere::mie::MieParams, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>",
+    "after": "pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: impl core::convert::Into<core::option::Option<siderust::atmosphere::mie::MieParams>>, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>"
   }
 ]

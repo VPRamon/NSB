@@ -129,12 +129,12 @@ impl<P: SiteProfileTag> PartialEq for SiteProfile<P> {
     }
 }
 
-/// Atmosphere of a profile. Its pressure follows the height of the observer unless given.
+/// Atmosphere of a profile. What is not given follows from the height of the observer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ProfileAtmosphere {
     surface_pressure: Option<Hectopascals>,
     rayleigh_scale_height: Kilometers,
-    mie_params: MieParams,
+    aerosol: Option<MieParams>,
 }
 
 impl From<AtmosphericConditions> for ProfileAtmosphere {
@@ -142,7 +142,7 @@ impl From<AtmosphericConditions> for ProfileAtmosphere {
         Self {
             surface_pressure: Some(conditions.surface_pressure),
             rayleigh_scale_height: conditions.rayleigh_scale_height,
-            mie_params: conditions.mie_params,
+            aerosol: Some(conditions.mie_params),
         }
     }
 }
@@ -250,12 +250,11 @@ impl SiteProfileConfig {
             atmosphere: ProfileAtmosphere {
                 surface_pressure: None,
                 rayleigh_scale_height: DEFAULT_SCALE_HEIGHT,
-                mie_params: MieParams::PARANAL,
+                aerosol: None,
             },
             atmosphere_provenance: concat!(
-                "Pressure estimated from observer altitude with the NSB ",
-                "generic barometric fallback; Rayleigh scale height and Mie ",
-                "parameters use the bundled clear-sky defaults."
+                "Average pressure at the height of the observer and clean continental ",
+                "aerosol above it (Hess et al. 1998, BAMS 79, 831); not measured at the site."
             )
             .to_owned(),
             airglow: AirglowSiteCalibration::skycalc_neutral(),
@@ -285,13 +284,16 @@ impl SiteProfileConfig {
 
     /// Atmosphere above `observer`, without the descriptive fields of [`Self::resolve`].
     pub(crate) fn atmosphere_at(&self, observer: Geodetic<ECEF>) -> AtmosphericConditions {
+        let given = self.atmosphere;
+        let surface_pressure = given
+            .surface_pressure
+            .unwrap_or_else(|| atmosphere::generic_pressure(observer));
         AtmosphericConditions {
-            surface_pressure: self
-                .atmosphere
-                .surface_pressure
-                .unwrap_or_else(|| atmosphere::generic_pressure(observer)),
-            rayleigh_scale_height: self.atmosphere.rayleigh_scale_height,
-            mie_params: self.atmosphere.mie_params,
+            surface_pressure,
+            rayleigh_scale_height: given.rayleigh_scale_height,
+            mie_params: given
+                .aerosol
+                .unwrap_or_else(|| atmosphere::generic_aerosol(surface_pressure)),
         }
     }
 

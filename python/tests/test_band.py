@@ -228,7 +228,7 @@ def test_structured_matches_existing_rust_point_fixture(observer, direction, poi
         components=nsb.ComponentMask.ZODIACAL | nsb.ComponentMask.AIRGLOW,
     )
     out = nsb.NsbEvaluator().integrate_band_components(q, 300, 650)
-    expected = [0.1305605025, 0.1788348159]
+    expected = [0.1307134418, 0.1771540315]
     for component, value in zip(out.components, expected):
         assert component.integrated_photons_cm2_ns_sr == pytest.approx(value, abs=1e-10, rel=0)
     assert out.integrated_photons_cm2_ns_sr == pytest.approx(sum(expected), abs=2e-10, rel=0)

@@ -338,7 +338,8 @@ Construct profiles with
 When the name is known only at run time, `SiteProfile::from_toml(text)` reads the
 [site-profile file](../user-guide/observatory-customization.md#the-atmosphere-of-your-site)
 and `SiteProfile::custom(name, surface_pressure, aerosol, provenance)` takes the same
-values with their types. Both give a `SiteProfile<CustomSite>`.
+values with their types. The pressure and the aerosol are optional. Both functions give
+a `SiteProfile<CustomSite>`.
 The planning constructor validates finite altitude, physical atmospheric inputs
 (including pressure), and non-empty provenance, returning `Result`. Attach a
 profile through `NsbModelConfig::with_site_profile`, which type-erases internally;

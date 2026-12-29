@@ -333,6 +333,9 @@ mod tests {
     #[test]
     fn moonlight_does_not_change() {
         const REL_TOL: f64 = 1.0e-9;
+        let mut conditions = AtmosphericConditions::paranal_average();
+        conditions.mie_params.tau0 = OpticalDepths::new(0.05);
+        let air = AirColumn::shared(conditions).unwrap();
         let cases = [
             (
                 85.5,
@@ -361,7 +364,8 @@ mod tests {
         ];
         let mut worst: f64 = 0.0;
         for (phase, sep, z_moon, z_src, dist, expected) in cases {
-            let out = at_paranal(&geometry(phase, sep, z_moon, z_src, dist));
+            let geometry = geometry(phase, sep, z_moon, z_src, dist);
+            let out = scattered_moonlight(&geometry, &air).unwrap().light();
             let actuals = (
                 out.integrated.value(),
                 out.b_flux_s10.value(),

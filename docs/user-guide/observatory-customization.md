@@ -127,9 +127,8 @@ active catalog. Custom observatories default to `generic-clear-sky` unless
 
 ### The atmosphere of your site
 
-A second file gives the pressure and the aerosol. Airglow, starlight and the default
-moonlight model use them. The zodiacal light has its own published fit for Cerro
-Paranal and does not.
+A second file gives the pressure and the aerosol. Every component uses them, except
+Krisciunas & Schaefer moonlight, which has a fixed extinction.
 
 ```toml
 schema_version = 1
@@ -149,14 +148,19 @@ angstrom_exponent = 1.3
 | `name` | Name of the profile in the results | Lowercase letters, digits and single hyphens; not `generic-clear-sky` |
 | `provenance` | Where the values come from and which conditions they describe | Not empty |
 | `surface_pressure_hpa` | Pressure at the site, not reduced to sea level. Without it, NSB takes the average pressure at the height of the observer | 300–1100 |
+| `aerosol` | The three values below. Without this table, NSB takes the clean continental aerosol of Hess et al. (1998) above the height of that pressure | |
 | `aerosol.optical_depth` | Vertical optical depth τ₀ of the aerosol at `wavelength_nm` | 0–10 |
 | `aerosol.wavelength_nm` | Wavelength λ₀ of that optical depth | 300–2500 |
 | `aerosol.angstrom_exponent` | α in τ(λ) = τ₀ (λ / λ₀)^−α. It is positive when the aerosol dims the blue more than the red | −1 to 4 |
 
 The [AERONET](https://aeronet.gsfc.nasa.gov/) network publishes these aerosol values
-for many places. An unknown field, a missing one or a value outside its limits is an
-error. Results carry the name, the note and the values, so you can see which
-atmosphere produced them.
+for many places. Look for your own values if you plan with moonlight: at the CTAO sites,
+twice the aerosol makes a moonlit sky 17 % brighter and a dark one less than 1 % fainter.
+A place in a valley or on a high plain usually has more aerosol than the default, which
+only knows the height.
+
+An unknown field, a missing one or a value outside its limits is an error. Results carry
+the name, the note and the values, so you can see which atmosphere produced them.
 
 ```bash
 nsb point \

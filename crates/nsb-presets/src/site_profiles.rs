@@ -71,10 +71,23 @@ mod tests {
             south.calibration_status(),
             CalibrationStatus::PlanningPreset
         );
-        assert!(north
-            .atmosphere_provenance()
-            .contains("fixed planning pressure"));
-        assert!(south.atmosphere_provenance().contains("EL_PARANAL"));
+        for (profile, source, values) in [
+            (
+                north,
+                "Fruck et al. 2022",
+                "788 hPa; aerosol optical depth 0.03 at 532 nm",
+            ),
+            (
+                south,
+                "Patat et al. 2011",
+                "785 hPa; aerosol optical depth 0.02732 at 550 nm",
+            ),
+        ] {
+            let provenance = profile.atmosphere_provenance();
+            assert!(provenance.contains(source), "{provenance}");
+            assert!(provenance.contains(values), "{provenance}");
+            assert!(provenance.contains("not a calibration of the site"));
+        }
     }
 
     #[test]

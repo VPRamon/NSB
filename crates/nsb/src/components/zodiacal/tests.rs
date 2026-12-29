@@ -10,12 +10,13 @@ use super::spectrum::at_ground;
 use crate::components::sun::SunPosition;
 use crate::error::{NsbError, Result};
 use crate::evaluator::{Observer, Orientation, Sight, Target};
-use crate::site::{air_column::AirColumn, AtmosphericConditions};
+use crate::site::air_column::{AirColumn, VerticalDepths};
+use crate::site::AtmosphericConditions;
 use crate::spectra::{PhotonSpectrum, BAND};
 use crate::units::angular::{Degrees, Radians};
 use crate::units::radiometry::{S10s, S10s as S10};
 use siderust::catalogs::observatories;
-use siderust::qtty::{AstronomicalUnits, Nanometers, DEG};
+use siderust::qtty::{AstronomicalUnits, Nanometers, OpticalDepths, DEG};
 use std::sync::Arc;
 use tempoch::{Time, JD, TT, UTC};
 
@@ -39,6 +40,27 @@ fn toward(
 
 fn paranal_air() -> Arc<AirColumn> {
     AirColumn::shared(AtmosphericConditions::paranal_average()).unwrap()
+}
+
+/// The atmosphere for which Noll et al. (2012) fitted their factors: 744 hPa of air and the
+/// aerosol of their Eq. 4, which stops growing below 400 nm.
+fn air_of_noll() -> AirColumn {
+    let conditions = AtmosphericConditions::paranal_average();
+    let depths = VerticalDepths::new(|wavelength| {
+        let microns = wavelength / Nanometers::new(1000.0);
+        let magnitudes = if microns < 0.4 {
+            0.05
+        } else {
+            0.013 * microns.powf(-1.38)
+        };
+        let [molecules, _] = conditions.vertical_depths(wavelength);
+        let aerosol = 0.4 * std::f64::consts::LN_10 * magnitudes;
+        [molecules, OpticalDepths::new(aerosol)]
+    });
+    AirColumn {
+        conditions,
+        depths: depths.unwrap(),
+    }
 }
 
 fn sight(time: Time<UTC>, observer: Observer, target: Target) -> Sight {
@@ -224,11 +246,7 @@ fn published_noll_transmission(i0: f64, wavelength: f64) -> f64 {
 #[test]
 fn noll2012_extinction_matches_published_equations() {
     // Reference intensity is always at 500 nm.
-    // The fits have their own atmosphere. The air of the site does not matter.
-    let air = AirColumn::shared(AtmosphericConditions::generic_clear_sky(
-        observatories::MAUNA_KEA.geodetic(),
-    ))
-    .unwrap();
+    let air = air_of_noll();
     for i0 in [100.0, 10_f64.powf(2.25), 10_f64.powf(2.5), 60.0] {
         let input =
             crate::units::Quantity::<crate::units::WattPerSquareMeterSteradianMicrometer>::new(
@@ -296,7 +314,7 @@ fn at_the_zenith(beta: f64, delta_lambda: f64, sun_distance: f64) -> ZodiacalGeo
 /// Integrated radiance, B and V diagnostics, and radiance from 400 to 500 nm.
 fn outputs(geometry: &ZodiacalGeometry, extinction: ZodiacalExtinction) -> [f64; 4] {
     let spectrum = leinert1998(extinction)
-        .spectrum_of(geometry, &paranal_air())
+        .spectrum_of(geometry, &air_of_noll())
         .unwrap();
     let out = spectrum.light();
     let band = spectrum.between([400.0, 500.0].map(Nanometers::new));
@@ -507,16 +525,16 @@ fn regression_known_case_sgr_a_star_paranal() {
     // The Earth is 1.0087 au from the Sun, so the source is 2.0 % fainter than at 1 au.
     let integrated = out.integrated.value();
     assert!(
-        (integrated - 0.130_567_219_41).abs() <= 1.0e-10,
+        (integrated - 0.131_296_769_91).abs() <= 1.0e-10,
         "integrated={integrated:.17}"
     );
     assert!(
-        (out.b_flux_s10.value() - 133.638_150_97).abs() <= 1.0e-7,
+        (out.b_flux_s10.value() - 134.572_626_37).abs() <= 1.0e-7,
         "b={:.17}",
         out.b_flux_s10.value()
     );
     assert!(
-        (out.v_flux_s10.value() - 148.730_767_2).abs() <= 1.0e-7,
+        (out.v_flux_s10.value() - 149.449_852_4).abs() <= 1.0e-7,
         "v={:.17}",
         out.v_flux_s10.value()
     );

@@ -27,7 +27,7 @@ struct ProfileFile {
     name: String,
     provenance: String,
     surface_pressure_hpa: Option<f64>,
-    aerosol: Aerosol,
+    aerosol: Option<Aerosol>,
 }
 
 #[derive(Deserialize)]
@@ -41,8 +41,9 @@ struct Aerosol {
 impl SiteProfile<CustomSite> {
     /// Planning profile with a name given at run time.
     ///
-    /// Without a `surface_pressure`, it follows from the height of each observer, as in
-    /// the generic profile. The name has lowercase letters, digits and single hyphens.
+    /// What is not given is as in the generic profile: the `surface_pressure` follows from
+    /// the height of each observer, and the `aerosol` is the clean continental one at the
+    /// height of that pressure. The name has lowercase letters, digits and single hyphens.
     /// Values that no place on the ground has are errors, because they come from a wrong
     /// unit or sign: a pressure outside 300–1100 hPa, an optical depth outside 0–10, a
     /// reference wavelength outside 300–2500 nm, or an Ångström exponent (minus
@@ -50,10 +51,10 @@ impl SiteProfile<CustomSite> {
     pub fn custom(
         name: impl Into<String>,
         surface_pressure: Option<Hectopascals>,
-        aerosol: MieParams,
+        aerosol: impl Into<Option<MieParams>>,
         provenance: impl Into<String>,
     ) -> Result<Self> {
-        let (name, provenance) = (name.into(), provenance.into());
+        let (name, aerosol, provenance) = (name.into(), aerosol.into(), provenance.into());
         if !is_stable_identifier(&name) || name == GenericClearSky::NAME {
             return Err(NsbError::OutOfRange(format!(
                 "site-profile name {name:?} must have lowercase letters, digits and single hyphens, and must not be {:?}",
@@ -68,10 +69,23 @@ impl SiteProfile<CustomSite> {
             }
             None => "surface pressure from the height of the observer".to_owned(),
         };
-        let (depth, wavelength) = (aerosol.tau0.value(), aerosol.lambda_ref.value());
-        in_range("aerosol optical depth", depth, 0.0, 10.0)?;
-        in_range("aerosol wavelength in nm", wavelength, 300.0, 2500.0)?;
-        in_range("Ångström exponent", -aerosol.alpha, -1.0, 4.0)?;
+        let particles = match aerosol {
+            Some(MieParams {
+                tau0,
+                alpha,
+                lambda_ref,
+            }) => {
+                let (depth, wavelength) = (tau0.value(), lambda_ref.value());
+                in_range("aerosol optical depth", depth, 0.0, 10.0)?;
+                in_range("aerosol wavelength in nm", wavelength, 300.0, 2500.0)?;
+                in_range("Ångström exponent", -alpha, -1.0, 4.0)?;
+                format!(
+                    "aerosol optical depth {depth} at {wavelength} nm, Ångström exponent {}",
+                    -alpha
+                )
+            }
+            None => "clean continental aerosol at the height of that pressure".to_owned(),
+        };
         Ok(Self::from_config(SiteProfileConfig {
             airglow_profile: None,
             name,
@@ -80,21 +94,18 @@ impl SiteProfile<CustomSite> {
             atmosphere: ProfileAtmosphere {
                 surface_pressure,
                 rayleigh_scale_height: DEFAULT_SCALE_HEIGHT,
-                mie_params: aerosol,
+                aerosol,
             },
-            atmosphere_provenance: format!(
-                "{provenance} [{pressure}; aerosol optical depth {depth} at {wavelength} nm, Ångström exponent {}]",
-                -aerosol.alpha
-            ),
+            atmosphere_provenance: format!("{provenance} [{pressure}; {particles}]"),
             airglow: AirglowSiteCalibration::skycalc_neutral(),
         }))
     }
 
     /// Read a planning profile from the text of a TOML file.
     ///
-    /// `surface_pressure_hpa` is optional. The other values are required, and
-    /// [`custom`](Self::custom) gives their limits. The optical depth of the aerosol goes
-    /// as (λ / `wavelength_nm`)^−`angstrom_exponent`.
+    /// `surface_pressure_hpa` and the table `aerosol` are optional, and
+    /// [`custom`](Self::custom) says what replaces them and which limits the values have.
+    /// The optical depth of the aerosol goes as (λ / `wavelength_nm`)^−`angstrom_exponent`.
     ///
     /// ```
     /// use nsb::{NsbModelConfig, SiteProfile};
@@ -131,11 +142,11 @@ impl SiteProfile<CustomSite> {
         Self::custom(
             file.name,
             file.surface_pressure_hpa.map(Hectopascals::new),
-            MieParams {
-                tau0: OpticalDepths::new(file.aerosol.optical_depth),
-                alpha: -file.aerosol.angstrom_exponent,
-                lambda_ref: Nanometers::new(file.aerosol.wavelength_nm),
-            },
+            file.aerosol.map(|aerosol| MieParams {
+                tau0: OpticalDepths::new(aerosol.optical_depth),
+                alpha: -aerosol.angstrom_exponent,
+                lambda_ref: Nanometers::new(aerosol.wavelength_nm),
+            }),
             file.provenance,
         )
     }
@@ -224,17 +235,38 @@ mod tests {
     }
 
     #[test]
-    fn the_ctao_files_keep_the_values_of_siderust() {
+    fn without_an_aerosol_it_is_the_generic_one() {
+        let (pressure_only, _) = FILE.split_once("[aerosol]").unwrap();
+        let pressure = Hectopascals::new(1009.5);
+        assert_eq!(
+            atmosphere(pressure_only, 2_000.0),
+            AtmosphericConditions::clear_sky_with_pressure(pressure).unwrap()
+        );
+        assert_eq!(
+            SiteProfile::from_toml(pressure_only)
+                .unwrap()
+                .atmosphere_provenance(),
+            "Barometer and sun photometer, clear nights. [surface pressure 1009.5 hPa; clean \
+             continental aerosol at the height of that pressure]"
+        );
+        let neither = pressure_only.replace("surface_pressure_hpa = 1009.5", "");
+        let generic = AtmosphericConditions::generic_clear_sky(observer(2_000.0));
+        assert_eq!(atmosphere(&neither, 2_000.0), generic);
+    }
+
+    #[test]
+    fn the_aerosol_of_the_ctao_files_is_the_published_one() {
+        // Patat et al. (2011) for Paranal and Fruck et al. (2022) for La Palma.
         let south = include_str!("../../site-profiles/ctao-south-planning.toml");
-        assert_eq!(
-            atmosphere(south, 0.0),
-            AtmosphericConditions::paranal_average()
-        );
         let north = include_str!("../../site-profiles/ctao-north-planning.toml");
-        assert_eq!(
-            atmosphere(north, 0.0),
-            AtmosphericConditions::clear_sky_with_pressure(Hectopascals::new(770.0)).unwrap()
-        );
+        let paranal = AtmosphericConditions::paranal_average();
+        for wavelength in [350.0, 500.0, 650.0].map(Nanometers::new) {
+            let [_, published] = paranal.vertical_depths(wavelength);
+            let [_, ours] = atmosphere(south, 0.0).vertical_depths(wavelength);
+            assert!((ours / published - 1.0).abs() < 1.0e-3);
+        }
+        let [_, laser] = atmosphere(north, 0.0).vertical_depths(Nanometers::new(532.0));
+        assert_eq!(laser.value(), 0.03);
     }
 
     #[test]

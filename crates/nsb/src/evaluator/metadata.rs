@@ -135,34 +135,38 @@ pub(super) fn component_status_for_site_profile(
 pub(super) fn zodiacal_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
     let config = evaluator.config();
     let (model, site_profile) = (config.zodiacal_model(), config.site_profile());
-    let (propagation, validated_domain): (Cow<'static, str>, _) = match model {
-        ZodiacalModel::Leinert1998 => match config.zodiacal_extinction() {
+    let extinction = config.zodiacal_extinction();
+    let (treatment, validated_domain) = match model {
+        ZodiacalModel::Leinert1998 => match extinction {
             ZodiacalExtinction::None => (
-                "atmospheric propagation none".into(),
+                "",
                 "ground-observer Leinert table geometry with horizon gating; no atmospheric attenuation applied",
             ),
             ZodiacalExtinction::Noll2012Approx => (
-                "atmospheric propagation noll-2012-approximation (Noll+2012 approximate extinction)"
-                    .into(),
-                "ground-observer Leinert table geometry with horizon gating plus generic Noll-style clear-sky attenuation",
+                " (Noll+2012 approximate extinction)",
+                "ground-observer Leinert table geometry with horizon gating plus the effective extinction that Noll+2012 fitted for Cerro Paranal, with the optical depths of the site profile; no ozone absorption; the site profile does not calibrate the zodiacal light",
             ),
             ZodiacalExtinction::DirectRayleighMie => (
-                format!(
-                    "atmospheric propagation direct-rayleigh-mie (Young+1994 airmass); site profile {}; atmosphere: {}",
-                    site_profile.name(),
-                    site_profile.atmosphere_provenance()
-                )
-                .into(),
+                " (Young+1994 airmass)",
                 "ground-observer Leinert table geometry with horizon gating plus direct Rayleigh and aerosol transmission; too faint, because the light scattered into the view is not added; no ozone absorption; the site profile does not calibrate the zodiacal light",
             ),
         },
+    };
+    let air = match extinction {
+        ZodiacalExtinction::None => String::new(),
+        _ => format!(
+            "; site profile {}; atmosphere: {}",
+            site_profile.name(),
+            site_profile.atmosphere_provenance()
+        ),
     };
 
     NsbComponentMetadata {
         status: ComponentCalibrationStatus::GenericClearSky,
         provenance: Cow::Owned(format!(
-            "scientific model {}; Levasseur-Regourd+1980 and Leinert+1998 zodiacal S10 tables; Leinert+1981 r^-2.3 Earth-Sun distance scaling; bundled solar spectrum; {propagation}",
-            model.as_str()
+            "scientific model {}; Levasseur-Regourd+1980 and Leinert+1998 zodiacal S10 tables; Leinert+1981 r^-2.3 Earth-Sun distance scaling; bundled solar spectrum; atmospheric propagation {}{treatment}{air}",
+            model.as_str(),
+            extinction.as_str()
         )),
         validated_domain: validated_domain.into(),
         band_diagnostic: BandDiagnostic::MONOCHROMATIC_S10_PROXY,

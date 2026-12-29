@@ -3,13 +3,14 @@
 schema_version = 1
 name = "ctao-south-planning"
 provenance = """
-CTAO-South planning preset: Paranal-like atmosphere from Siderust \
-AtmosphereProfile::EL_PARANAL used as a planning assumption. This is not yet a \
-dedicated CTA-S aerosol calibration and does not identify the observer as Paranal."""
-surface_pressure_hpa = 744.0
+CTAO-South planning preset. Pressure at 2,185 m from the atmospheric profile of the CTAO \
+simulation models v0.20.0 (OBS-South, version 1.0.0). Aerosol measured at Cerro Paranal, \
+450 m higher, from October 2008 to March 2009 (Patat et al. 2011, A&A 527, A91). This is \
+not a calibration of the site."""
+surface_pressure_hpa = 785.0
 
-# `MieParams::PARANAL` of Siderust.
+# 0.013 mag per airmass at 1 um with this exponent.
 [aerosol]
-optical_depth = 0.05
+optical_depth = 0.02732
 wavelength_nm = 550.0
 angstrom_exponent = 1.38
