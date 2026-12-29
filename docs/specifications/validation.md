@@ -26,6 +26,7 @@ observations, and sanity envelopes. A broad envelope is not external validation.
 | Experimental starlight | synthetic contrast and HEALPix completeness | proxy radiance plus S10 diagnostics | deterministic | Implementation error only; no science claim |
 | Validated external starlight admission | caller map plus TOML sidecar | declared calibrated integrated band plus B/V diagnostics | exact integrity/header checks; plane/pole >= 1; seam jump <= 1; declared flux tolerance | Implementation error or rejected caller evidence |
 | Jones spectral fixture | Jones-model regression rows | 300–650 nm | 20% fixture tolerance | Data limitation/regression |
+| Twilight | zenith brightness of Patat et al. (2006) in U, B, V and R, Sun from −11° to −15°; level at −12° of Yoachim et al. (2016) | mag arcsec⁻² | 0.2 mag; 0.13 mag | Model choice; the first is the data behind the model |
 | Solar spectrum | CALSPEC solar reference spectrum (Colina et al. 1996), pinned by checksum; Leinert et al. (1998), Table 19 | W m^-2 nm^-1, 300–650 nm | exact regeneration; input/output checksums and redistribution terms; zodiacal radiance of Table 19 within 5 % | Implementation, provenance or licensing error |
 | CTAO-N/S | explicit assumptions only | atmosphere and airglow profile | none | Data limitation |
 

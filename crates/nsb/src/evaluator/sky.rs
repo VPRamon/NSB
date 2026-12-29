@@ -4,7 +4,7 @@
 
 use super::metadata::{
     airglow_metadata, moonlight_metadata, starlight_band_metadata, starlight_metadata,
-    zodiacal_metadata,
+    twilight_metadata, zodiacal_metadata,
 };
 use super::target::{validate_observer, validate_target_direction, TargetDirection};
 use super::types::{ComponentMask, NsbComponent, NsbResult, Observer};
@@ -16,6 +16,7 @@ use crate::components::airglow::{
 use crate::components::moonlight::{Moon, MoonlightSky};
 use crate::components::starlight::StarlightSky;
 use crate::components::sun::SunPosition;
+use crate::components::twilight::{self, TwilightSky};
 use crate::error::Result;
 use crate::site::air_column::AirColumn;
 use crate::solar_activity::{resolve_at, ResolvedSolarActivity};
@@ -59,6 +60,7 @@ pub struct Sky {
     starlight: Option<StarlightSky>,
     airglow: Option<AirglowSky>,
     moonlight: Option<MoonlightSky>,
+    twilight: Option<TwilightSky>,
 }
 
 /// Airglow over one place at one instant.
@@ -84,7 +86,8 @@ impl NsbEvaluator {
     ///
     /// # Errors
     /// Fails when the observer is not finite, the time is beyond the UT1 predictions or a
-    /// selected component has no data to work with.
+    /// selected component has no data to work with. [`ComponentMask::TWILIGHT`] also needs
+    /// the Sun low enough.
     pub fn sky(
         &self,
         observer: Observer,
@@ -116,6 +119,10 @@ impl NsbEvaluator {
             let moon = Moon::at(jd, &orientation, *sun);
             self.config().moonlight_model().sky(moon, air.conditions)
         });
+        let twilight = has(ComponentMask::TWILIGHT).then(|| {
+            let pressure = air.conditions.surface_pressure;
+            TwilightSky::new(sun.seen_from(&orientation), pressure)
+        });
         Ok(Sky {
             evaluator: self.clone(),
             time,
@@ -124,6 +131,7 @@ impl NsbEvaluator {
             starlight: starlight.transpose()?,
             airglow: airglow.transpose()?,
             moonlight: moonlight.transpose()?,
+            twilight: twilight.transpose()?,
             orientation,
             air,
         })
@@ -154,6 +162,9 @@ impl Sky {
         if let Some(moonlight) = &self.moonlight {
             total += moonlight.light(sight.direction)?.integrated;
         }
+        if let Some(twilight) = &self.twilight {
+            total += twilight.between(sight.direction, BAND)?;
+        }
         Ok(total)
     }
 
@@ -169,6 +180,7 @@ impl Sky {
             self.starlight(sight)?,
             self.airglow(sight)?,
             self.moonlight(sight)?,
+            self.twilight(sight)?,
         ];
         Ok(NsbResult::of(components.into_iter().flatten().collect()))
     }
@@ -238,6 +250,18 @@ impl Sky {
         Ok(Some(NsbComponent::new("moon", light, metadata)))
     }
 
+    fn twilight(&self, sight: Sight) -> Result<Option<NsbComponent>> {
+        let Some(twilight) = &self.twilight else {
+            return Ok(None);
+        };
+        let light = twilight.light(sight.direction)?;
+        let metadata = twilight_metadata(&self.evaluator, self.observer());
+        Ok(Some(NsbComponent {
+            relative_uncertainty: Some(twilight::RELATIVE_UNCERTAINTY),
+            ..NsbComponent::new("twilight", light, metadata)
+        }))
+    }
+
     /// Radiance between two wavelengths, as [`NsbEvaluator::integrate_band`] gives it.
     ///
     /// # Errors
@@ -264,7 +288,8 @@ impl Sky {
         upper: Nanometers,
     ) -> Result<RestrictedBandResult> {
         let sight = self.sight(target)?;
-        let [zodiacal, starlight, airglow, moonlight] = self.between(sight, lower, upper)?;
+        let [zodiacal, starlight, airglow, moonlight, twilight] =
+            self.between(sight, lower, upper)?;
         let evaluator = &self.evaluator;
         let part = |name, integrated, metadata| RestrictedBandComponent {
             name,
@@ -285,6 +310,10 @@ impl Sky {
                 let metadata = moonlight_metadata(evaluator, self.observer());
                 part("moon", light, metadata)
             }),
+            twilight.map(|light| {
+                let metadata = twilight_metadata(evaluator, self.observer());
+                part("twilight", light, metadata)
+            }),
         ];
         let components: Vec<_> = parts.into_iter().flatten().collect();
         Ok(RestrictedBandResult {
@@ -295,13 +324,13 @@ impl Sky {
         })
     }
 
-    /// Zodiacal light, starlight, airglow and moonlight between two wavelengths.
+    /// Zodiacal light, starlight, airglow, moonlight and twilight between two wavelengths.
     fn between(
         &self,
         sight: Sight,
         lower: Nanometers,
         upper: Nanometers,
-    ) -> Result<[Option<BandPhotonRadiance>; 4]> {
+    ) -> Result<[Option<BandPhotonRadiance>; 5]> {
         validate_band(lower, upper)?;
         let band = [lower, upper];
         let zodiacal = |sun| {
@@ -316,11 +345,13 @@ impl Sky {
             model.compute_band(*now, sight.direction.alt(), band)
         };
         let moonlight = |moonlight: &MoonlightSky| moonlight.between(sight.direction, band);
+        let twilight = |twilight: &TwilightSky| twilight.between(sight.direction, band);
         Ok([
             self.zodiacal.map(zodiacal).transpose()?,
             self.starlight.as_ref().map(starlight).transpose()?,
             self.airglow.as_ref().map(airglow).transpose()?,
             self.moonlight.as_ref().map(moonlight).transpose()?,
+            self.twilight.as_ref().map(twilight).transpose()?,
         ])
     }
 
@@ -381,7 +412,7 @@ mod tests {
         let (lower, upper) = (Nanometers::new(401.5), Nanometers::new(480.0));
         for config in configurations {
             let evaluator = NsbEvaluator::with_config(config).unwrap();
-            for components in [1, 2, 4, 8, 15].map(ComponentMask::from_bits_truncate) {
+            for components in [1, 2, 4, 8, 16, 31].map(ComponentMask::from_bits_truncate) {
                 let sky = evaluator.sky(site, time, components).unwrap();
                 shared_by_threads(&sky);
                 assert!(format!("{sky:?}").starts_with("Sky {"));

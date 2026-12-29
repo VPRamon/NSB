@@ -15,6 +15,7 @@ reported contributors:
 
 ```text
 total NSB = zodiacal light + integrated starlight + airglow + scattered moonlight
+            [+ twilight]
 ```
 
 Each component has different dependencies on direction, time, atmosphere, and
@@ -32,6 +33,7 @@ defaults with deliberate partial sums.
 | Integrated starlight | Unresolved stellar flux represented by a Galactic HEALPix product | Galactic direction, altitude, atmosphere, and the selected map/manifest | Bundled validated production map, validated external map, or explicit experimental map/seed, with approximate atmospheric propagation | Included in `all` only when a production asset is embedded |
 | Airglow | Emission from the upper atmosphere | Season, time within the night, solar activity, zenith angle, observer altitude, geometry/profile, site profile | Empirical continuum with temporal and solar terms, selectable emitting-volume geometry, and independent Noll attenuation | Included in `all` |
 | Moonlight | Lunar light scattered by the atmosphere | Moon phase and geometry, target separation, atmosphere, wavelength | Jones et al. (2013) spectral model or KS91 analytic V-band reference | Included in `all` |
+| Twilight | Sunlight scattered by the atmosphere after dusk and before dawn | Altitude and azimuth of the Sun, target direction, pressure, wavelength | Empirical model of Patat et al. (2006) and Yoachim et al. (2016) | Opt-in: `all,twilight` |
 
 ## Zodiacal light
 
@@ -159,6 +161,21 @@ Atmospheric assumptions are selected through the model site profile. The Jones
 implementation and its validation limits are documented in
 [Jones 2013 moonlight](../nsb_components/moonlight/jones2013-validation.md).
 
+## Twilight
+
+The other components do not know whether the Sun has just set. Add twilight to observe
+while the Sun is between 11° and 18° below the horizon, or to let the brightness of the sky
+decide when the night starts:
+
+```bash
+--components all,twilight
+```
+
+It needs the Sun at −11° or lower and a target 24° above the horizon or higher. A point
+outside those limits is an error, because the sky is not dark there. A window search leaves
+out the times when the Sun is higher, and rejects a threshold that could accept them. See
+[Twilight](../nsb_components/twilight/README.md) for the model and its uncertainty.
+
 ## Meaning of `all`
 
 `ComponentMask::ALL`, `ComponentMask::DEFAULT`, and CLI `--components all` are
@@ -169,6 +186,8 @@ the same production-safe composition.
 - With an embedded validated production starlight asset, `all` also contains
   starlight.
 - There is no bundled experimental starlight fallback in `all`.
+- Twilight is never in `all`. Name it: `all,twilight`, or
+  `ComponentMask::ALL | ComponentMask::TWILIGHT`.
 
 Downstream systems should record the returned model version and component list
 instead of assuming that `all` always expands to a fixed number of components.

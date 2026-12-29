@@ -58,7 +58,8 @@ wavelength-resolved spectra, while their B/V fields still use central samples.
 ## Component uncertainty
 
 Airglow exposes relative one-sigma uncertainty when the empirical temporal and
-spectral tables support it. Zodiacal, moonlight, and starlight currently expose
+spectral tables support it. Twilight exposes 0.3, the difference between its published
+model and the images behind it. Zodiacal, moonlight, and starlight currently expose
 `None`; consumers must propagate maturity and provenance instead of interpreting
 missing uncertainty as zero.
 

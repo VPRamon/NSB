@@ -10,6 +10,7 @@ use super::types::{
 };
 use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
 use crate::components::moonlight::Moon;
+use crate::components::twilight::TwilightSky;
 use crate::error::Result;
 use crate::evaluator::{ComponentMask, NsbEvaluator};
 use crate::spectra::BAND;
@@ -68,6 +69,11 @@ pub(crate) fn evaluate_integrated(
     if let Some(moonlight) = &prepared.moonlight {
         let moon = Moon::from_positions(&orientation, prepared.ephemeris.moon(mjd_tt), *sun);
         total += moonlight.sky(moon)?.light(sight.direction)?.integrated;
+    }
+    if prepared.components.contains(ComponentMask::TWILIGHT) {
+        let pressure = prepared.air.conditions.surface_pressure;
+        let sky = TwilightSky::new(sun.seen_from(&orientation), pressure)?;
+        total += sky.between(sight.direction, BAND)?;
     }
 
     Ok(total)

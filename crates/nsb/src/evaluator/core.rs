@@ -3,7 +3,7 @@
 //! Evaluator construction and the public point-evaluation facade.
 
 use super::metadata::{
-    airglow_metadata, moonlight_metadata, starlight_metadata, zodiacal_metadata,
+    airglow_metadata, moonlight_metadata, starlight_metadata, twilight_metadata, zodiacal_metadata,
 };
 use super::orientation::Orientation;
 use super::sky::Sky;
@@ -104,6 +104,9 @@ impl NsbEvaluator {
         }
         if components.contains(ComponentMask::MOON) {
             describe("moon", moonlight_metadata(self, observer));
+        }
+        if components.contains(ComponentMask::TWILIGHT) {
+            describe("twilight", twilight_metadata(self, observer));
         }
         Ok(descriptions)
     }

@@ -26,9 +26,9 @@ fn point(document: &Value, case: &Value) -> Result<Value> {
     let target = &document["target"];
     let target: nsb::Target =
         direction::ICRS::new(number(target, "ra")? * DEG, number(target, "dec")? * DEG).to_frame();
+    let time = case.get("time").unwrap_or(&document["time"]);
     let time = Time::<UTC>::from_chrono(
-        DateTime::parse_from_rfc3339(document["time"].as_str().ok_or("missing time")?)?
-            .with_timezone(&Utc),
+        DateTime::parse_from_rfc3339(time.as_str().ok_or("missing time")?)?.with_timezone(&Utc),
     );
     let mut mask = ComponentMask::empty();
     for name in case["components"].as_array().ok_or("missing components")? {
@@ -37,6 +37,7 @@ fn point(document: &Value, case: &Value) -> Result<Value> {
             Some("starlight") => ComponentMask::STARLIGHT,
             Some("airglow") => ComponentMask::AIRGLOW,
             Some("moon") => ComponentMask::MOON,
+            Some("twilight") => ComponentMask::TWILIGHT,
             _ => return Err("unsupported fixture component".into()),
         };
     }

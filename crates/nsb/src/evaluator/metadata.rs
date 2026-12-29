@@ -466,3 +466,25 @@ pub(super) fn moonlight_metadata(
         }
     }
 }
+
+pub(super) fn twilight_metadata(
+    evaluator: &NsbEvaluator,
+    observer: Observer,
+) -> NsbComponentMetadata {
+    let site_profile = evaluator.config().site_profile();
+    let pressure = site_profile.atmosphere_at(observer).surface_pressure;
+    NsbComponentMetadata {
+        status: ComponentCalibrationStatus::Experimental,
+        provenance: Cow::Owned(format!(
+            "scientific model patat-2006-yoachim-2016; zenith twilight of Patat+2006 at Paranal in U, B, V and R, minus the dark sky of Patat 2003; decay with the altitude of the Sun, airmass and azimuth of Yoachim+2016; bundled solar spectrum with the magnitudes of Bessell+1998; proportional to the surface pressure, here {:.0} hPa",
+            pressure.value()
+        )),
+        validated_domain: "Sun at least 11 deg below the horizon and target at least 24 deg above it, an error elsewhere; measured in northern Chile down to a Sun at -15 deg at the zenith and -20 deg over the sky, and extrapolated below; no ozone, so too bright below 350 nm; aerosol and ozone of the site do not change it".into(),
+        band_diagnostic: BandDiagnostic::MONOCHROMATIC_S10_PROXY,
+        airglow_selection: None,
+        airglow_evaluation: None,
+        solar_activity: None,
+        oxygen_f107_domain: None,
+        airglow_geometry: None,
+    }
+}

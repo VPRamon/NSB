@@ -19,6 +19,7 @@ site calibration are separate axes.
 | Airglow explicit continuum (`ParanalPalaceV1`) | Generic/planning | Paranal-derived unresolved continuum with broader geometric coverage; custom validated vertical profiles require explicit continuum selection | Planning only |
 | Jones 2013 moonlight | Generic/planning | Spectral computation and deterministic regression cases | Planning only |
 | KS91 moonlight | Published reference | Approximate Johnson-V analytic benchmark | Reference-model use |
+| Twilight | Experimental | Sun at −11° or lower and target 24° above the horizon or higher. Reproduces the Paranal measurements behind it within 0.17 mag. No comparison with another site | Planning / experimental only |
 | CTAO-N and CTAO-S | Planning preset | Explicit pressure/aerosol/airglow assumptions selected as a site profile, independently of observatory identity | No calibrated-site claim |
 | Bundled Starlight | Approved compact production product | Exact 300–650 nm map and sidecar admitted through the production registry under an explicit checksum-bound conditional redistribution approval | Only the sidecar/evidence-supported domain; registration is not new calibration |
 | Default Starlight propagation (`SolarShapeFirstOrder`) | Generic clear sky | Independent numerical quadrature and layered-solver comparison; no observational validation | Planning only; an evaluated component is labelled generic clear sky even when its map is a production product |

@@ -5,8 +5,11 @@
 use super::ephemeris::WindowEphemeris;
 use super::types::{PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery};
 use crate::components::airglow;
+use crate::components::twilight::{self, TwilightSky};
 use crate::error::{NsbError, Result};
-use crate::evaluator::{ComponentMask, NsbEvaluator, TargetDirection};
+use crate::evaluator::{ComponentMask, HorizontalTarget, NsbEvaluator, TargetDirection};
+use crate::spectra::BAND;
+use crate::units::angular::Degrees;
 use siderust::time::{intersect_periods, Interval as TimePeriod, ModifiedJulianDate};
 use std::sync::Arc;
 
@@ -41,16 +44,15 @@ pub(crate) fn prepare_site_context(
 ) -> Result<SiteWindowContext> {
     let time_data = tempoch::time_data_status();
     let ephemeris = WindowEphemeris::new(tt_window, query.observer, query.components);
-    let sun_filter_periods = match query.sun_altitude_ceiling {
+    let sun_altitude_ceiling = sun_ceiling(query);
+    let sun_filter_periods = match sun_altitude_ceiling {
         Some(ceiling) => ephemeris.sun_below(ceiling),
         None => vec![tt_window],
     };
     let uses_airglow = query.components.contains(ComponentMask::AIRGLOW);
     // Under a low enough ceiling there is airglow whenever the search looks.
     let needs_nights = uses_airglow
-        && query
-            .sun_altitude_ceiling
-            .is_none_or(|ceiling| ceiling > airglow::temporal::HIGHEST_SUN);
+        && sun_altitude_ceiling.is_none_or(|ceiling| ceiling > airglow::temporal::HIGHEST_SUN);
     let night_periods = needs_nights.then(|| ephemeris.sun_below(airglow::temporal::HIGHEST_SUN));
     let uses_moonlight = query.components.contains(ComponentMask::MOON);
     let moon_visible_periods = uses_moonlight.then(|| ephemeris.moon_up());
@@ -123,6 +125,7 @@ pub(crate) fn prepare_target_threshold(
     context: &SiteWindowContext,
     query: &ThresholdQuery,
 ) -> Result<PreparedThresholdQuery> {
+    validate_twilight_threshold(evaluator, query)?;
     let starlight = prepare_starlight(evaluator, query)?;
     let target_visible_periods = target_visible_periods(query, context);
     let candidate_windows =
@@ -143,6 +146,43 @@ pub(crate) fn prepare_target_threshold(
         moon_visible_periods: context.moon_visible_periods.clone(),
     };
     Ok(prepared)
+}
+
+/// The search only looks when the Sun is below this.
+///
+/// With a higher Sun, twilight is brighter than every threshold that
+/// [`validate_twilight_threshold`] accepts.
+fn sun_ceiling(query: &ThresholdQuery) -> Option<Degrees> {
+    let ceiling = query.sun_altitude_ceiling;
+    if !query.components.contains(ComponentMask::TWILIGHT) {
+        return ceiling;
+    }
+    let highest = twilight::HIGHEST_SUN;
+    Some(ceiling.map_or(highest, |ceiling| ceiling.min(highest)))
+}
+
+/// A search with twilight leaves out the times when the Sun is too high for the model.
+///
+/// That is right while the darkest direction, the zenith, is above the threshold when the
+/// model ends: the sky only gets brighter as the Sun rises.
+fn validate_twilight_threshold(evaluator: &NsbEvaluator, query: &ThresholdQuery) -> Result<()> {
+    let ceiling = query.sun_altitude_ceiling;
+    if sun_ceiling(query) == ceiling {
+        return Ok(());
+    }
+    let highest = twilight::HIGHEST_SUN;
+    let site = evaluator.config().site_profile();
+    let pressure = site.atmosphere_at(query.observer).surface_pressure;
+    let towards = |altitude: Degrees| HorizontalTarget::new(altitude, Degrees::new(0.0));
+    let darkest = TwilightSky::new(towards(highest), pressure)?;
+    if query.threshold < darkest.between(towards(Degrees::new(90.0)), BAND)? {
+        return Ok(());
+    }
+    Err(NsbError::OutOfRange(format!(
+        "the threshold may accept a sky with the Sun less than {}° below the horizon, where there is no twilight model; use a lower threshold or a Sun-altitude ceiling of {}° or less",
+        -highest.value(),
+        highest.value()
+    )))
 }
 
 fn prepare_starlight(

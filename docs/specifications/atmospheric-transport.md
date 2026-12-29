@@ -76,7 +76,7 @@ substitute is added. The public module is `nsb::transport` (not
 | --- | --- | --- |
 | `TopOfAtmosphere` | Zodiacal, starlight, future DGL | Yes |
 | `AtmosphericEmission` | Airglow | No (direct path rejected) |
-| `PreScatteredAtmosphere` | Jones / KS91 moonlight | No (direct path rejected) |
+| `PreScatteredAtmosphere` | Jones / KS91 moonlight, twilight | No (direct path rejected) |
 
 Identity transport accepts every origin (no atmosphere is applied).
 
@@ -87,6 +87,7 @@ Identity transport accepts every origin (no atmosphere is applied).
 | Zodiacal | **Opt-in** | `ZodiacalExtinction::DirectRayleighMie` applies `TransportModel::direct_rayleigh_mie` with the atmosphere of the site profile. The default is still `Noll2012Approx` ([comparison](../nsb_components/zodiacal/README.md#atmospheric-propagation)) |
 | Starlight | **No** (generic transport is not used) | Admitted HEALPix product unchanged. `StarlightExtinction::{None,SolarShapeFirstOrder}` applies component-specific band-averaged propagation; band-integrated radiance is **not** a public monochromatic transport input |
 | Moonlight | **No** | Jones/KS91 retain validated embedded scattering |
+| Twilight | **No** | Measured from the ground, so the scattering is in the data |
 | Airglow | **No** | Retains Noll in-atmosphere scattering and emitting-volume geometry |
 
 ## Metadata

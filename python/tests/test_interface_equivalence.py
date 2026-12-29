@@ -25,6 +25,10 @@ def zodiacal_extinction(document, case):
     return case.get("zodiacal_extinction", document["model"]["zodiacal_extinction"])
 
 
+def observing_time(document, case):
+    return case.get("time", document["time"])
+
+
 def python_result(document, case):
     import nsb
     import siderust
@@ -45,7 +49,7 @@ def python_result(document, case):
     observer, target = document["observer"], document["target"]
     query = nsb.PointQuery(
         siderust.Observer(observer["lon"], observer["lat"], observer["height"]),
-        datetime.fromisoformat(document["time"].replace("Z", "+00:00")),
+        datetime.fromisoformat(observing_time(document, case).replace("Z", "+00:00")),
         ICRS(ra_deg=target["ra"], dec_deg=target["dec"]), components=mask)
     result = evaluator.evaluate(query)
     return {"id": case["id"], "total": result.integrated_photons_cm2_ns_sr,
@@ -60,15 +64,13 @@ def cli_arguments(binary, document, case, folder):
     if "site_profile_toml" in case:
         profile = str(folder / "site-profile.toml")
         Path(profile).write_text(case["site_profile_toml"])
-    return [binary, "--format", "json", "point", "--time", document["time"],
+    return [binary, "--format", "json", "point", "--time", observing_time(document, case),
             "--lon", str(observer["lon"]), "--lat", str(observer["lat"]),
             "--height", str(observer["height"]), "--ra", str(target["ra"]),
             "--dec", str(target["dec"]), "--components", ",".join(case["components"]),
             "--site-profile", profile, "--airglow-model", "paranal-palace-v1",
             "--solar-radio-flux-sfu", str(case["sfu"]), "--moonlight-model", "jones2013",
             "--zodiacal-extinction", zodiacal_extinction(document, case)]
-
-
 
 
 def close(a, b):

@@ -115,6 +115,9 @@ that composition only when a validated production map is embedded. The
 frozen candidate remains repository evidence; packages contain the approved
 compact binary and sidecar, with all scientific f64 values preserved.
 
+`ComponentMask::TWILIGHT` is opt-in. Add it to observe while the Sun is between 11° and 18°
+below the horizon, or to let the brightness of the sky decide when the night starts.
+
 Observatory coordinates and scientific site assumptions are separate. The core
 crate exposes generic typed site profiles; CTAO North/South planning presets
 belong to application layers and are not site-calibration claims.

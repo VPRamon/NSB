@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Which sources of light are added up.
 //!
-//! The default adds every source that NSB models. Leaving one out gives a partial sum on
+//! The default adds every source of a night sky. Twilight is opt-in, for observations with
+//! the Sun less than 18° below the horizon. Leaving a source out gives a partial sum on
 //! purpose: NSB never leaves one out by itself, it returns an error.
 
 use chrono::{DateTime, Utc};

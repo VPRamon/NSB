@@ -916,6 +916,7 @@ pub const nsb::ComponentMask::ALL: Self
 pub const nsb::ComponentMask::DEFAULT: Self
 pub const nsb::ComponentMask::MOON: Self
 pub const nsb::ComponentMask::STARLIGHT: Self
+pub const nsb::ComponentMask::TWILIGHT: Self
 pub const nsb::ComponentMask::ZODIACAL: Self
 impl nsb::ComponentMask
 pub const fn nsb::ComponentMask::all() -> Self

@@ -38,6 +38,9 @@ mod strict_tests;
 #[cfg(test)]
 #[path = "tests/fixtures.rs"]
 mod test_fixtures;
+#[cfg(test)]
+#[path = "tests/twilight_tests.rs"]
+mod twilight_tests;
 
 pub use types::{SiteWindowContext, ThresholdQuery, ThresholdQueryResult};
 

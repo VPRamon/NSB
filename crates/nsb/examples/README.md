@@ -22,10 +22,10 @@ CI runs those of the first table after every change and compiles the rest.
 They use the [recommended API](../../../docs/developer-guide/public-api.md#recommended-application-path)
 and the default models:
 
-- `ComponentMask::DEFAULT` adds every source of light that NSB models. If one of them
-  has no value for a query, the result is an error and not a smaller sum. Their
-  maturity differs: `NsbEvaluator::describe_components` gives it without evaluating
-  them.
+- `ComponentMask::DEFAULT` adds every source of light of a night after the end of
+  twilight. `ComponentMask::TWILIGHT` is added by name. If a selected source has no
+  value for a query, the result is an error and not a smaller sum. Their maturity
+  differs: `NsbEvaluator::describe_components` gives it without evaluating them.
 - The default airglow model is experimental and has no value below 30° of altitude.
   `AirglowModel::ParanalPalaceV1`, without oxygen lines, reaches the horizon. Name
   the model that you chose next to the result.

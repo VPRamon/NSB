@@ -29,7 +29,7 @@ bitflags::bitflags! {
     ///
     /// After the public API is frozen:
     ///
-    /// - newly introduced physical components (for example Twilight) are
+    /// - newly introduced physical components (for example [`Self::TWILIGHT`]) are
     ///   **opt-in** and must not be added silently to `DEFAULT` / `ALL` within
     ///   the same compatibility line merely because the Rust bitflag type can
     ///   accept a new bit;
@@ -50,6 +50,11 @@ bitflags::bitflags! {
         const AIRGLOW   = 0b0100;
         /// Atmospherically scattered moonlight component.
         const MOON      = 0b1000;
+        /// Sunlight scattered after dusk and before dawn. It is not in [`Self::DEFAULT`].
+        ///
+        /// It needs the Sun at least 11° below the horizon and a target at least 24° above
+        /// it. An evaluation fails elsewhere, because the sky is not dark there.
+        const TWILIGHT  = 0b1_0000;
 
         /// Frozen first-release default component composition.
         #[cfg(nsb_bundled_production_starlight)]

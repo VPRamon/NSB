@@ -627,6 +627,9 @@ fn component_names(mask: ComponentMask, config: &NsbModelConfig) -> Vec<&'static
     if mask.contains(ComponentMask::MOON) {
         names.push("moon");
     }
+    if mask.contains(ComponentMask::TWILIGHT) {
+        names.push("twilight");
+    }
     names
 }
 

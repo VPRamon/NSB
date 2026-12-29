@@ -303,7 +303,7 @@ Some scientific taxonomies are intentionally closed:
   airglow, moonlight, and starlight when a production map is bundled).
 - `ALL` is an **alias of that same frozen set**, not “every component the crate
   ever implements.”
-- Newly introduced physical components (for example Twilight, #159) are
+- Newly introduced physical components (`ComponentMask::TWILIGHT` is the first, #159) are
   **opt-in** after freeze. Adding a new bit must not silently change scientific
   results for callers that use `DEFAULT` / `ALL` / `PointQuery::new` defaults.
 - Intentional default-composition changes require an explicit model-contract /

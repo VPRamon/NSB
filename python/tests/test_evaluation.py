@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Vallés Puig, Ramon
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 import nsb
@@ -63,10 +63,27 @@ def test_config_component_selection_and_automatic_airglow(observer, direction, p
     assert metadata.airglow_resolved_model == "paranal-palace-oxygen-v1"
 
 
+def test_twilight_is_opt_in_and_fails_when_the_sky_is_brighter(observer, direction, evaluator):
+    evening = datetime(2023, 9, 4, 23, 20, tzinfo=timezone.utc)
+    mask = nsb.ComponentMask.AIRGLOW | nsb.ComponentMask.TWILIGHT
+    query = nsb.PointQuery(observer, evening, direction, components=mask)
+    airglow, twilight = evaluator.evaluate(query).components
+    assert (airglow.name, twilight.name) == ("airglow", "twilight")
+    assert twilight.integrated_photons_cm2_ns_sr > airglow.integrated_photons_cm2_ns_sr > 0
+    assert twilight.relative_uncertainty == 0.3
+    assert "patat-2006-yoachim-2016" in twilight.metadata.provenance
+
+    afternoon = evening - timedelta(hours=2)
+    query = nsb.PointQuery(observer, afternoon, direction, components=mask)
+    with pytest.raises(nsb.OutOfRangeError, match="twilight needs the Sun"):
+        evaluator.evaluate(query)
+
+
 def test_default_components_and_embedded_starlight(observer, direction, point_time):
     result = nsb.NsbEvaluator().evaluate(nsb.PointQuery(observer, point_time, direction))
     names = {component.name for component in result.components}
     assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15
+    assert not nsb.ComponentMask.ALL.contains(nsb.ComponentMask.TWILIGHT)
     assert names == {"starlight", "airglow", "moon", "zodiacal"}
     starlight = next(c for c in result.components if c.name == "starlight")
     assert starlight.integrated_photons_cm2_ns_sr > 0

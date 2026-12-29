@@ -33,6 +33,7 @@ explicitly; see [Atmospheric transport](atmospheric-transport.md).
 Zodiacal light is sunlight scattered by interplanetary dust. Airglow is
 atmospheric emission varying with season, time of night, solar activity, and
 viewing geometry. Moonlight is lunar light scattered in the atmosphere.
+Twilight is sunlight scattered in the atmosphere while the Sun is below the horizon.
 Integrated starlight is unresolved catalogue-star flux mapped in Galactic
 coordinates. The map is measured above the atmosphere; `StarlightExtinction`
 carries it to the observer with an approximate band-averaged model. See
@@ -45,7 +46,8 @@ components, which are evaluated at the ground.
 `ALL` includes Zodiacal, Airglow, Moonlight and the registered compact production
 Starlight map. The exact runtime assets have conditional redistribution approval
 under #103; this is separate from observational accuracy. Experimental spectral
-maps and scattering remain opt-in and do not alter default predictions.
+maps, scattering and [twilight](../nsb_components/twilight/README.md) remain opt-in and do
+not alter default predictions.
 A validated external override
 admits production metadata only after its map and provenance sidecar pass the
 complete fail-closed contract.
@@ -60,7 +62,7 @@ Window evaluation prepares a threshold context for the whole query:
 ```text
 UTC query window
   -> TT/MJD search window
-  -> Sun-altitude periods
+  -> Sun-altitude periods, with the Sun at -11° or lower when twilight is selected
   -> nights with airglow, when airglow is selected and the Sun may be above -10°
   -> target-visible periods
   -> Moon-up periods when moonlight is selected

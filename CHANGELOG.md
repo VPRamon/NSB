@@ -125,6 +125,11 @@ tag-triggered publication workflow succeeds.
 - `NsbEvaluator::spectral_starlight_errors` carries the statistical errors of a spectral
   Starlight map through the atmosphere. It gives the 1σ of the direct light and an upper
   limit for the scattered light. Other errors stay unknown (#263).
+- `ComponentMask::TWILIGHT`, `--components all,twilight` and `nsb.ComponentMask.TWILIGHT`:
+  the sunlight that the atmosphere scatters after dusk and before dawn, from the
+  measurements of Patat et al. (2006) and Yoachim et al. (2016). It is experimental and
+  opt-in, so the default sky does not change. It needs the Sun at −11° or lower. A point
+  with a higher Sun is an error, and a window search never accepts it (#159).
 - `nsb-instrument`, an unpublished library that turns ground radiance into photon
   rates per camera pixel, with an ideal synthetic telescope. A camera of 1801 pixels
   takes 18 ms on 8 cores. It has not been compared with camera data.

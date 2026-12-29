@@ -170,7 +170,8 @@ impl SiteProfileArg {
 
 #[derive(Debug, Args)]
 pub struct ModelArgs {
-    /// Components: comma-separated zodiacal, starlight, airglow, moon, or all.
+    /// Components: comma-separated zodiacal, starlight, airglow, moon, twilight, or all.
+    /// `all` leaves out `twilight`, which needs the Sun 11° below the horizon or lower.
     /// `starlight` uses the bundled production map; `--starlight-map` and
     /// `--starlight-manifest` provide a validated external override.
     #[arg(long, default_value = "all")]

@@ -130,10 +130,14 @@ zodiacal
 starlight
 airglow
 moon
+twilight
 all
 ```
 
-Component names may be comma-separated. Useful model options include:
+Component names may be comma-separated. `all` leaves out `twilight`, so write
+`all,twilight` to observe while the Sun is between 11° and 18° below the horizon.
+
+Useful model options include:
 
 - `--moonlight-model jones2013` or `ks1991`;
 - `--solar-radio-flux-sfu <value>` for an explicit airglow F10.7 override;

@@ -27,6 +27,7 @@ pub fn parse_components(input: &str) -> Result<ParsedComponents, CliError> {
             }
             "airglow" | "ag" => mask |= ComponentMask::AIRGLOW,
             "moon" | "moonlight" => mask |= ComponentMask::MOON,
+            "twilight" => mask |= ComponentMask::TWILIGHT,
             other => return Err(CliError::UnknownComponent(other.to_string())),
         }
     }
@@ -65,5 +66,13 @@ mod tests {
             Some(StarlightSelection::Production)
         );
         assert!(parse_components("experimental-starlight").is_err());
+    }
+
+    #[test]
+    fn twilight_is_added_to_the_defaults_by_name_only() {
+        let all = parse_components("all").unwrap().mask;
+        assert!(!all.contains(ComponentMask::TWILIGHT));
+        let mask = parse_components("all,twilight").unwrap().mask;
+        assert_eq!(mask, all | ComponentMask::TWILIGHT);
     }
 }

@@ -63,6 +63,7 @@ class ComponentMask:
     STARLIGHT: Final[ComponentMask]
     AIRGLOW: Final[ComponentMask]
     MOON: Final[ComponentMask]
+    TWILIGHT: Final[ComponentMask]
     DEFAULT: Final[ComponentMask]
     ALL: Final[ComponentMask]
     @property

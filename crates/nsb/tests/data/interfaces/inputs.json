@@ -30,6 +30,8 @@
      "zodiacal_extinction": "direct-rayleigh-mie"},
     {"id": "own-atmosphere", "components": ["airglow"], "sfu": 100.0,
      "site_profile_toml": "schema_version = 1\nname = \"test-site\"\nprovenance = \"Test values.\"\nsurface_pressure_hpa = 870.0\n[aerosol]\noptical_depth = 0.15\nwavelength_nm = 500.0\nangstrom_exponent = 0.8\n"},
-    {"id": "starlight", "components": ["starlight"], "sfu": 100.0}
+    {"id": "starlight", "components": ["starlight"], "sfu": 100.0},
+    {"id": "twilight", "components": ["airglow", "twilight"], "sfu": 100.0,
+     "time": "2023-09-15T09:40:00Z"}
   ]
 }

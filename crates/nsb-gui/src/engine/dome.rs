@@ -175,8 +175,8 @@ pub struct SkyRequest {
 
 /// The sky and the exact target values for one request.
 ///
-/// Both are empty outside astronomical night: the library has no twilight or
-/// daylight component, so its sum would not describe the real sky there.
+/// Both are empty outside astronomical night: the application does not use the twilight
+/// component, so the sum would not describe the real sky there.
 #[derive(Debug, Clone)]
 pub struct SkyView {
     pub request: SkyRequest,

@@ -205,7 +205,7 @@ controls and display limits.
 | --- | --- |
 | **Evaluate sky background** | Integrated radiance and per-component contributions for a target, site and UTC instant |
 | **Plan observing windows** | Periods satisfying an NSB threshold and optional Sun/target-altitude limits |
-| **Choose sky models** | Zodiacal light, airglow, scattered moonlight and admitted integrated starlight products |
+| **Choose sky models** | Zodiacal light, airglow, scattered moonlight, admitted integrated starlight products and opt-in twilight |
 | **Integrate with pipelines** | Stable, versioned CLI JSON/CSV schemas and reusable library APIs |
 | **Inspect scientific provenance** | Model identity, component maturity, validated domain and uncertainty where available |
 | **Run offline** | Local deterministic evaluation for fixed inputs and admitted scientific assets |

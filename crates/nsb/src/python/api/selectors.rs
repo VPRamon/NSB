@@ -156,6 +156,7 @@ pub(in crate::python) fn install_component_mask_constants(
         ("STARLIGHT", ComponentMask::STARLIGHT),
         ("AIRGLOW", ComponentMask::AIRGLOW),
         ("MOON", ComponentMask::MOON),
+        ("TWILIGHT", ComponentMask::TWILIGHT),
         ("DEFAULT", ComponentMask::DEFAULT),
         ("ALL", ComponentMask::ALL),
     ] {
