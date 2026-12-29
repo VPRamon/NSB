@@ -132,15 +132,29 @@ impl<E: Fn(Mjd) -> Result<Radiance>> Search<E> {
     }
 
     fn split(&mut self, a: f64, b: f64, depth: usize) -> Result<()> {
+        if b - a <= TOLERANCE {
+            return self.jump(a, b);
+        }
         let mid = a + (b - a) * 0.5;
-        if depth >= self.limits.depth || mid <= a || mid >= b || b - a <= TOLERANCE {
-            return Err(incomplete(
-                "unresolved fit at time/depth/floating-point limit",
-            ));
+        if depth >= self.limits.depth || mid <= a || mid >= b {
+            return Err(incomplete("unresolved fit at depth/floating-point limit"));
         }
         self.costs.subdivisions += 1;
         self.interval(a, mid, depth + 1)?;
         self.interval(mid, b, depth + 1)
+    }
+
+    /// The radiance jumps in this piece and no cut marks the place. A piece is now as short
+    /// as the bracket of a crossing: it counts if the radiance is accepted wherever it is
+    /// known.
+    fn jump(&mut self, a: f64, b: f64) -> Result<()> {
+        self.probe(a)?;
+        self.probe(b)?;
+        let mut known = self.samples.iter().filter(|(t, _)| (a..=b).contains(t));
+        if known.all(|&(_, radiance)| self.accepted(radiance)) {
+            self.push(a, b);
+        }
+        Ok(())
     }
 
     fn interval(&mut self, a: f64, b: f64, depth: usize) -> Result<()> {

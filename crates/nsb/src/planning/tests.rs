@@ -834,6 +834,37 @@ fn native_search_can_partition_a_window_starting_in_a_leap_second() {
     }
 }
 
+/// Here two cuts are 0.3 ms apart, and the direction enters another pixel of the star map
+/// between them.
+#[test]
+fn a_search_goes_on_where_the_radiance_jumps_between_two_cuts() {
+    let evaluator = NsbEvaluator::new().unwrap();
+    let start = parse("1997-04-24T17:15:53Z");
+    let observer = Geodetic::new_raw(
+        Degrees::new(36.404_718_386_452_26),
+        Degrees::new(-42.780_968_650_609_246),
+        siderust::qtty::Meters::new(2_874.1),
+    );
+    let direction = crate::HorizontalTarget::new(
+        Degrees::new(42.007_604_871_468_86),
+        Degrees::new(26.830_611_079_384_028),
+    );
+    let query = ThresholdQuery::new(
+        observer,
+        direction,
+        Period::new(start, start + Second::new(86_400.0)),
+        BandPhotonRadiance::new(0.8),
+    );
+    let found = evaluator.periods_below_threshold(&query).unwrap();
+    let scanned = scan_threshold_native(&evaluator, &query, Second::new(60.0)).unwrap();
+    assert_eq!(found.periods.len(), 1);
+    assert_eq!(scanned.len(), 1);
+    let [found, scanned] = [utc_period_to_tt_mjd(found.periods[0]), scanned[0]];
+    for (found, scanned) in [(found.start, scanned.start), (found.end, scanned.end)] {
+        assert!((found - scanned).abs() < Second::new(1.0).to::<Day>());
+    }
+}
+
 #[test]
 fn invalid_geometry_and_filters_fail_before_eligibility_can_hide_them() {
     let evaluator = continuum_default_evaluator();

@@ -65,7 +65,7 @@ the Sun. Between two cuts the brightness is linear in longitude and that distanc
 changes it by less than 0.07 % per day, so discovery probes are half a day apart. The
 Rayleigh branches of the published fit differ by 0.00228 at their switch. The zodiacal
 radiance jumps there by far more than the fit tolerance below, so an uncut switch
-leaves a search unresolved.
+takes hundreds of evaluations to locate.
 
 Moving Zodiacal targets use signed ecliptic latitude and wrapped relative
 longitude to preserve the absolute-latitude and folded-longitude cusps, and have a
@@ -119,7 +119,9 @@ Sun is up to 0.0061° away, because its aberration (0.0057°) is left out.
 3. When normalized residual exceeds `1e-5`, upgrade to degree eight and check
    four additional independent nodes. Subdivide if that fit remains unresolved.
    Normalization uses the largest observed absolute radiance and threshold,
-   including the lower band threshold, with a `1e-12` floor.
+   including the lower band threshold, with a `1e-12` floor. A piece of 0.1 s that still
+   does not fit has a jump that no cut marked, such as a short visit to another cell of a
+   map. It counts if the radiance is accepted wherever it is known.
 4. Evaluate polynomial roots and derivative roots with the authoritative model.
    Near-threshold extrema use local exact golden-section searches to 0.1 ms.
    Indistinguishable extrema fail explicitly. Retain every interpolation,

@@ -78,6 +78,41 @@ fn adaptive_subdivision_finds_narrow_grazing_excursion_of_smooth_peak() {
     assert!(cost.subdivisions > 0);
 }
 
+/// The probes that mark the cuts can miss a short visit to a cell of a map.
+#[test]
+fn adaptive_locates_jumps_that_no_cut_marks() {
+    // The radiance is 0.4 and has another value from 195 to 290 seconds.
+    let search = |inside: f64, limit: f64| {
+        let radiance = |t| {
+            let inside = (195.0..290.0).contains(&seconds(t)).then_some(inside);
+            Ok(Radiance::new(
+                inside.unwrap_or(0.4) + 1e-6 * seconds(t).sin(),
+            ))
+        };
+        let (limit, limits) = (Radiance::new(limit), Limits::default());
+        let (periods, _) =
+            discovery::search(extent(), limit, radiance, BoundOutcome::Unsupported, limits)
+                .unwrap();
+        periods
+            .into_iter()
+            .map(|p| [p.start, p.end].map(seconds))
+            .collect::<Vec<_>>()
+    };
+    let [[start, set], [rise, end]] = search(0.6, 0.5)[..] else {
+        panic!("the brighter visit must split the window")
+    };
+    assert!(start == 0.0 && (194.9..195.0).contains(&set));
+    assert!((290.0..=290.1).contains(&rise) && end == seconds(extent().end));
+
+    let [[start, end]] = search(0.3, 0.35)[..] else {
+        panic!("only the darker visit is accepted")
+    };
+    assert!((195.0..=195.1).contains(&start) && (289.9..290.0).contains(&end));
+
+    assert_eq!(search(0.45, 0.5).len(), 1, "both values are accepted");
+    assert!(search(0.45, 0.35).is_empty(), "both values are rejected");
+}
+
 #[test]
 fn adaptive_extrema_flat_equality_and_multiple_events() {
     let w = extent();
@@ -592,8 +627,8 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
 }
 
 /// Noll extinction jumps by up to 0.5 % where the zodiacal light of a fixed
-/// target crosses two brightness limits. An uncut jump leaves the search
-/// unresolved, so seasons that contain one used to fail as a whole.
+/// target crosses two brightness limits. Seasons that contain an uncut jump
+/// used to fail as a whole.
 /// Direct transmission has no jumps.
 #[test]
 fn adaptive_fixed_targets_cross_the_noll_extinction_jumps() {

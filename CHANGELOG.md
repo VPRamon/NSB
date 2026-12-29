@@ -157,6 +157,9 @@ tag-triggered publication workflow succeeds.
   a fixed target crosses a brightness limit of the Noll extinction fit. Searches
   now cut at those times. In one-year searches of 100 test targets, 9 failed at
   CTAO-South and 12 at CTAO-North. Radiances do not change.
+- Window search no longer stops with "unresolved fit" when a fixed direction enters
+  another cell of a map at an instant that no cut marked. It now finds the jump itself.
+  5 of 2,000 random one-night searches failed.
 - The statistical uncertainty of default Starlight is smaller. Independent errors of
   the map pixels were added as if they were one shared error, which made that of the
   sky mean 61 times too large: 1.03 % instead of 0.017 %. Systematic uncertainties
