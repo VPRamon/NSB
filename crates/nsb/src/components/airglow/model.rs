@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::calibration::{AirglowContinuum, TemplateWeights};
+use super::calibration::{load_builtin_standard, AirglowContinuum, TemplateWeights};
 use super::extinction::scattering_path;
 use super::geometry::{AirglowGeometryModel, VanRhijnConfig};
 use super::output::AirglowOutputs;
-use super::oxygen;
-use super::selection::{AirglowPhysicalOutcome, AirglowPhysicalZeroReason};
+use super::oxygen::{validated_zenith_distance, Oxygen};
+use super::selection::{AirglowEvaluationOutcome, AirglowPhysicalZeroReason};
 use super::temporal::palace_climatology_coordinates;
 use super::units::{is_valid_solar_flux, SolarFluxUnits, RAYLEIGH};
 use crate::error::{NsbError, Result};
@@ -70,6 +70,26 @@ impl AirglowModel {
     }
 }
 
+/// What shines in a model: a continuum and, in some of them, the oxygen lines.
+#[derive(Debug, Clone)]
+pub(crate) struct AirglowEmission {
+    pub(crate) continuum: AirglowContinuum,
+    pub(super) oxygen: Option<Oxygen>,
+}
+
+impl AirglowEmission {
+    /// Read the bundled data of a model. It is an error where they are not valid.
+    pub(crate) fn of(model: AirglowModel) -> Result<Self> {
+        Ok(Self {
+            continuum: load_builtin_standard()?,
+            oxygen: match model {
+                AirglowModel::ParanalPalaceV1 => None,
+                AirglowModel::ParanalPalaceOxygenV1 => Some(Oxygen::bundled()?),
+            },
+        })
+    }
+}
+
 /// What airglow depends on besides the place and the direction.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AirglowMoment {
@@ -80,6 +100,19 @@ pub(crate) struct AirglowMoment {
     pub(crate) night: bool,
 }
 
+impl AirglowMoment {
+    /// Whether there is airglow toward an altitude inside the limits of a model.
+    pub(crate) fn outcome(&self, altitude: Degrees) -> AirglowEvaluationOutcome {
+        if altitude <= Degrees::new(0.0) {
+            AirglowEvaluationOutcome::zero(AirglowPhysicalZeroReason::TargetBelowHorizon)
+        } else if !self.night {
+            AirglowEvaluationOutcome::zero(AirglowPhysicalZeroReason::OutsideAstronomicalNight)
+        } else {
+            AirglowEvaluationOutcome::EVALUATED
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 /// Empirical airglow continuum evaluator for an arbitrary Earth location.
 ///
@@ -88,7 +121,7 @@ pub(crate) struct AirglowMoment {
 /// unless a future, explicit validated calibration path selects otherwise.
 pub(crate) struct Airglow {
     location: Geodetic<ECEF>,
-    continuum: Arc<AirglowContinuum>,
+    emission: Arc<AirglowEmission>,
     air: Arc<AirColumn>,
     geometry: AirglowGeometryModel,
     scale: ScaleFactors,
@@ -112,15 +145,15 @@ impl Airglow {
     /// calibration maturity.
     pub(crate) fn new(
         location: Geodetic<ECEF>,
-        continuum: Arc<AirglowContinuum>,
+        emission: Arc<AirglowEmission>,
         air: Arc<AirColumn>,
     ) -> Self {
         let geometry = AirglowGeometryModel::VanRhijn(VanRhijnConfig::from_continuum_height(
-            continuum.representative_emission_height_km(),
+            emission.continuum.representative_emission_height_km(),
         ));
         Self {
             location,
-            continuum,
+            emission,
             air,
             geometry,
             scale: ScaleFactors::new(1.0),
@@ -155,14 +188,12 @@ impl Airglow {
         self
     }
 
-    /// Evaluate airglow at one altitude.
+    /// Evaluate airglow at one altitude. [`AirglowMoment::outcome`] says why a zero is zero.
     pub fn compute(&self, now: AirglowMoment, altitude: Degrees) -> Result<AirglowOutputs> {
         let Some(view) = self.view(now, altitude, BAND)? else {
-            return Ok(AirglowOutputs::zero(
-                AirglowPhysicalZeroReason::OutsideAstronomicalNight,
-            ));
+            return Ok(AirglowOutputs::zero());
         };
-        let [mean, sigma] = self.continuum.weights(view.cell, view.solar_sfu)?;
+        let [mean, sigma] = self.emission.continuum.weights(view.cell, view.solar_sfu)?;
         let continuum = self.continuum_light(&view, mean)?.light();
         let [lines, line_sigma] = self.lines(&view, BAND)?;
         let sigma = self.continuum_light(&view, sigma)?.integrated() + line_sigma;
@@ -180,8 +211,6 @@ impl Airglow {
             b_flux_s10: continuum.b_flux_s10,
             v_flux_s10: continuum.v_flux_s10,
             relative_uncertainty: Some(relative_uncertainty).filter(|value| value.is_finite()),
-            physical_outcome: AirglowPhysicalOutcome::Evaluated,
-            physical_zero_reason: None,
         })
     }
 
@@ -195,14 +224,15 @@ impl Airglow {
         let Some(view) = self.view(now, altitude, band)? else {
             return Ok(BandPhotonRadiance::new(0.0));
         };
-        let [mean, _] = self.continuum.weights(view.cell, view.solar_sfu)?;
+        let [mean, _] = self.emission.continuum.weights(view.cell, view.solar_sfu)?;
         let [lines, _] = self.lines(&view, band)?;
         Ok(self.continuum_light(&view, mean)?.between(band) + lines)
     }
 
-    /// What does not depend on the emission, or `None` by day.
+    /// What does not depend on the emission, where there is some.
     ///
-    /// Inputs are checked by day too: an invalid one is never a physical zero.
+    /// The inputs, and the limits of what was selected, are checked first: neither the day
+    /// nor the ground hides an error.
     fn view(
         &self,
         now: AirglowMoment,
@@ -215,10 +245,10 @@ impl Airglow {
             profile.validate_query(self.location, now.civil.date(), altitude, solar_sfu, band)?;
         }
         let zenith = self.validated_zenith(now, altitude)?;
-        if !now.night {
+        let geometry = self.geometry.geometry_factor(self.location, zenith)?;
+        if now.outcome(altitude) != AirglowEvaluationOutcome::EVALUATED {
             return Ok(None);
         }
-        let geometry = self.geometry.geometry_factor(self.location, zenith)?;
         let scale = RAYLEIGH * geometry.value() * self.scale.value();
         let transmission = self.air.depths.transmission(scattering_path(zenith));
         Ok(Some(View {
@@ -230,9 +260,9 @@ impl Airglow {
     }
 
     fn validated_zenith(&self, now: AirglowMoment, altitude: Degrees) -> Result<Degrees> {
-        if !altitude.is_finite() || altitude <= Degrees::new(-90.0) {
+        if !altitude.is_finite() {
             return Err(NsbError::OutOfRange(
-                "airglow target altitude must be finite and greater than -90 degrees".into(),
+                "airglow target altitude must be finite".into(),
             ));
         }
         if !is_valid_solar_flux(now.solar_radio_flux) {
@@ -245,16 +275,15 @@ impl Airglow {
                 "airglow scale must be finite and non-negative".into(),
             ));
         }
-        // Restrictions of the selected model come before the zero of the day.
-        if self.continuum.oxygen_enabled {
-            return oxygen::validated_zenith_distance(altitude);
+        if self.emission.oxygen.is_some() {
+            return validated_zenith_distance(altitude);
         }
         let zenith = Degrees::new(90.0) - altitude;
         Ok(zenith.clamp(Degrees::new(0.0), Degrees::new(90.0)))
     }
 
     fn continuum_light(&self, view: &View, weights: TemplateWeights) -> Result<PhotonSpectrum> {
-        let emission = self.continuum.emission(weights);
+        let emission = self.emission.continuum.emission(weights);
         PhotonSpectrum::new(
             "the airglow continuum",
             std::array::from_fn(|i| emission[i] * view.response[i]),
@@ -263,22 +292,21 @@ impl Airglow {
 
     /// Mean and sigma of the oxygen lines, when the model has them.
     fn lines(&self, view: &View, band: [Nanometers; 2]) -> Result<[BandPhotonRadiance; 2]> {
-        if !self.continuum.oxygen_enabled {
+        let Some(oxygen) = &self.emission.oxygen else {
             return Ok([BandPhotonRadiance::new(0.0); 2]);
-        }
+        };
         let air = self.air.conditions;
-        let lines = oxygen::integrate(view.cell, view.zenith, air, view.solar_sfu, band)?;
+        let lines = oxygen.integrate(view.cell, view.zenith, air, view.solar_sfu, band)?;
         Ok(lines.map(BandPhotonRadiance::new))
     }
 }
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use super::super::calibration::load_builtin_standard;
     use super::super::temporal::is_airglow_night;
     use super::*;
     use crate::components::sun::SunPosition;
-    use crate::evaluator::{Orientation, Target};
+    use crate::evaluator::Orientation;
     use crate::site::{AtmosphericConditions, SiteProfileConfig};
     use crate::time_range::civil_time;
     use tempoch::{Time, JD, TT, UTC};
@@ -289,18 +317,6 @@ pub(crate) mod test_support {
     }
 
     impl Airglow {
-        /// Airglow toward a star at one instant.
-        pub(crate) fn toward(
-            &self,
-            time: Time<UTC>,
-            target: Target,
-            solar_radio_flux: SolarFluxUnits,
-        ) -> Result<AirglowOutputs> {
-            let orientation = Orientation::at(self.location, time.to::<TT>().to::<JD>());
-            let altitude = orientation.sight(target.into()).direction.alt();
-            self.at_altitude(time, altitude, solar_radio_flux)
-        }
-
         /// Airglow at an altitude, with the Sun of that instant.
         pub(crate) fn at_altitude(
             &self,
@@ -337,8 +353,13 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn with_continuum(location: Geodetic<ECEF>, continuum: AirglowContinuum) -> Airglow {
+        let oxygen = None;
+        with_emission(location, AirglowEmission { continuum, oxygen })
+    }
+
+    pub(crate) fn with_emission(location: Geodetic<ECEF>, emission: AirglowEmission) -> Airglow {
         let air = AirColumn::shared(AtmosphericConditions::generic_clear_sky(location)).unwrap();
-        Airglow::new(location, Arc::new(continuum), air)
+        Airglow::new(location, Arc::new(emission), air)
     }
 
     pub(crate) fn geometry(model: &Airglow) -> &AirglowGeometryModel {

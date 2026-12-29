@@ -276,8 +276,8 @@ fn daytime_out_of_domain_is_rejected_for_automatic_and_explicit_oxygen() {
         );
     }
 
-    // The historical continuum explicitly permits high zenith distances, and
-    // a geometrically valid daytime query remains a physical zero.
+    // The historical continuum explicitly permits high zenith distances. By day it
+    // has nothing to give.
     let continuum = NsbEvaluator::with_config(
         NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
     )

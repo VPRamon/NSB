@@ -5,14 +5,15 @@ use crate::components::airglow::calibration::{
     airglow_continuum_asset, AIRGLOW_CONTINUUM_ASSET_PATH,
 };
 use crate::components::airglow::{
-    AirglowEvaluationOutcome, AirglowFallbackReason, AirglowPhysicalOutcome,
-    AirglowPhysicalZeroReason, AirglowSelectionKind, AirglowSelectionMetadata,
-    OxygenF107DomainDiagnostic, NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG,
+    AirglowEvaluationOutcome, AirglowFallbackReason, AirglowSelectionKind,
+    AirglowSelectionMetadata, OxygenF107DomainDiagnostic,
+    NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG,
 };
 use crate::components::moonlight::MoonlightModel;
 use crate::components::starlight::{StarlightExtinction, StarlightProduct, StarlightProvenance};
 use crate::components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 use crate::site::{CalibrationStatus, SiteProfileConfig};
+use crate::solar_activity::ResolvedSolarActivity;
 use crate::units::photometry::SurfaceBrightness;
 use crate::{NsbEvaluator, NSB_S10_ZP};
 use siderust::qtty::Nanometers;
@@ -173,14 +174,14 @@ pub(super) fn zodiacal_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadat
     }
 }
 
-/// Metadata of the airglow. A sub-band has a solar record but no outcome, which is of the
-/// whole band, and a description has neither.
+/// Metadata of the airglow. An evaluation adds the activity of the Sun and the outcome to
+/// what a description says.
 pub(super) fn airglow_metadata(
     evaluator: &NsbEvaluator,
     observer: Observer,
-    solar: Option<&crate::solar_activity::ResolvedSolarActivity>,
-    evaluation: Option<AirglowEvaluationOutcome>,
+    evaluated: Option<(&ResolvedSolarActivity, AirglowEvaluationOutcome)>,
 ) -> NsbComponentMetadata {
+    let (solar, evaluation) = evaluated.unzip();
     let config = evaluator.config();
     let (site_profile, geometry) = (config.site_profile(), config.airglow_geometry());
     let resolved = evaluator.airglow_resolved();
@@ -231,18 +232,14 @@ pub(super) fn airglow_metadata(
     let physical_fragment = match &evaluation {
         None => "physical_outcome not-evaluated (descriptor)".to_string(),
         Some(AirglowEvaluationOutcome {
-            physical_outcome: AirglowPhysicalOutcome::Evaluated,
-            ..
-        }) => "physical_outcome evaluated".to_string(),
-        Some(AirglowEvaluationOutcome {
-            physical_outcome: AirglowPhysicalOutcome::PhysicalZero,
+            physical_outcome,
             physical_zero_reason,
-        }) => format!(
-            "physical_outcome physical-zero; reason {}",
-            physical_zero_reason
-                .map(AirglowPhysicalZeroReason::as_str)
-                .unwrap_or("unspecified")
-        ),
+        }) => {
+            let reason = physical_zero_reason
+                .map(|reason| format!("; reason {}", reason.as_str()))
+                .unwrap_or_default();
+            format!("physical_outcome {}{reason}", physical_outcome.as_str())
+        }
     };
     let mut metadata = NsbComponentMetadata {
         status: profile.calibration_status.into(),

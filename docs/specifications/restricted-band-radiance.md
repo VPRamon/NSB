@@ -51,8 +51,8 @@ Propagation follows existing component configuration; selecting
 `ZodiacalExtinction::None` still selects TOA zodiacal light. The API performs no
 additional atmospheric propagation or instrument convolution. These integrals
 must not be treated as new unattenuated sources. Descriptor metadata retains
-model/site maturity, and Airglow adds the resolved F10.7 provenance; full-band
-physical evaluation/uncertainty records are not relabelled as sub-band records.
+model/site maturity, and Airglow adds the resolved F10.7 provenance and the outcome of
+the evaluation; full-band uncertainty records are not relabelled as sub-band records.
 No Airglow lines, DGL, calibrated response, or new model maturity are implied.
 
 Both restricted APIs share one internal evaluation pass. A private exhaustive
@@ -63,8 +63,9 @@ or metadata construction. The structured path allocates only its result vector
 and constructs metadata from the same physical values and resolved solar record.
 Contributions are added in the component order of `evaluate`.
 
-Airglow's restricted metadata includes the applied F10.7 record in both the typed
-field and provenance text, without borrowing a full-band physical-outcome record.
+Airglow's restricted metadata includes the applied F10.7 record and the outcome in
+both the typed fields and the provenance text. The outcome depends on the instant and
+the direction, not on the band, and says why a zero is zero.
 No aggregate uncertainty fields are added: component band uncertainties and their
 cross-component covariance are unavailable, so extra aggregate fields would only
 duplicate an unknown rather than express a scientifically usable total budget.

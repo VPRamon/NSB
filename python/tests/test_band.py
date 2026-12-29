@@ -214,7 +214,7 @@ def test_unattenuated_zodiacal_provenance_and_resolved_solar_identity():
     assert air.solar_activity_provenance in air.provenance
     assert air.airglow_selection_kind == full.components[1].metadata.airglow_selection_kind
     assert air.status == full.components[1].metadata.status
-    assert air.airglow_physical_outcome is None
+    assert air.airglow_physical_outcome == "evaluated"
     assert out.integrated_photons_cm2_ns_sr == evaluator.integrate_band(query(), 360, 570)
 
 

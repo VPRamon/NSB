@@ -6,7 +6,9 @@ use super::intervals::{
 use super::reference_scan::{above_threshold_periods, complement_periods};
 use super::types::{ThresholdQuery, ThresholdQueryResult};
 use crate::error::Result;
-use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, PointQuery, Target};
+use crate::evaluator::{
+    ComponentMask, HorizontalTarget, NsbEvaluator, Observer, PointQuery, Target,
+};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::Second;
 use chrono::{DateTime, Duration, Utc};
@@ -176,6 +178,8 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
         12,
         ComponentMask::AIRGLOW,
     );
+    // Always up, so that only the night ends the airglow.
+    query.target = HorizontalTarget::new(Degrees::new(60.0), Degrees::new(0.0)).into();
     query.target_altitude_floor = None;
     let tt_window = utc_period_to_tt_mjd(query.window);
     let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
@@ -619,8 +623,13 @@ fn empty_visibility_candidates_produce_no_periods() {
 
 #[test]
 fn searches_have_the_airglow_of_a_point_in_night_twilight_and_day() {
+    use crate::components::airglow::AirglowPhysicalZeroReason::{
+        OutsideAstronomicalNight, TargetBelowHorizon,
+    };
+    use siderust::event::horizontal::star_horizontal;
     let evaluator = continuum_default_evaluator();
     let sites = [
+        // The target sets in the middle of the night.
         (paranal(), target_sgr_a(), "2023-09-04T12:00:00Z"),
         // Polar night: the Sun never comes within 22° of the horizon.
         (high_arctic(), polar_target(), "2023-12-20T12:00:00Z"),
@@ -629,7 +638,7 @@ fn searches_have_the_airglow_of_a_point_in_night_twilight_and_day() {
     for (ceiling, looks_for_nights) in [
         (Some(-18.0), false),
         (Some(-10.0), false),
-        (Some(-9.0), true),
+        (Some(-5.0), true),
         (None, true),
     ] {
         for (observer, target, start) in sites {
@@ -639,7 +648,7 @@ fn searches_have_the_airglow_of_a_point_in_night_twilight_and_day() {
             let prepared =
                 prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
             assert_eq!(prepared.night_periods.is_some(), looks_for_nights);
-            let (mut with_airglow, mut without) = (0, 0);
+            let [mut with_airglow, mut by_day, mut set] = [0; 3];
             for minutes in (0..24 * 60).step_by(7) {
                 let time = query.window.start + Second::new(60.0 * f64::from(minutes));
                 let instant = tt_time(time);
@@ -648,26 +657,33 @@ fn searches_have_the_airglow_of_a_point_in_night_twilight_and_day() {
                 }
                 let search =
                     super::threshold::evaluate_integrated(&evaluator, &prepared, instant).unwrap();
-                let point = evaluator
-                    .evaluate(
-                        &PointQuery::new(observer, time, target)
-                            .with_components(ComponentMask::AIRGLOW),
-                    )
-                    .unwrap()
-                    .integrated;
-                let error = (search - point).value().abs();
-                assert!(error <= 1.0e-9 * point.value(), "{error}");
+                let point =
+                    PointQuery::new(observer, time, target).with_components(ComponentMask::AIRGLOW);
+                let result = evaluator.evaluate(&point).unwrap();
+                let error = (search - result.integrated).value().abs();
+                assert!(error <= 1.0e-9 * search.value(), "{error}");
+
+                let jd = time.to::<siderust::time::TT>().to::<tempoch::JD>();
+                let seen = star_horizontal(target.ra(), target.dec(), &observer, jd);
                 let sun = siderust::bodies::Sun.altitude_at(&observer, instant);
-                assert_eq!(
-                    search.value() > 0.0,
-                    sun < Degrees::new(-10.0).to::<Radian>()
-                );
-                with_airglow += usize::from(search.value() > 0.0);
-                without += usize::from(search.value() == 0.0);
+                let expected = if seen.alt() <= Degrees::new(0.0) {
+                    set += 1;
+                    Some(TargetBelowHorizon)
+                } else if sun >= Degrees::new(-10.0).to::<Radian>() {
+                    by_day += 1;
+                    Some(OutsideAstronomicalNight)
+                } else {
+                    with_airglow += 1;
+                    None
+                };
+                let outcome = result.components[0].metadata.airglow_evaluation.as_ref();
+                assert_eq!(outcome.unwrap().physical_zero_reason, expected);
+                assert_eq!(search.value() == 0.0, expected.is_some());
             }
             let polar_night = observer.lat > Degrees::new(80.0);
-            assert!(with_airglow > 60, "{with_airglow}");
-            assert_eq!(without > 0, looks_for_nights && !polar_night);
+            assert!(with_airglow > 40, "{with_airglow}");
+            assert_eq!(by_day > 0, looks_for_nights && !polar_night);
+            assert_eq!(set > 0, !polar_night);
         }
     }
 }

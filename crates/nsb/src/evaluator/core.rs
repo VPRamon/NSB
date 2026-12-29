@@ -9,7 +9,6 @@ use super::orientation::Orientation;
 use super::sky::Sky;
 use super::target::{validate_observer, HorizontalTarget};
 use super::types::*;
-use crate::components::airglow::AirglowContinuum;
 use crate::components::starlight::StarlightSky;
 use crate::components::zodiacal::ZodiacalLight;
 use crate::components::{airglow, starlight};
@@ -30,7 +29,7 @@ pub struct NsbEvaluator {
 }
 
 struct EvaluatorData {
-    airglow_continuum: Arc<AirglowContinuum>,
+    airglow_emission: Arc<airglow::AirglowEmission>,
     airglow_resolved: airglow::ResolvedAirglowSelection,
     starlight: Option<starlight::Starlight>,
     config: NsbModelConfig,
@@ -51,7 +50,7 @@ impl NsbEvaluator {
         {
             return Err(NsbError::Unsupported("registered continuum fits and experimental oxygen require the standard continuum geometry; oxygen uses separate source heights".into()));
         }
-        let airglow_continuum = airglow::load_continuum_for_model(airglow_resolved.model)?;
+        let airglow_emission = Arc::new(airglow::AirglowEmission::of(airglow_resolved.model)?);
         let starlight = match config.starlight_product() {
             None => None,
             Some(starlight::StarlightProduct::BundledProductionGaiaDr3) => {
@@ -66,7 +65,7 @@ impl NsbEvaluator {
         };
         Ok(Self {
             data: Arc::new(EvaluatorData {
-                airglow_continuum,
+                airglow_emission,
                 airglow_resolved,
                 starlight,
                 config,
@@ -101,7 +100,7 @@ impl NsbEvaluator {
             describe("starlight", starlight_metadata(self));
         }
         if components.contains(ComponentMask::AIRGLOW) {
-            describe("airglow", airglow_metadata(self, observer, None, None));
+            describe("airglow", airglow_metadata(self, observer, None));
         }
         if components.contains(ComponentMask::MOON) {
             describe("moon", moonlight_metadata(self, observer));
@@ -228,8 +227,8 @@ impl NsbEvaluator {
         }
     }
 
-    pub(crate) fn airglow_continuum(&self) -> &Arc<AirglowContinuum> {
-        &self.data.airglow_continuum
+    pub(crate) fn airglow_emission(&self) -> &airglow::AirglowEmission {
+        &self.data.airglow_emission
     }
 
     pub(crate) fn airglow_resolved(&self) -> airglow::ResolvedAirglowSelection {
@@ -250,7 +249,7 @@ impl NsbEvaluator {
         let site = self.config().site_profile();
         airglow::Airglow::new(
             observer,
-            Arc::clone(&self.data.airglow_continuum),
+            Arc::clone(&self.data.airglow_emission),
             Arc::clone(air),
         )
         .with_geometry(self.config().airglow_geometry().clone())
@@ -393,9 +392,9 @@ mod tests {
             "solar_flux_evidence_range_sfu 67 166",
             "solar_flux_evidence_range_sfu 80 180",
         );
-        Arc::get_mut(&mut evaluator.data)
-            .expect("no clone was made")
-            .airglow_continuum = Arc::new(source.parse().unwrap());
+        let data = Arc::get_mut(&mut evaluator.data).expect("no clone was made");
+        let emission = Arc::get_mut(&mut data.airglow_emission).expect("no sky was made");
+        emission.continuum = source.parse().unwrap();
         let time = Time::<UTC>::from_chrono("2023-09-04T01:48:00Z".parse().unwrap());
         let query = PointQuery::new(
             paranal(),

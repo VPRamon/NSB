@@ -46,8 +46,9 @@ fn time() -> Time<UTC> {
     )
 }
 
+/// The Galactic centre, 61° above the horizon at that time.
 fn target() -> Target {
-    Target::new(80.0 * DEG, -20.0 * DEG)
+    Target::new(266.41683 * DEG, -29.00781 * DEG)
 }
 
 fn bench_airglow_evaluation(c: &mut Criterion) {

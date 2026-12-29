@@ -95,13 +95,15 @@ impl AirglowFallbackReason {
     }
 }
 
-/// Why Airglow radiance is physically zero for a query.
+/// Why the Airglow of a result is zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AirglowPhysicalZeroReason {
     /// The Sun is not 10° below the horizon, so it is day or bright twilight. The
     /// models cover the night and astronomical twilight.
     OutsideAstronomicalNight,
+    /// The target is at or below the horizon, so the view ends on the ground.
+    TargetBelowHorizon,
 }
 
 impl AirglowPhysicalZeroReason {
@@ -109,19 +111,25 @@ impl AirglowPhysicalZeroReason {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OutsideAstronomicalNight => "outside-astronomical-night",
+            Self::TargetBelowHorizon => "target-below-horizon",
         }
     }
 }
 
 /// Physical evaluation outcome distinct from selection/fallback policy.
+///
+/// Invalid input, and a direction outside the limits of the selected model, are errors
+/// and have no outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AirglowPhysicalOutcome {
     /// Model produced a physical radiance estimate for the query domain.
     Evaluated,
-    /// Component is physically inactive for the query (for example by day).
-    /// Distinct from invalid input or unsupported models.
+    /// No Airglow reaches the observer from the direction, so zero is its value.
     PhysicalZero,
+    /// There is Airglow, but the model does not cover the instant. The zero of the
+    /// result means that NSB adds nothing, not that the sky is dark.
+    OutsideModelDomain,
 }
 
 impl AirglowPhysicalOutcome {
@@ -130,6 +138,7 @@ impl AirglowPhysicalOutcome {
         match self {
             Self::Evaluated => "evaluated",
             Self::PhysicalZero => "physical-zero",
+            Self::OutsideModelDomain => "outside-model-domain",
         }
     }
 }
@@ -161,8 +170,29 @@ pub struct AirglowSelectionMetadata {
 pub struct AirglowEvaluationOutcome {
     /// Physical evaluation outcome for the query.
     pub physical_outcome: AirglowPhysicalOutcome,
-    /// Typed reason when [`AirglowPhysicalOutcome::PhysicalZero`].
+    /// Why the value is zero. `None` when the model was evaluated.
     pub physical_zero_reason: Option<AirglowPhysicalZeroReason>,
+}
+
+impl AirglowEvaluationOutcome {
+    pub(crate) const EVALUATED: Self = Self {
+        physical_outcome: AirglowPhysicalOutcome::Evaluated,
+        physical_zero_reason: None,
+    };
+
+    pub(crate) const fn zero(reason: AirglowPhysicalZeroReason) -> Self {
+        Self {
+            physical_outcome: match reason {
+                AirglowPhysicalZeroReason::OutsideAstronomicalNight => {
+                    AirglowPhysicalOutcome::OutsideModelDomain
+                }
+                AirglowPhysicalZeroReason::TargetBelowHorizon => {
+                    AirglowPhysicalOutcome::PhysicalZero
+                }
+            },
+            physical_zero_reason: Some(reason),
+        }
+    }
 }
 
 /// Resolved Airglow model identity after applying selection policy.
@@ -220,15 +250,6 @@ pub(crate) fn resolve_airglow_selection(
     }
 }
 
-/// Load continuum assets for a resolved scientific model.
-pub(crate) fn load_continuum_for_model(
-    model: AirglowModel,
-) -> Result<std::sync::Arc<super::calibration::AirglowContinuum>> {
-    let mut continuum = super::calibration::load_builtin_standard()?;
-    continuum.oxygen_enabled = matches!(model, AirglowModel::ParanalPalaceOxygenV1);
-    Ok(std::sync::Arc::new(continuum))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,10 +299,25 @@ mod tests {
     }
 
     #[test]
-    fn physical_zero_reason_identifier_is_stable() {
-        assert_eq!(
-            AirglowPhysicalZeroReason::OutsideAstronomicalNight.as_str(),
-            "outside-astronomical-night"
-        );
+    fn outcomes_and_their_reasons_have_stable_identifiers() {
+        use AirglowPhysicalZeroReason::{OutsideAstronomicalNight, TargetBelowHorizon};
+        for (reason, expected) in [
+            (
+                OutsideAstronomicalNight,
+                ["outside-model-domain", "outside-astronomical-night"],
+            ),
+            (
+                TargetBelowHorizon,
+                ["physical-zero", "target-below-horizon"],
+            ),
+        ] {
+            let outcome = AirglowEvaluationOutcome::zero(reason);
+            assert_eq!(outcome.physical_outcome.as_str(), expected[0]);
+            assert_eq!(outcome.physical_zero_reason, Some(reason));
+            assert_eq!(reason.as_str(), expected[1]);
+        }
+        let evaluated = AirglowEvaluationOutcome::EVALUATED;
+        assert_eq!(evaluated.physical_outcome.as_str(), "evaluated");
+        assert_eq!(evaluated.physical_zero_reason, None);
     }
 }

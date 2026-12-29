@@ -32,10 +32,17 @@
 //! after a time-dependent evaluation. [`crate::NsbEvaluator::describe_components`]
 //! must not invent an evaluation outcome.
 //!
-//! Physical zero (the Sun is not 10° below the horizon), invalid
-//! input/configuration, and deliberate automatic fallback are distinct.
-//! Invalid inputs error; they are never converted into a plausible zero
-//! radiance — also by day.
+//! A zero always says why it is zero:
+//!
+//! - [`AirglowPhysicalOutcome::PhysicalZero`]: the target is at or below the horizon,
+//!   so no Airglow reaches the observer from there.
+//! - [`AirglowPhysicalOutcome::OutsideModelDomain`]: the Sun is not 10° below the
+//!   horizon. NSB adds nothing, but the sky is not dark.
+//!
+//! Everything else that cannot be evaluated is an error, also by day and below the
+//! horizon: invalid input, a direction outside the limits of the selected model or
+//! geometry, and a query outside a selected calibration. NSB never replaces what the
+//! caller selected. No calibration is the normal case and not an error.
 //!
 //! This module is the deliberately narrow advanced Airglow configuration API.
 //! Normal applications select the scientific model and configure geometry through
@@ -59,7 +66,6 @@ mod selection;
 pub(crate) mod temporal;
 pub(crate) mod units;
 
-pub(crate) use calibration::AirglowContinuum;
 pub(crate) use extinction::NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG;
 pub use geometry::{
     AirglowGeometryMetadata, AirglowGeometryModel, AirglowWavelengthApplicability,
@@ -68,11 +74,9 @@ pub use geometry::{
     VERTICAL_EMISSION_PROFILE_SCHEMA_VERSION,
 };
 pub use model::AirglowModel;
-pub(crate) use model::{Airglow, AirglowMoment};
+pub(crate) use model::{Airglow, AirglowEmission, AirglowMoment};
 pub use oxygen_f107_domain::{OxygenF107DomainDiagnostic, OxygenF107NumericalRange};
-pub(crate) use selection::{
-    load_continuum_for_model, resolve_airglow_selection, ResolvedAirglowSelection,
-};
+pub(crate) use selection::{resolve_airglow_selection, ResolvedAirglowSelection};
 pub use selection::{
     AirglowEvaluationOutcome, AirglowFallbackReason, AirglowPhysicalOutcome,
     AirglowPhysicalZeroReason, AirglowSelection, AirglowSelectionKind, AirglowSelectionMetadata,

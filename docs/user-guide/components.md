@@ -119,6 +119,11 @@ from the bundled offline store for the evaluation UTC date; use
 `--solar-radio-flux-sfu` for an explicit override or `--f107-store` for a pinned
 local dataset. See [F10.7 resolver](../nsb_components/airglow/f107-resolver.md).
 
+A target below the horizon has no airglow. When the Sun is not 10° below the horizon the
+airglow of a result is zero too, and its outcome is `outside-model-domain`: the sky is
+not dark then. The guide lists
+[what each result and error says](../nsb_components/airglow/README.md#what-a-result-or-an-error-says).
+
 CLI selection and override:
 
 ```bash

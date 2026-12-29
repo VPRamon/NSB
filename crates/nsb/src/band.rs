@@ -62,8 +62,10 @@ impl NsbEvaluator {
     /// Propagation follows the evaluator configuration (including the explicit
     /// ZodiacalExtinction::None and StarlightExtinction::None options); callers
     /// must not apply extinction again.
-    /// Metadata follows describe_components semantics. Missing band uncertainties
-    /// remain None; full-band uncertainties cannot be transferred to a sub-band.
+    /// Metadata follows describe_components semantics. Airglow adds the solar activity
+    /// and the outcome of this evaluation, which says why a zero is zero. Missing band
+    /// uncertainties remain None; full-band uncertainties cannot be transferred to a
+    /// sub-band.
     pub fn integrate_band_components(
         &self,
         query: &PointQuery,
@@ -464,8 +466,10 @@ mod tests {
                 air.airglow_selection,
                 full.components[1].metadata.airglow_selection
             );
-            // A full-band evaluation outcome is not relabelled as a sub-band one.
-            assert!(air.airglow_evaluation.is_none());
+            assert_eq!(
+                air.airglow_evaluation,
+                full.components[1].metadata.airglow_evaluation
+            );
         }
     }
 

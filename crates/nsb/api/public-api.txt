@@ -20,11 +20,13 @@ impl nsb::AirglowModel
 pub const fn nsb::AirglowModel::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::components::airglow::AirglowPhysicalOutcome
 pub nsb::components::airglow::AirglowPhysicalOutcome::Evaluated
+pub nsb::components::airglow::AirglowPhysicalOutcome::OutsideModelDomain
 pub nsb::components::airglow::AirglowPhysicalOutcome::PhysicalZero
 impl nsb::components::airglow::AirglowPhysicalOutcome
 pub const fn nsb::components::airglow::AirglowPhysicalOutcome::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::components::airglow::AirglowPhysicalZeroReason
 pub nsb::components::airglow::AirglowPhysicalZeroReason::OutsideAstronomicalNight
+pub nsb::components::airglow::AirglowPhysicalZeroReason::TargetBelowHorizon
 impl nsb::components::airglow::AirglowPhysicalZeroReason
 pub const fn nsb::components::airglow::AirglowPhysicalZeroReason::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::components::airglow::AirglowSelection

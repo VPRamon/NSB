@@ -36,6 +36,12 @@ tag-triggered publication workflow succeeds.
 - Airglow lasts until the Sun is 10° below the horizon, where the PALACE climatologies
   start, and not until 18°. A point between the two limits had none. Searches with the
   Sun below −18°, the default, give the same periods (#159).
+- Airglow says why it is zero (#151). By day its outcome is the new
+  `outside-model-domain`: NSB adds nothing, but the sky is not dark. It was
+  `physical-zero`. A target at or below the horizon has no airglow, like the other
+  components, with the new reason `target-below-horizon`. The continuum-only model gave it
+  the airglow of the horizon. Sub-bands have an outcome too, and a direction outside a
+  vertical profile is an error also by day.
 - Window searches with zodiacal light or moonlight are faster. With the default
   components, one year of 40 targets takes 13.4 s instead of 20.1 s on 8 cores, and one
   night of one target 7 ms instead of 25 ms on one. The Sun and the Moon come from
@@ -61,6 +67,10 @@ tag-triggered publication workflow succeeds.
 - An airglow calibration file stays valid while its replayed fit agrees with it
   within a thousandth of the uncertainty. The limit was 10⁻¹² of each value, so any
   correction of the model, however small, would have asked for a new fit.
+- In Rust, an airglow calibration file that cannot be used is a `NsbError::DataParse`. It
+  was an `OutOfRange`, like a query outside a calibration. The CLI names the file, and
+  does not accept `--site-profile` together with `--airglow-calibration`, which replaced
+  it without saying so.
 - The Starlight map files have new checksums because their provenance text changed.
   All 786,432 radiances and uncertainties are identical. The redistribution
   approval now covers only the Starlight files. Their notices moved to

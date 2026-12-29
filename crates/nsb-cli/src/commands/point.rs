@@ -3,7 +3,7 @@
 use crate::cli::{OutputFormat, PointArgs};
 use crate::output;
 use crate::parsing::{components, location, target, time};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use log::{debug, info};
 use nsb::components::airglow::{AirglowGeometryModel, VerticalEmissionProfile};
 use nsb::solar_activity::F107Store;
@@ -108,8 +108,10 @@ pub(crate) fn model_config(
         config = config.with_airglow_geometry(AirglowGeometryModel::VerticalProfile(profile));
     }
     if let Some(path) = &args.airglow_calibration {
-        let raw = std::fs::read_to_string(path)?;
-        let profile = nsb::site::AirglowCalibrationProfile::from_toml_str(&raw)?;
+        let raw = std::fs::read_to_string(path)
+            .with_context(|| format!("read airglow calibration {}", path.display()))?;
+        let profile = nsb::site::AirglowCalibrationProfile::from_toml_str(&raw)
+            .with_context(|| format!("invalid airglow calibration {}", path.display()))?;
         config = config.with_airglow_calibration(profile)?;
     }
     config = config.with_zodiacal_extinction(match args.zodiacal_extinction {

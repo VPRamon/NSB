@@ -210,7 +210,8 @@ pub struct ModelArgs {
     pub airglow_vertical_profile: Option<PathBuf>,
 
     /// Portable registered continuum calibration TOML (experimental; strict site/domain).
-    #[arg(long)]
+    /// It brings the atmosphere of its site.
+    #[arg(long, conflicts_with = "site_profile")]
     pub airglow_calibration: Option<PathBuf>,
 
     /// Zodiacal atmospheric extinction model.

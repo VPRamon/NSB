@@ -11,8 +11,7 @@ use super::types::{ComponentMask, NsbComponent, NsbResult, Observer};
 use super::{NsbEvaluator, Orientation, Sight};
 use crate::band::{validate_band, RestrictedBandComponent, RestrictedBandResult};
 use crate::components::airglow::{
-    temporal::is_airglow_night, Airglow, AirglowEvaluationOutcome, AirglowModel, AirglowMoment,
-    OxygenF107DomainDiagnostic,
+    temporal::is_airglow_night, Airglow, AirglowModel, AirglowMoment, OxygenF107DomainDiagnostic,
 };
 use crate::components::moonlight::MoonlightSky;
 use crate::components::starlight::StarlightSky;
@@ -204,20 +203,17 @@ impl Sky {
         let Some(AirglowSky { model, now, solar }) = &self.airglow else {
             return Ok(None);
         };
-        let light = model.compute(*now, sight.direction.alt())?;
+        let altitude = sight.direction.alt();
+        let light = model.compute(*now, altitude)?;
         let band = BandLight {
             integrated: light.integrated,
             b_flux_s10: light.b_flux_s10,
             v_flux_s10: light.v_flux_s10,
         };
-        let outcome = AirglowEvaluationOutcome {
-            physical_outcome: light.physical_outcome,
-            physical_zero_reason: light.physical_zero_reason,
-        };
-        let mut metadata =
-            airglow_metadata(&self.evaluator, self.observer(), Some(solar), Some(outcome));
+        let evaluated = Some((solar, now.outcome(altitude)));
+        let mut metadata = airglow_metadata(&self.evaluator, self.observer(), evaluated);
         if self.evaluator.airglow_resolved().model == AirglowModel::ParanalPalaceOxygenV1 {
-            let continuum = self.evaluator.airglow_continuum();
+            let continuum = &self.evaluator.airglow_emission().continuum;
             let domain = OxygenF107DomainDiagnostic::from_resolved(solar, continuum);
             let provenance = metadata.provenance.to_mut();
             provenance.push_str("; ");
@@ -250,7 +246,7 @@ impl Sky {
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<BandPhotonRadiance> {
-        let parts = self.between(target, lower, upper)?;
+        let parts = self.between(self.sight(target)?, lower, upper)?;
         Ok(total(parts.into_iter().flatten()))
     }
 
@@ -265,7 +261,8 @@ impl Sky {
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<RestrictedBandResult> {
-        let [zodiacal, starlight, airglow, moonlight] = self.between(target, lower, upper)?;
+        let sight = self.sight(target)?;
+        let [zodiacal, starlight, airglow, moonlight] = self.between(sight, lower, upper)?;
         let evaluator = &self.evaluator;
         let part = |name, integrated, metadata| RestrictedBandComponent {
             name,
@@ -277,9 +274,9 @@ impl Sky {
         let parts = [
             zodiacal.map(|light| part("zodiacal", light, zodiacal_metadata(evaluator))),
             starlight.map(|light| part("starlight", light, starlight_band_metadata(evaluator))),
-            airglow.map(|light| {
-                let solar = self.airglow.as_ref().map(|airglow| &airglow.solar);
-                let metadata = airglow_metadata(evaluator, self.observer(), solar, None);
+            airglow.zip(self.airglow.as_ref()).map(|(light, sky)| {
+                let evaluated = Some((&sky.solar, sky.now.outcome(sight.direction.alt())));
+                let metadata = airglow_metadata(evaluator, self.observer(), evaluated);
                 part("airglow", light, metadata)
             }),
             moonlight.map(|light| {
@@ -299,12 +296,12 @@ impl Sky {
     /// Zodiacal light, starlight, airglow and moonlight between two wavelengths.
     fn between(
         &self,
-        target: impl Into<TargetDirection>,
+        sight: Sight,
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<[Option<BandPhotonRadiance>; 4]> {
         validate_band(lower, upper)?;
-        let (sight, band) = (self.sight(target)?, [lower, upper]);
+        let band = [lower, upper];
         let zodiacal = |sun| {
             let light = self.evaluator.zodiacal().spectrum(sight, sun, &self.air)?;
             Ok::<_, crate::NsbError>(light.between(band))

@@ -64,7 +64,6 @@ pub(crate) type TemplateWeights = [f64; COMPONENT_COUNT];
 
 #[derive(Debug, Clone)]
 pub(crate) struct AirglowContinuum {
-    pub(crate) oxygen_enabled: bool,
     components: [PalaceContinuumComponent; COMPONENT_COUNT],
     climatology: [[PalaceVariability; COMPONENT_COUNT]; CLIMATOLOGY_ROWS],
     reference_solar_flux_sfu: f64,
@@ -265,7 +264,6 @@ fn parse(source: &str) -> Result<AirglowContinuum> {
         )
         .collect();
     Ok(AirglowContinuum {
-        oxygen_enabled: false,
         components: components
             .try_into()
             .map_err(|_| data_error("component count".into()))?,

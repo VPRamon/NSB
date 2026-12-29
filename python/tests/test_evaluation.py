@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Vallés Puig, Ramon
+from datetime import datetime, timezone
 import math
 
 import nsb
 import pytest
-from siderust.direction import ICRS
+from siderust.direction import Horizontal, ICRS
 
 
 def test_point_fixture_matches_rust_public_contract(observer, direction, evaluator, point_time):
@@ -86,6 +87,32 @@ def test_starlight_extinction_choice(observer, direction, point_time):
     assert 0 < ground != above
 
 
+@pytest.mark.parametrize(
+    "hour, altitude, outcome, reason",
+    [
+        (4, 60, "evaluated", None),
+        (4, -20, "physical-zero", "target-below-horizon"),
+        (16, 60, "outside-model-domain", "outside-astronomical-night"),
+        (16, -20, "physical-zero", "target-below-horizon"),
+    ],
+)
+def test_airglow_says_why_it_is_zero(observer, hour, altitude, outcome, reason):
+    config = nsb.NsbModelConfig.generic_clear_sky().with_airglow_model(
+        nsb.AirglowModel.PARANAL_PALACE_V1
+    )
+    sky = nsb.NsbEvaluator(config).sky(
+        observer,
+        datetime(2023, 9, 4, hour, tzinfo=timezone.utc),
+        components=nsb.ComponentMask.AIRGLOW,
+    )
+    target = Horizontal(alt_deg=altitude, az_deg=120)
+    for result in [sky.evaluate(target), sky.integrate_band_components(target, 400, 600)]:
+        airglow = result.components[0]
+        assert airglow.metadata.airglow_physical_outcome == outcome
+        assert airglow.metadata.airglow_physical_zero_reason == reason
+        assert (airglow.integrated_photons_cm2_ns_sr > 0) == (reason is None)
+
+
 def test_automatic_and_explicit_oxygen_identity_and_domain(observer, direction, point_time):
     import siderust
 
@@ -97,7 +124,8 @@ def test_automatic_and_explicit_oxygen_identity_and_domain(observer, direction, 
     assert auto.integrate_band(query, 300, 650) == oxygen.integrate_band(query, 300, 650)
     assert auto.evaluate(query).components[0].metadata.airglow_selection_kind == "automatic"
     assert oxygen.evaluate(query).components[0].metadata.airglow_selection_kind == "explicit"
-    outside = ICRS(ra_deg=90, dec_deg=-24.6275)
+    # 22° above the horizon.
+    outside = ICRS(ra_deg=15, dec_deg=-24.6275)
     query = nsb.PointQuery(observer, point_time, outside, components=nsb.ComponentMask.AIRGLOW)
     for evaluator in (auto, oxygen):
         with pytest.raises(nsb.OutOfRangeError, match="zenith distance <= 60"):

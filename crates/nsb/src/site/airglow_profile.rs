@@ -9,7 +9,7 @@ use super::calibration::SiteCalibrationAsset;
 use super::AtmosphericConditions;
 use crate::checksum::sha256_hex;
 use crate::components::airglow::{
-    calibration::load_builtin_standard, temporal::is_airglow_night, Airglow, AirglowMoment,
+    temporal::is_airglow_night, Airglow, AirglowEmission, AirglowModel, AirglowMoment,
     ValidatedZenithDomain,
 };
 use crate::components::sun::SunPosition;
@@ -242,7 +242,8 @@ impl AirglowCalibrationProfile {
         }
         let d = &request.definition;
         let air = AirColumn::shared(d.atmosphere()?)?;
-        let airglow = Airglow::new(d.observer(), Arc::new(load_builtin_standard()?), air);
+        let continuum = Arc::new(AirglowEmission::of(AirglowModel::ParanalPalaceV1)?);
+        let airglow = Airglow::new(d.observer(), continuum, air);
         let reserved: BTreeSet<_> = request.reserved_nights.iter().collect();
         if reserved.len() != request.reserved_nights.len()
             || reserved
@@ -367,7 +368,19 @@ impl AirglowCalibrationProfile {
         Ok(Self { artifact, checksum })
     }
     /// Strict portable TOML loader; replay the fit and reject edited fit statistics.
+    ///
+    /// A file that cannot be used is a [`NsbError::DataParse`].
     pub fn from_toml_str(raw: &str) -> Result<Self> {
+        Self::replayed(raw).map_err(|error| NsbError::DataParse {
+            file: "the airglow calibration",
+            message: match error {
+                NsbError::OutOfRange(message) => message,
+                other => other.to_string(),
+            },
+        })
+    }
+
+    fn replayed(raw: &str) -> Result<Self> {
         let artifact: Artifact = toml::from_str(raw).map_err(|e| invalid(e.to_string()))?;
         if !finite_range(artifact.scale, f64::MIN_POSITIVE, 100.)
             || !artifact.variance.is_finite()

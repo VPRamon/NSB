@@ -204,8 +204,7 @@ TT search instants retain Tempoch split coordinates. Coalescing, physical-bounda
 ordering and deduplication compare instants directly, including their low words.
 Numerical discovery and solar-regime roots use local elapsed-day scalars, added
 to the precise TT origin; day/second constants inside those kernels are explicit
-unit boundaries, not timestamp identity. Airglow third boundaries and search
-radii use typed durations.
+unit boundaries, not timestamp identity. Search radii use typed durations.
 
 Native accepted-side brackets avoid exporting rejected threshold values. Python
 projects starts upward and ends downward to microseconds, stores the validated
@@ -219,7 +218,9 @@ native Rust precision or imposes Python's year range on Rust.
 Public point/planning entry points reject non-finite observer/target coordinates
 and altitude filters before eligibility or zero shortcuts can hide invalid input.
 Non-finite lunar geometry/radiance returns `OutOfRange`, rather than masquerading
-as physical inactivity. Valid below-horizon zero contributions remain unchanged.
+as physical inactivity. A target below the horizon has no zodiacal light, propagated
+starlight, airglow or moonlight, and the search cuts its windows where the target
+crosses the horizon.
 Stale contexts, unsupported certificates, unrepresentable output and unresolved
 searches return explicit errors; no partial schedule is published as complete.
 

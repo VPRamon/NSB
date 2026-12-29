@@ -351,6 +351,9 @@ impl NsbModelConfig {
     /// Observatory- or project-named presets (for example CTAO planning
     /// profiles) should be constructed by the caller or an application layer
     /// and supplied here; the core crate does not own that catalog.
+    ///
+    /// The profile replaces the whole site, with any airglow calibration in it: of this
+    /// method and [`Self::with_airglow_calibration`], the last call wins.
     pub fn with_site_profile<P: SiteProfileTag>(mut self, site_profile: SiteProfile<P>) -> Self {
         self.site_profile = site_profile.erase();
         self
@@ -358,6 +361,10 @@ impl NsbModelConfig {
 
     /// Apply a registered continuum fit. This remains experimental and cannot
     /// promote a site to independently validated scientific status.
+    ///
+    /// The fit brings its own atmosphere and replaces the site profile selected before it.
+    /// A query outside its place, dates, solar flux, wavelengths or zenith distance is an
+    /// error. No other calibration or model takes its place.
     pub fn with_airglow_calibration(
         mut self,
         profile: crate::site::AirglowCalibrationProfile,

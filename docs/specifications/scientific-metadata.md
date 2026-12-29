@@ -122,8 +122,18 @@ preserves wider zenith-angle and custom-geometry workflows. Metadata identifies
 Automatic versus explicit Oxygen separately despite identical numerical results.
 
 Physical outcomes live in a separate `airglow_evaluation` field present only
-after a time-dependent evaluation. Descriptors from `describe_components`
-populate selection metadata without inventing an evaluation outcome.
+after a time-dependent evaluation, of the whole band or of a sub-band. Descriptors from
+`describe_components` populate selection metadata without inventing an evaluation outcome.
+
+| `physical_outcome` | `physical_zero_reason` | Meaning |
+|---|---|---|
+| `evaluated` | none | The model gives the radiance |
+| `physical-zero` | `target-below-horizon` | No airglow reaches the observer from there |
+| `outside-model-domain` | `outside-astronomical-night` | NSB adds nothing. The sky is not dark |
+
+Everything else that cannot be evaluated is an error. The
+[airglow guide](../nsb_components/airglow/README.md#what-a-result-or-an-error-says)
+lists the cases.
 
 This identity is not the geometry model, site profile/maturity, F10.7 source, or
 repository-wide `MODEL_VERSION`. Implementation/data provenance remains pinned
