@@ -3,8 +3,8 @@
 //! Fail-safe F10.7 store update / freeze / import / verify / resolve helpers.
 
 use super::providers::{
-    parse_45_day_forecast_json, parse_daily_solar_indices, parse_observed_solar_cycle_indices,
-    parse_predicted_solar_cycle,
+    parse_45_day_forecast_json, parse_daily_solar_indices, parse_noon_flux_listing,
+    parse_observed_solar_cycle_indices, parse_predicted_solar_cycle,
 };
 use crate::platform::artifact_store::atomic_write;
 use crate::platform::checksum_io::sha256_bytes;
@@ -64,6 +64,8 @@ pub struct UpdateReport {
 #[derive(Debug, Clone)]
 pub struct FreezeParams {
     pub fixture_dir: PathBuf,
+    /// Directory of fixtures that were retrieved at another time, and that time.
+    pub history: Option<(PathBuf, String)>,
     pub store_path: PathBuf,
     pub dataset_id: String,
     pub snapshot_id: String,
@@ -122,7 +124,15 @@ pub fn freeze_store(params: &FreezeParams) -> Result<UpdateReport> {
         format!("snapshot_id={}", params.snapshot_id),
         "starts from clean store (no merge with destination)".into(),
     ];
-    let incoming = parse_fixtures(&params.fixture_dir, &params.retrieved_at_utc)?;
+    let mut incoming = parse_fixtures(&params.fixture_dir, &params.retrieved_at_utc)?;
+    if let Some((dir, retrieved_at)) = &params.history {
+        validate_retrieved_at(retrieved_at)?;
+        notes.push(format!(
+            "history from {}, retrieved_at_utc={retrieved_at}",
+            dir.display()
+        ));
+        incoming.extend(parse_fixtures(dir, retrieved_at)?);
+    }
     notes.push(format!("parsed {} fixture records", incoming.len()));
     let base = empty_store(
         &params.dataset_id,
@@ -192,7 +202,7 @@ fn activate_store(
 
 fn validate_retrieved_at(value: &str) -> Result<()> {
     DateTime::parse_from_rfc3339(value)
-        .with_context(|| format!("--retrieved-at must be RFC3339 UTC, got {value}"))?;
+        .with_context(|| format!("retrieval times must be RFC3339 UTC, got {value}"))?;
     Ok(())
 }
 
@@ -531,9 +541,9 @@ fn empty_store(dataset_id: &str, snapshot_id: &str, retrieved_at: &str) -> F107S
         schema_version: nsb::solar_activity::F107_STORE_SCHEMA_VERSION,
         dataset_id: dataset_id.into(),
         snapshot_id: snapshot_id.into(),
-        convention: "penticton-f107-sfu-as-reported-by-noaa-swpc".into(),
+        convention: "penticton-f107-sfu-as-reported-by-noaa".into(),
         convention_notes: (
-            "Values are Penticton/DRAO 10.7 cm solar radio flux in sfu as republished by NOAA/NWS SWPC. \
+            "Values are Penticton/DRAO 10.7 cm solar radio flux in sfu as republished by NOAA (NWS SWPC and NCEI). \
              NSB does not convert between Earth-observed and 1-AU-adjusted variants; product identity is retained. \
              The NSB offline resolver supplies a monthly planning F10.7 estimate; PALACE was fitted with centred 27-day averages."
         ).into(),
@@ -577,6 +587,13 @@ fn parse_fixtures(dir: &Path, retrieved_at: &str) -> Result<Vec<nsb::solar_activ
     if observed.exists() {
         records.extend(parse_observed_solar_cycle_indices(
             &fs::read(observed)?,
+            retrieved_at,
+        )?);
+    }
+    let listing = dir.join("listing_drao_noontime-flux-observed_daily.txt");
+    if listing.exists() {
+        records.extend(parse_noon_flux_listing(
+            &fs::read_to_string(listing)?,
             retrieved_at,
         )?);
     }

@@ -96,6 +96,12 @@ struct F107FreezeArgs {
     /// Fixed RFC3339 UTC retrieval timestamp (no wall clock).
     #[arg(long)]
     retrieved_at: String,
+    /// Directory with fixtures that were retrieved at another time.
+    #[arg(long, requires = "history_retrieved_at")]
+    history_dir: Option<PathBuf>,
+    /// RFC3339 UTC retrieval timestamp of the files in `--history-dir`.
+    #[arg(long, requires = "history_dir")]
+    history_retrieved_at: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -604,6 +610,7 @@ fn execute_solar(args: SolarArgs) -> Result<()> {
             F107Command::Freeze(args) => {
                 let report = crate::solar::freeze_store(&crate::solar::FreezeParams {
                     fixture_dir: args.fixture_dir,
+                    history: args.history_dir.zip(args.history_retrieved_at),
                     store_path: args.store,
                     dataset_id: args.dataset_id,
                     snapshot_id: args.snapshot_id,
@@ -632,7 +639,8 @@ fn execute_solar(args: SolarArgs) -> Result<()> {
                 let dt = chrono::DateTime::parse_from_rfc3339(&args.time)
                     .map_err(|error| anyhow::anyhow!("invalid --time: {error}"))?
                     .with_timezone(&chrono::Utc);
-                let time = tempoch::Time::<tempoch::UTC>::from_chrono(dt);
+                let time = tempoch::Time::<tempoch::UTC>::try_from_chrono(dt)
+                    .map_err(|error| anyhow::anyhow!("invalid --time: {error}"))?;
                 let resolved = crate::solar::resolve_against_store(time, args.store.as_deref())?;
                 println!(
                     "value_sfu={} kind={} provider={} product={} requested_date={} observation_date={} forecast_issued_at={} dataset={} snapshot={} checksum={} resolution_step={}",

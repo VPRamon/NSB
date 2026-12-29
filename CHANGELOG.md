@@ -90,6 +90,11 @@ tag-triggered publication workflow succeeds.
 - `nsb.SiteProfile` is a class with the same three constants, not an enumeration.
   `config.site_profile` works for every profile. It was an error after
   `with_airglow_calibration_toml`.
+- Airglow from January 1961 to July 2023 uses the solar flux (F10.7) observed in
+  each month. It used a fixed 129.2 sfu, which is 43 sfu away from the observed
+  month in half of them. Later dates keep their values. The bundled store has a new
+  snapshot identifier and checksum, and F10.7 stores now need dates written with ten
+  characters, such as `2001-09-01`.
 
 ### Added
 

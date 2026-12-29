@@ -237,16 +237,14 @@ fn try_complete_observed(
         // the requested date (strict historical completeness).
         .unwrap_or(requested_date);
 
-    let mut matches = Vec::new();
-    for record in &store.records {
-        if !is_finalized_monthly_observation(record, evidence_as_of) {
-            continue;
-        }
-        if !record.covers(requested_date).map_err(|e| e.to_string())? {
-            continue;
-        }
-        matches.push(record);
-    }
+    // A store can hold decades of months, so the cheap test goes first.
+    let requested = requested_date.to_string();
+    let mut matches: Vec<_> = store
+        .records
+        .iter()
+        .filter(|record| record.covers_text(&requested))
+        .filter(|record| is_finalized_monthly_observation(record, evidence_as_of))
+        .collect();
     if matches.is_empty() {
         return Ok(None);
     }

@@ -4,7 +4,7 @@
 
 use chrono::{TimeZone, Utc};
 use nsb_data_tools::solar::{
-    freeze_store, parse_45_day_forecast_json, parse_daily_solar_indices,
+    freeze_store, parse_45_day_forecast_json, parse_daily_solar_indices, parse_noon_flux_listing,
     parse_predicted_solar_cycle, status_report_at, update_store, verify_store, FreezeParams,
     UpdateMode,
 };
@@ -12,8 +12,14 @@ use std::fs;
 use std::path::PathBuf;
 use tempfile::tempdir;
 
+const LISTING: &str = "listing_drao_noontime-flux-observed_daily.txt";
+
 fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/swpc")
+}
+
+fn history() -> PathBuf {
+    fixtures().with_file_name("f107-history")
 }
 
 #[test]
@@ -84,9 +90,10 @@ fn freeze_reproduces_bundled_store_and_manifest_sha_bit_for_bit() {
     let out = dir.path().join("f107_store.json");
     let report = freeze_store(&FreezeParams {
         fixture_dir: fixtures(),
+        history: Some((history(), "2026-12-26T12:45:00Z".into())),
         store_path: out.clone(),
         dataset_id: "nsb-f107-bundled-offline".into(),
-        snapshot_id: "bundled-2026-08-27".into(),
+        snapshot_id: "bundled-2026-08-27-history-1961".into(),
         retrieved_at_utc: "2026-08-27T08:00:00Z".into(),
     })
     .unwrap();
@@ -116,6 +123,48 @@ fn freeze_reproduces_bundled_store_and_manifest_sha_bit_for_bit() {
     );
     assert!(manifest.contains("nsb-data solar f107 freeze"));
     assert!(manifest.contains("--retrieved-at 2026-08-27T08:00:00Z"));
+    let listing = fs::read(history().join(LISTING)).unwrap();
+    assert!(
+        manifest.contains(&format!("listing SHA-256 {}", sha256_hex(&listing))),
+        "manifest.toml must record the SHA-256 of the noon flux listing"
+    );
+}
+
+#[test]
+fn noon_flux_listing_gives_the_observed_mean_of_each_month() {
+    let listing = fs::read_to_string(history().join(LISTING)).unwrap();
+    let months = parse_noon_flux_listing(&listing, "2026-12-26T12:45:00Z").unwrap();
+    assert_eq!(months.len(), 57 * 12 + 4);
+    assert_eq!(months[0].valid_from.as_deref(), Some("1961-01-01"));
+    assert_eq!(months[687].valid_through.as_deref(), Some("2018-04-30"));
+    // From NCEI's own listing of monthly means, in sfu.
+    for (month, expected) in [("2001-09", 233.8), ("2008-12", 69.2), ("2014-02", 170.2)] {
+        let record = months.iter().find(|r| r.date.starts_with(month)).unwrap();
+        assert_eq!(record.kind, nsb::solar_activity::F107Kind::Observed);
+        assert!((record.value_sfu - expected).abs() < 0.1, "{month}");
+    }
+}
+
+#[test]
+fn unusable_noon_flux_listings_fail_closed() {
+    let month = |days: u32| -> String {
+        (1..=days)
+            .map(|day| format!("200109{day:02}    233.8\n"))
+            .collect()
+    };
+    let parse = |text: &str| parse_noon_flux_listing(text, "2026-12-26T12:45:00Z");
+    let gaps = format!("20010801\n20010802  .\n{}", month(25));
+    assert_eq!(parse(&gaps).unwrap()[0].value_sfu, 233.8);
+    for (text, reason) in [
+        (month(24), "only 24 days"),
+        (format!("{}20010925  233.8\n", month(25)), "must increase"),
+        (format!("{}20010926  -1.0\n", month(25)), "positive"),
+        (format!("{}20010931  233.8\n", month(25)), "line 26"),
+        (format!("{}20010926  233.8 1\n", month(25)), "a flux"),
+    ] {
+        let error = format!("{:#}", parse(&text).unwrap_err());
+        assert!(error.contains(reason), "{error}");
+    }
 }
 
 #[test]
@@ -137,6 +186,7 @@ fn status_missing_invalid_fresh_and_stale_are_deterministic() {
     let store = dir.path().join("f107_store.json");
     freeze_store(&FreezeParams {
         fixture_dir: fixtures(),
+        history: None,
         store_path: store.clone(),
         dataset_id: "nsb-f107-bundled-offline".into(),
         snapshot_id: "bundled-2026-08-27".into(),

@@ -209,11 +209,24 @@ impl F107Record {
         let (from, through) = self.validity_window()?;
         Ok(requested >= from && requested <= through)
     }
+
+    /// [`Self::covers`] for a date given as `YYYY-MM-DD`. Valid dates sort as text,
+    /// so this parses nothing.
+    pub(crate) fn covers_text(&self, requested: &str) -> bool {
+        let from = self.valid_from.as_deref().unwrap_or(&self.date);
+        let through = self.valid_through.as_deref().unwrap_or(&self.date);
+        (from..=through).contains(&requested)
+    }
 }
 
 pub(crate) fn parse_date(value: &str, label: &str) -> Result<NaiveDate, F107ValidationError> {
     NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .map_err(|_| F107ValidationError::new(format!("{label} must be YYYY-MM-DD, got {value:?}")))
+        .ok()
+        // `chrono` also reads "2001-9-1", which does not sort as text.
+        .filter(|_| value.len() == 10)
+        .ok_or_else(|| {
+            F107ValidationError::new(format!("{label} must be YYYY-MM-DD, got {value:?}"))
+        })
 }
 
 pub(crate) fn parse_datetime(

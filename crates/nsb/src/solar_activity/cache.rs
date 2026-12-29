@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::{bundled_f107_store, resolve_at, F107Store, SolarActivitySource};
+use super::{bundled_f107_store, resolve_at, F107Kind, F107Store, SolarActivitySource};
 use crate::units::SolarFluxUnits;
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use tempoch::{Time, UTC};
 
@@ -67,10 +67,12 @@ impl SolarActivityValueCache {
     }
 }
 
+/// Instants at which a forecast becomes known. Observed values are selected by date.
 fn transition_instants(store: &F107Store) -> Vec<Time<UTC>> {
     store
         .records
         .iter()
+        .filter(|record| record.kind == F107Kind::Forecast)
         .flat_map(|record| {
             [
                 record.forecast_issued_at_utc.as_deref(),
@@ -78,7 +80,8 @@ fn transition_instants(store: &F107Store) -> Vec<Time<UTC>> {
             ]
         })
         .flatten()
-        .chain(store.retrieved_at_utc.as_deref())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .filter_map(|value| DateTime::parse_from_rfc3339(value).ok())
         .map(|date_time| Time::<UTC>::from_chrono(date_time.with_timezone(&chrono::Utc)))
         .collect()
@@ -101,8 +104,9 @@ mod tests {
         let mut store = bundled_f107_store().unwrap().clone();
         let mut record = store
             .records
-            .first()
-            .expect("bundled F10.7 store must contain records")
+            .iter()
+            .find(|record| record.kind == F107Kind::Forecast)
+            .expect("bundled F10.7 store must contain forecasts")
             .clone();
         record.forecast_issued_at_utc = None;
         record.retrieved_at_utc = Some("2026-01-01T23:30:00-02:00".into());
@@ -114,6 +118,9 @@ mod tests {
 
         assert!(!transitions.contains(&local_offset_date));
         assert!(transitions.contains(&utc_date));
+        // An observed month is selected by its date, not by when it was downloaded.
+        store.records[0].kind = F107Kind::Observed;
+        assert!(transition_dates(&store).is_empty());
     }
 
     #[test]

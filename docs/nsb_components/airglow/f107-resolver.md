@@ -24,7 +24,7 @@ nsb-data-tools (network acquisition)
 - **Quantity**: monthly-averaged Penticton/DRAO 10.7 cm solar radio flux. This
   resolver was originally designed for the Noll/SkyCalc `msolflux` quantity.
 - **Unit**: solar flux unit (**sfu**), \(1\,\mathrm{sfu}=10^{-22}\,\mathrm{W\,m^{-2}\,Hz^{-1}}\).
-- **Convention id**: `penticton-f107-sfu-as-reported-by-noaa-swpc`.
+- **Convention id**: `penticton-f107-sfu-as-reported-by-noaa`.
 
 PALACE was fitted using **centred 27-day** F10.7 averages. NSB currently feeds it
 the resolver's established **monthly-mean planning approximation** and never a
@@ -41,7 +41,7 @@ These quantities must not be confused in docs or validation tables:
 | Latest daily observed F10.7 | Only after actual publication (not guaranteed by a one-day calendar offset) | Diagnostic / building block; **not** selected as Airglow input |
 | Trailing historical average (e.g. prior 27 days) | Conditionally, if all observations were published before prediction time | Research candidate only; **not** an automatic substitute for PALACE's centred training statistic ([issue #295](https://github.com/VPRamon/NSB/issues/295)) |
 | Centred 27-day mean | **No** — uses future days | Retrospective matched/diagnostic experiments only |
-| Bundled climatology (~129.207 sfu) | Yes | Fallback when no time-valid monthly evidence exists (e.g. dates before the bundled monthly observed coverage) |
+| Bundled climatology (~129.207 sfu) | Yes | Fallback when no time-valid monthly evidence exists (dates after the last monthly prediction) |
 
 Issue #295 investigated causal alternatives on the Patat development cohort and
 did **not** find a within-training-domain (67–166 sfu) justification to change
@@ -61,24 +61,46 @@ product and cadence stay in the existing solar provenance. An explicit 200 sfu
 override is `above-training-interval`. See
 [scientific metadata](../../specifications/scientific-metadata.md#experimental-oxygen-f107-domain-diagnostic).
 
-NSB consumes F10.7 **as republished by NOAA/NWS SWPC** machine-readable
-products. Product identity is retained on every record so users can audit which
-SWPC product supplied a value.
+NSB consumes F10.7 **as republished by NOAA**: products of the Space Weather
+Prediction Center (SWPC), and the archive of the National Centers for
+Environmental Information (NCEI) for older months. Every record names its product.
 
-### Observed vs 1-AU-adjusted (documented ambiguity)
+### Observed months
 
-DRAO publishes both Earth-observed and 1-AU-adjusted F10.7 series. SWPC products
-used here do not always label that distinction in the payload. NSB therefore:
+The bundled store has the observed mean of every month from January 1961, when UTC
+starts, to July 2026.
 
-1. does **not** invent a conversion between observed and adjusted series;
-2. records provider + product + source locator for each value;
-3. treats SWPC-reported sfu values as the operational index class expected by the
-   PALACE solar-activity correction without inventing a conversion.
+| Months | Source | Value |
+|---|---|---|
+| 1961-01 to 2018-04 | NCEI listing of daily noon fluxes, product `penticton-noon-flux-monthly-mean` | Mean of the observed days |
+| From 2018-05 | SWPC product `observed-solar-cycle-indices` | As published |
 
-If a future audited product clearly distinguishes adjusted-to-1-AU values and
-Airglow’s historical fit is shown to require one variant, a follow-up can add an
-explicit conversion or product filter. Until then, inventing a correction would
-be less honest than preserving product provenance.
+- NCEI removes radio bursts from the daily values. SWPC's own means before 2018 do
+  not always do so: they are 32 sfu higher in October 2004, 18 in September 2005 and
+  8 in March 2011. The NCEI listing ends in April 2018.
+- Sixteen months lack one to six daily values, December 1962 most of all, and use the
+  mean of the others. `observed_days` still gives the days of the month.
+- The [source files](../../../crates/nsb-data-tools/tests/fixtures/f107-history/README.md)
+  are in the repository, and the store is generated from them.
+
+An observed month was not known during that month. It is the right input to compare
+with a past observation. It is not what a forecast made at that time would have used.
+
+### Observed and 1-AU-adjusted flux
+
+Penticton publishes the flux as it arrives at the Earth (observed) and scaled to a
+distance of 1 AU (adjusted). NSB uses the **observed** flux, which its producer
+recommends
+[when terrestrial phenomena are studied](https://www.spaceweather.gc.ca/solarflux/sx-3-en.php).
+
+The NCEI listing is of observed fluxes. SWPC does not say which one its monthly
+indices are, but they follow the observed one. From May 2018 to July 2026 they differ
+from the monthly means of the
+[observed daily fluxes](https://kp.gfz.de/app/files/Kp_ap_Ap_SN_F107_since_1932.txt)
+by 0.15 sfu (median), with no annual cycle. Against the adjusted fluxes the ratio
+follows the distance to the Sun, from 1.034 in January to 0.968 in July.
+
+NSB never converts one into the other.
 
 ## Relationship to the PALACE runtime product
 
@@ -101,8 +123,9 @@ absorption is not.
 1. Explicit caller override (`with_solar_radio_flux` / `--solar-radio-flux-sfu`), validated
    finite and positive
 2. **Finalized monthly observed** covering the requested UTC date
-   (`product=observed-solar-cycle-indices`, month complete relative to store
-   retrieval time — never month-to-date / provisional)
+   (`product=observed-solar-cycle-indices` or `penticton-noon-flux-monthly-mean`,
+   month complete relative to store retrieval time — never month-to-date /
+   provisional)
 3. **Current month**: observed-to-date + forecast remainder with full coverage
    (`product=current-month-observed-plus-forecast-mean`, `kind=forecast`) —
    preferred over an all-forecast 45-day month when real observations exist
@@ -185,7 +208,8 @@ by the manifest; Rust only pins the embedded-byte checksum.
 ### Bundled asset validation
 
 Embedded bytes must match the manifest SHA-256. CI loads and resolves against the
-bundled store without network access.
+bundled store without network access. It also generates the store again from the
+checked-in source files and compares the bytes.
 
 ## Online update vs deterministic freeze (`nsb-data-tools`)
 
@@ -198,8 +222,10 @@ nsb-data solar f107 freeze \
   --fixture-dir crates/nsb-data-tools/tests/fixtures/swpc \
   --store crates/nsb/data/f107_store.json \
   --dataset-id nsb-f107-bundled-offline \
-  --snapshot-id bundled-2026-08-27 \
-  --retrieved-at 2026-08-27T08:00:00Z
+  --snapshot-id bundled-2026-08-27-history-1961 \
+  --retrieved-at 2026-08-27T08:00:00Z \
+  --history-dir crates/nsb-data-tools/tests/fixtures/f107-history \
+  --history-retrieved-at 2026-12-26T12:45:00Z
 
 nsb-data solar f107 status [--store PATH]
 nsb-data solar f107 resolve --time <UTC> [--store PATH]
@@ -212,7 +238,7 @@ nsb-data solar f107 verify <asset> [--sha256 DIGEST]
 | | `update` | `freeze` |
 |--|--|--|
 | Purpose | operational local cache | immutable scientific asset |
-| Clock | `Utc::now()` | caller `--retrieved-at` |
+| Clock | `Utc::now()` | caller `--retrieved-at`, and `--history-retrieved-at` for files downloaded at another time |
 | Snapshot id | derived from now | caller `--snapshot-id` |
 | Existing store | may merge | always starts clean |
 | Checksum | varies over time | bit-for-bit reproducible |
@@ -225,6 +251,7 @@ Primary provider: **NOAA/NWS SWPC**.
 | `45-day-forecast.json` | Short-range daily forecast (complete-month mean only when full coverage) |
 | `predicted-solar-cycle.json` | Longer-range monthly predictions + ranges |
 | `observed-solar-cycle-indices.json` | Monthly observed indices (finalized vs month-to-date) |
+| `listing_drao_noontime-flux-observed_daily.txt` (NOAA/NCEI) | Observed monthly means before May 2018; read by `freeze` and `--fixture-dir`, not downloaded by `update` |
 
 Updates validate before activation, write atomically, retain previous snapshots
 under `snapshots/`, and report dataset/snapshot/checksum. Network errors must
@@ -316,8 +343,10 @@ nsb-data solar f107 freeze \
   --fixture-dir crates/nsb-data-tools/tests/fixtures/swpc \
   --store crates/nsb/data/f107_store.json \
   --dataset-id nsb-f107-bundled-offline \
-  --snapshot-id bundled-2026-08-27 \
-  --retrieved-at 2026-08-27T08:00:00Z
+  --snapshot-id bundled-2026-08-27-history-1961 \
+  --retrieved-at 2026-08-27T08:00:00Z \
+  --history-dir crates/nsb-data-tools/tests/fixtures/f107-history \
+  --history-retrieved-at 2026-12-26T12:45:00Z
 ```
 
 ## Why no runtime network

@@ -120,9 +120,9 @@ fn explicit_below_range_marks_numerical_extrapolation() {
 }
 
 #[test]
-fn automatic_patat_era_climatology_does_not_claim_actual_in_domain() {
-    // Issue #295 discovery: Automatic → climatology ~129 sfu on Patat dates.
-    let time = parse_time("2000-04-09T01:48:00Z");
+fn automatic_climatology_does_not_claim_actual_in_domain() {
+    // After the last month with a prediction.
+    let time = parse_time("2032-04-09T01:48:00Z");
     let resolved = resolve_f107(time, &SolarActivitySource::Automatic).unwrap();
     assert_eq!(resolved.record.kind.as_str(), "climatology");
     assert!((resolved.value.value() - 129.20671119074768).abs() < 1e-9);
@@ -143,6 +143,40 @@ fn automatic_patat_era_climatology_does_not_claim_actual_in_domain() {
         .metadata
         .provenance
         .contains(OxygenF107DomainDiagnostic::LIMITATION));
+}
+
+#[test]
+fn automatic_uses_the_observed_month_of_past_decades() {
+    for (label, sfu, provider, range) in [
+        (
+            "1964-07-09T01:48:00Z",
+            67.03,
+            "noaa-ncei",
+            OxygenF107NumericalRange::WithinTrainingInterval,
+        ),
+        (
+            "2000-04-09T01:48:00Z",
+            184.16,
+            "noaa-ncei",
+            OxygenF107NumericalRange::AboveTrainingInterval,
+        ),
+        (
+            "2019-11-09T01:48:00Z",
+            70.18,
+            "noaa-swpc",
+            OxygenF107NumericalRange::WithinTrainingInterval,
+        ),
+    ] {
+        let time = parse_time(label);
+        let resolved = resolve_f107(time, &SolarActivitySource::Automatic).unwrap();
+        assert_eq!(resolved.record.kind.as_str(), "observed", "{label}");
+        assert_eq!(resolved.record.provider, provider, "{label}");
+        assert_eq!(resolved.value.value(), sfu, "{label}");
+        let air = evaluate_airglow(NsbModelConfig::generic_clear_sky(), time);
+        let domain = air.metadata.oxygen_f107_domain.as_ref().unwrap();
+        assert_eq!(domain.numerical_range(), range, "{label}");
+        assert_eq!(domain.applied_sfu, sfu, "{label}");
+    }
 }
 
 #[test]

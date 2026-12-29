@@ -538,6 +538,18 @@ fn daily_only_observation_does_not_drive_airglow_input() {
 }
 
 #[test]
+fn dates_that_do_not_sort_as_text_are_rejected() {
+    let mut record = bundled_f107_store().unwrap().records[0].clone();
+    record.validate().unwrap();
+    record.valid_through = Some("1961-1-31".into());
+    let error = record.validate().unwrap_err().to_string();
+    assert!(
+        error.contains("valid_through must be YYYY-MM-DD"),
+        "{error}"
+    );
+}
+
+#[test]
 fn rejects_nan_and_non_positive() {
     let err = F107Record {
         date: "2024-01-01".into(),

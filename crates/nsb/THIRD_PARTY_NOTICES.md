@@ -14,8 +14,9 @@ provide full source identifiers and SHA-256s.
   Kausch & Kimeswenger); the data license is **CC BY 4.0**. Source:
   https://doi.org/10.5281/zenodo.14064023 . The PALACE GPL-covered
   program is not copied into NSB.
-- **NOAA SWPC F10.7 products:** `f107_store.json` is a checksum-pinned
-  snapshot of public U.S. federal space-weather data. Credit NOAA/NWS SWPC.
+- **NOAA F10.7 products:** `f107_store.json` is a checksum-pinned snapshot of
+  public U.S. federal space-weather data. Its values are measured at Penticton.
+  Credit NOAA/NWS SWPC, NOAA/NCEI and the National Research Council of Canada.
 - **Solar spectrum:** `solar_spectrum.dat` is derived from the CALSPEC file
   `sun_reference_stis_002.fits` (Colina, Bohlin & Castelli 1996, AJ 112, 307) of the
   Space Telescope Science Institute; the data license is
