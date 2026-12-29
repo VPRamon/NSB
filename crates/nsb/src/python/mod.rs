@@ -11,7 +11,7 @@ mod api;
 use pyo3::prelude::*;
 
 use crate::{
-    AirglowModel, ComponentMask, MoonlightModel, NsbEvaluator, NsbModelConfig, PointQuery,
+    AirglowModel, ComponentMask, MoonlightModel, NsbEvaluator, NsbModelConfig, PointQuery, Sky,
     StarlightExtinction, StarlightSpectrum, ThresholdQuery, ZodiacalExtinction,
 };
 use api::{
@@ -46,6 +46,7 @@ fn python_module(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyThresholdQueryResult>()?;
     module.add_class::<PySiteWindowContext>()?;
     module.add_class::<NsbEvaluator>()?;
+    module.add_class::<Sky>()?;
     module.add_class::<PyStarlightMap>()?;
 
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;

@@ -17,7 +17,7 @@ python -m pip install nsb-py==0.3.0
 
 The installed **distribution** is `nsb-py`; the **import** is `nsb`.
 Compatible `siderust` and `tempoch` Python runtime packages are installed as
-dependencies (`siderust>=0.6.0,<0.7`, `tempoch>=0.5.0,<0.6`).
+dependencies (`siderust>=0.6.0,<0.7`, `tempoch>=0.5.0,<0.6`), together with NumPy.
 Version 0.3.0 requires successful registry publication. Migrating from 0.2.0?
 Use `siderust.direction.ICRS` in place of `siderust.Direction`; fixed Alt/Az
 pointings use `siderust.direction.Horizontal`. See the
@@ -53,7 +53,8 @@ print(f"{result.integrated_photons_cm2_ns_sr:.3e} ph/(cm² ns sr)")
 
 Point outputs integrate **300–650 nm** in `ph cm^-2 ns^-1 sr^-1`. See the
 [Python API guide](https://github.com/VPRamon/NSB/blob/main/docs/python.md)
-for component breakdowns, observing-window searches and model configuration.
+for component breakdowns, maps of the sky, observing-window searches and model
+configuration.
 
 ## Scientific applicability
 

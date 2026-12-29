@@ -75,6 +75,9 @@ tag-triggered publication workflow succeeds.
   radiance, the components or a sub-band of any direction, exactly as separate
   evaluations do, in 5 to 15 µs instead of 0.34 ms. Threads can share it (#152).
   An `NsbEvaluator` can be cloned, and its clones share the model data.
+- `nsb.Sky` in Python, from `evaluator.sky`. Its `radiance_horizontal` and
+  `radiance_icrs` take NumPy arrays and use all the threads: a million directions take
+  about one second with eight. NumPy is a new dependency of `nsb-py`.
 - `TargetDirection::resolve_horizontal`, the altitude and azimuth where the sky models
   see a target.
 - `NsbEvaluator::starlight_propagation`, the direct and scattered starlight of one
@@ -160,6 +163,9 @@ tag-triggered publication workflow succeeds.
   optical depth of 0.03, moonlight 30° above the horizon was 2 to 3 % too bright.
   Files written by earlier versions are rejected: fit their request again with
   `nsb-airglow-calibrate`.
+- The planning example of the Python guide failed, because it searched below the
+  altitude of 30° where the default airglow model ends. The tests now run every program
+  of the Python guides.
 
 ## [0.3.0]
 

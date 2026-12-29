@@ -17,11 +17,11 @@ use crate::{ComponentMask, PointQuery, ThresholdQuery};
 
 use super::invalid_input;
 
-fn datetime_to_time(value: &Bound<'_, PyAny>, name: &str) -> PyResult<Time<UTC>> {
+pub(super) fn datetime_to_time(value: &Bound<'_, PyAny>, name: &str) -> PyResult<Time<UTC>> {
     upstream_datetime_to_time(value).map_err(|error| invalid_input(format!("{name}: {error}")))
 }
 
-fn target_from_icrs(value: direction::ICRS) -> crate::Target {
+pub(super) fn target_from_icrs(value: direction::ICRS) -> crate::Target {
     value.to_frame()
 }
 
@@ -29,7 +29,7 @@ fn target_to_icrs(value: &crate::Target) -> direction::ICRS {
     value.to_frame()
 }
 
-fn target_direction_from_python(value: &Bound<'_, PyAny>) -> PyResult<TargetDirection> {
+pub(super) fn target_direction_from_python(value: &Bound<'_, PyAny>) -> PyResult<TargetDirection> {
     if let Ok(icrs) = icrs_from_python(value) {
         return Ok(TargetDirection::Equatorial(target_from_icrs(icrs)));
     }

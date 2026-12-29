@@ -48,6 +48,7 @@ use tempoch::{Time, JD, TT, UTC};
 /// }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg_attr(feature = "python", pyo3::pyclass(frozen, module = "nsb"))]
 pub struct Sky {
     evaluator: NsbEvaluator,
     time: Time<UTC>,
