@@ -5,7 +5,7 @@
 
 The calls are in `crates/nsb/benches/instructions.rs`, and Valgrind counts. A change
 that moves a count by more than 10 % needs a review: `--update` writes the new counts.
-The reviewed counts use the baseline C library. The amd64v3 library changes them.
+The reviewed counts use the Ubuntu 26.04 GitHub Actions runner's C library.
 """
 import json
 import subprocess
