@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 #[derive(Debug, Parser)]
-#[command(name = "nsb")]
+#[command(name = "nsb-cli")]
 #[command(about = "Night Sky Background evaluator and planner")]
 #[command(version)]
 pub struct Cli {

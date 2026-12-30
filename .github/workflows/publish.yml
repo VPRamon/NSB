@@ -17,11 +17,11 @@ on:
         required: true
         type: string
       wheels_run_id:
-        description: "Run containing five validated wheels (may equal sdist run for release-only recovery)"
+        description: "Run containing verified-release, or the historic run containing five wheels"
         required: true
         type: string
       sdist_run_id:
-        description: "Run containing validated sdist (later run required for missing-sdist recovery)"
+        description: "Same verified-release run, or the historic run containing the validated sdist"
         required: true
         type: string
 
@@ -298,7 +298,7 @@ jobs:
             --release
             --locked
             --compatibility pypi
-            --out dist
+            --out dist/python
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -307,9 +307,9 @@ jobs:
       - name: Verify installed wheel independently of the checkout
         shell: bash
         run: |
-          python -m pip install --force-reinstall dist/*.whl pytest
+          python -m pip install --force-reinstall dist/python/*.whl pytest
           python -c 'import nsb; assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15'
-          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
+          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist/python").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
           mkdir -p /tmp/nsb-wheel-tests
           cp python/tests/conftest.py python/tests/test_evaluation.py /tmp/nsb-wheel-tests/
           cd /tmp/nsb-wheel-tests
@@ -318,7 +318,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-linux-${{ matrix.arch }}
-          path: dist/*.whl
+          path: dist/python/*.whl
           if-no-files-found: error
 
   macos-wheels:
@@ -347,7 +347,7 @@ jobs:
             --release
             --locked
             --compatibility pypi
-            --out dist
+            --out dist/python
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -356,9 +356,9 @@ jobs:
       - name: Verify installed wheel independently of the checkout
         shell: bash
         run: |
-          python -m pip install --force-reinstall dist/*.whl pytest
+          python -m pip install --force-reinstall dist/python/*.whl pytest
           python -c 'import nsb; assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15'
-          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
+          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist/python").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
           mkdir -p /tmp/nsb-wheel-tests
           cp python/tests/conftest.py python/tests/test_evaluation.py /tmp/nsb-wheel-tests/
           cd /tmp/nsb-wheel-tests
@@ -367,7 +367,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-macos-${{ matrix.arch }}
-          path: dist/*.whl
+          path: dist/python/*.whl
           if-no-files-found: error
 
   windows-wheels:
@@ -388,7 +388,7 @@ jobs:
             --release
             --locked
             --compatibility pypi
-            --out dist
+            --out dist/python
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -397,9 +397,9 @@ jobs:
       - name: Verify installed wheel independently of the checkout
         shell: bash
         run: |
-          python -m pip install --force-reinstall dist/*.whl pytest
+          python -m pip install --force-reinstall dist/python/*.whl pytest
           python -c 'import nsb; assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15'
-          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
+          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist/python").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
           mkdir -p /tmp/nsb-wheel-tests
           cp python/tests/conftest.py python/tests/test_evaluation.py /tmp/nsb-wheel-tests/
           cd /tmp/nsb-wheel-tests
@@ -408,7 +408,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-windows-x86_64
-          path: dist/*.whl
+          path: dist/python/*.whl
           if-no-files-found: error
 
   sdist:
@@ -425,10 +425,10 @@ jobs:
         with:
           command: sdist
           maturin-version: ${{ env.MATURIN_VERSION }}
-          args: --out dist
+          args: --out dist/python
 
       - name: Verify PEP 639 license files before publication
-        run: python scripts/check-pypi-sdist-license.py dist/*.tar.gz
+        run: python scripts/check-pypi-sdist-license.py dist/python/*.tar.gz
 
       - name: Reject unapproved Starlight in the Python source distribution
         shell: python
@@ -437,7 +437,7 @@ jobs:
           import tarfile
           import tomllib
 
-          bundles = list(Path("dist").glob("*.tar.gz"))
+          bundles = list(Path("dist/python").glob("*.tar.gz"))
           if len(bundles) != 1:
               raise SystemExit(f"expected one source distribution, found {bundles}")
           forbidden = {
@@ -479,7 +479,7 @@ jobs:
               raise SystemExit(f"unapproved Starlight payload in sdist: {leaked}")
 
       - name: Verify source distribution builds a wheel
-        run: python -m pip wheel --no-deps --wheel-dir /tmp/nsb-sdist-wheels dist/*.tar.gz
+        run: python -m pip wheel --no-deps --wheel-dir /tmp/nsb-sdist-wheels dist/python/*.tar.gz
 
       - name: Verify installed wheel rebuilt from the approved source distribution
         shell: bash
@@ -494,17 +494,61 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdist
-          path: dist/*.tar.gz
+          path: dist/python/*.tar.gz
           if-no-files-found: error
+
+  build-native-cli:
+    needs: validate
+    uses: ./.github/workflows/native-build.yml
+    with:
+      program: nsb-cli
+
+  build-native-gui:
+    needs: validate
+    uses: ./.github/workflows/native-build.yml
+    with:
+      program: nsb
+
+  verify-native-artifacts:
+    name: Verify the full release before publishing
+    needs: [build-native-cli, build-native-gui, linux-wheels, macos-wheels, windows-wheels, sdist]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: downloads/native
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-*
+          path: downloads/python
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdist
+          path: downloads/python/sdist
+      - name: Validate and stage the release files
+        run: |
+          set -euo pipefail
+          tool=scripts/release_assets.py
+          python "$tool" collect --native --downloads downloads/native --output dist/native --tag "$GITHUB_REF_NAME"
+          python "$tool" collect --downloads downloads/python --output dist/python --tag "$GITHUB_REF_NAME"
+          python "$tool" assemble --tag "$GITHUB_REF_NAME" --python dist/python --native dist/native --output dist/release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-release
+          path: dist/release/*
+          if-no-files-found: error
+          compression-level: 0
 
   publish-crates-io:
     name: Publish to crates.io
-    needs:
-      - validate
-      - linux-wheels
-      - macos-wheels
-      - windows-wheels
-      - sdist
+    needs: verify-native-artifacts
     runs-on: ubuntu-24.04
     environment:
       name: crates.io
@@ -526,12 +570,7 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    needs:
-      - publish-crates-io
-      - linux-wheels
-      - macos-wheels
-      - windows-wheels
-      - sdist
+    needs: publish-crates-io
     runs-on: ubuntu-24.04
     environment:
       name: pypi
@@ -541,56 +580,35 @@ jobs:
       deployments: write
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: dist
-          merge-multiple: true
+          name: verified-release
+          path: dist/release
 
-      - name: Show release artifacts
-        run: ls -lah dist
-
-      - name: Verify package versions in all release artifacts
-        shell: python
-        run: |
-          import os
-          from email.parser import BytesParser
-          from pathlib import Path
-          from zipfile import ZipFile
-
-          expected = os.environ["GITHUB_REF_NAME"].removeprefix("v")
-          wheels = sorted(Path("dist").glob("*.whl"))
-          sdists = sorted(Path("dist").glob("*.tar.gz"))
-          if len(wheels) != 5 or len(sdists) != 1:
-              raise SystemExit(
-                  f"expected exactly five wheels and one sdist, got "
-                  f"{len(wheels)} wheels and {len(sdists)} sdists"
-              )
-          for wheel in wheels:
-              if not wheel.name.startswith(f"nsb_py-{expected}-"):
-                  raise SystemExit(f"unexpected wheel filename: {wheel.name}")
-              with ZipFile(wheel) as archive:
-                  metadata_files = [
-                      name for name in archive.namelist()
-                      if name.endswith(".dist-info/METADATA")
-                  ]
-                  if len(metadata_files) != 1:
-                      raise SystemExit(f"missing or ambiguous wheel metadata: {wheel.name}")
-                  metadata = BytesParser().parsebytes(archive.read(metadata_files[0]))
-                  if metadata["Name"] != "nsb-py" or metadata["Version"] != expected:
-                      raise SystemExit(f"wrong wheel metadata: {wheel.name}")
-          if sdists[0].name != f"nsb_py-{expected}.tar.gz":
-              raise SystemExit(f"unexpected sdist filename: {sdists[0].name}")
+      - name: Verify the release and stage only the Python distributions
+        run: python scripts/release_assets.py verify-release --tag "$GITHUB_REF_NAME" --dist dist/release --python-out dist/python
 
       - name: Publish nsb-py
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/python/
 
   recovery-validate:
-    name: Validate partial PyPI recovery inputs
+    name: Validate recovery sources and registry state
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
+    outputs:
+      native: ${{ steps.sources.outputs.native }}
+      sha: ${{ steps.sources.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -601,11 +619,12 @@ jobs:
       # Historic release tags predate the current verification helper.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           path: .release-tools
           lfs: false
 
       - name: Verify the two release runs and source compatibility
+        id: sources
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -618,9 +637,6 @@ jobs:
           [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::Dispatch recovery from main"; exit 1; }
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid tag"; exit 1; }
           [[ "$WHEELS_RUN" =~ ^[0-9]+$ && "$SDIST_RUN" =~ ^[0-9]+$ ]] || { echo "::error::Invalid run IDs"; exit 1; }
-          if [[ "$RECOVERY_MODE" == "pypi-sdist" ]]; then
-            [[ "$WHEELS_RUN" != "$SDIST_RUN" ]] || { echo "::error::Missing-sdist recovery requires distinct runs"; exit 1; }
-          fi
 
           for run_id in "$WHEELS_RUN" "$SDIST_RUN"; do
             metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")"
@@ -637,6 +653,18 @@ jobs:
           wheels_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WHEELS_RUN" --jq .head_sha)"
           sdist_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SDIST_RUN" --jq .head_sha)"
           current_tag_sha="$(git rev-parse HEAD)"
+          echo "sha=$current_tag_sha" >> "$GITHUB_OUTPUT"
+          if [[ -f .github/workflows/native-build.yml ]]; then
+            [[ "$WHEELS_RUN" == "$SDIST_RUN" && "$wheels_sha" == "$current_tag_sha" ]] ||
+              { echo "::error::Native recovery requires one original verified run at the exact tagged commit"; exit 1; }
+            echo "native=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "native=false" >> "$GITHUB_OUTPUT"
+          if [[ "$RECOVERY_MODE" == "pypi-sdist" ]]; then
+            [[ "$WHEELS_RUN" != "$SDIST_RUN" ]] || { echo "::error::Historic missing-sdist recovery requires distinct runs"; exit 1; }
+          fi
+
           git merge-base --is-ancestor "$wheels_sha" "$sdist_sha" || { echo "::error::The original wheel commit is not an ancestor of the repaired sdist"; exit 1; }
           git merge-base --is-ancestor "$sdist_sha" "$current_tag_sha" || { echo "::error::The sdist run is not an ancestor of the current tag"; exit 1; }
 
@@ -659,7 +687,30 @@ jobs:
             esac
           done < <(git diff --name-only "$sdist_sha" "$current_tag_sha")
 
+      - name: Download the complete original verified release
+        if: steps.sources.outputs.native == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.wheels_run_id }}
+          name: verified-release
+          path: dist/release
+          github-token: ${{ github.token }}
+
+      - name: Validate native archives, hashes and recovery registry state
+        if: steps.sources.outputs.native == 'true'
+        env:
+          RELEASE_TAG: ${{ inputs.recovery_tag }}
+          RECOVERY_MODE: ${{ inputs.recovery_mode }}
+        run: |
+          set -euo pipefail
+          state=--published
+          if [[ "$RECOVERY_MODE" == "pypi-sdist" ]]; then
+            state=--missing-sdist
+          fi
+          python .release-tools/scripts/release_assets.py verify-release --tag "$RELEASE_TAG" --dist dist/release --source . --python-out dist/python "$state"
+
       - name: Download original published wheels
+        if: steps.sources.outputs.native == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ inputs.wheels_run_id }}
@@ -669,19 +720,21 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Download repaired source distribution
+        if: steps.sources.outputs.native == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ inputs.sdist_run_id }}
           name: sdist
-          path: dist
+          path: dist/python
           github-token: ${{ github.token }}
 
       - name: Validate PyPI state, original wheel hashes, and repaired sdist
+        if: steps.sources.outputs.native == 'false'
         env:
           RELEASE_TAG: ${{ inputs.recovery_tag }}
           RECOVERY_MODE: ${{ inputs.recovery_mode }}
         run: |
-          python scripts/check-pypi-sdist-license.py dist/*.tar.gz
+          python scripts/check-pypi-sdist-license.py dist/python/*.tar.gz
           python - <<'PYCODE'
           import hashlib
           import json
@@ -692,8 +745,8 @@ jobs:
           from urllib.request import urlopen
 
           version = os.environ["RELEASE_TAG"].removeprefix("v")
-          sdist = Path("dist") / f"nsb_py-{version}.tar.gz"
-          assert sdist.is_file() and len(list(Path("dist").glob("*"))) == 1
+          sdist = Path("dist/python") / f"nsb_py-{version}.tar.gz"
+          assert sdist.is_file() and len(list(Path("dist/python").glob("*"))) == 1
           with tarfile.open(sdist, "r:gz") as archive:
               metadata = BytesParser().parsebytes(
                   archive.extractfile(f"nsb_py-{version}/PKG-INFO").read(), headersonly=True
@@ -723,21 +776,34 @@ jobs:
           PYCODE
 
       - name: Verify complete recovery distribution and published registry state
+        if: steps.sources.outputs.native == 'false'
         env:
           RELEASE_TAG: ${{ inputs.recovery_tag }}
           RECOVERY_MODE: ${{ inputs.recovery_mode }}
         run: |
           set -euo pipefail
-          cp original-wheels/*.whl dist/
-          python .release-tools/scripts/release_assets.py verify --tag "$RELEASE_TAG" --dist dist
+          cp original-wheels/*.whl dist/python/
+          python .release-tools/scripts/release_assets.py verify --tag "$RELEASE_TAG" --dist dist/python
           if [[ "$RECOVERY_MODE" == "github-release" ]]; then
-            python .release-tools/scripts/release_assets.py verify --tag "$RELEASE_TAG" --dist dist --published
+            python .release-tools/scripts/release_assets.py verify --tag "$RELEASE_TAG" --dist dist/python --published
           fi
+
+      - name: Stage the historical GitHub Release
+        if: steps.sources.outputs.native == 'false'
+        run: cp -r dist/python dist/release
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: recovery-release
+          path: dist/release/*
+          if-no-files-found: error
+          compression-level: 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.recovery_mode == 'pypi-sdist'
+        with:
           name: recovery-sdist
-          path: dist/*.tar.gz
+          path: dist/python/*.tar.gz
           if-no-files-found: error
 
   recover-pypi-sdist:
@@ -756,10 +822,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: recovery-sdist
-          path: dist
+          path: dist/python
 
       - name: Publish the repaired sdist (no wheels)
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/python/
 
   record-publication:
     name: Record successful scientific-data publication
@@ -769,8 +837,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && needs.recovery-validate.outputs.sha || github.sha }}
           lfs: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ github.event_name == 'push' && 'verified-release' || 'recovery-release' }}
+          path: dist/release
+      - name: Confirm registry publication before recording channels
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          NATIVE_RECOVERY: ${{ needs.recovery-validate.outputs.native }}
+        run: |
+          set -euo pipefail
+          tool=scripts/release_assets.py
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tool=.release-tools/scripts/release_assets.py
+          fi
+          if [[ "$EVENT_NAME" == "push" || "$NATIVE_RECOVERY" == "true" ]]; then
+            python "$tool" verify-release --tag "$RELEASE_TAG" --dist dist/release --source . --published
+          else
+            python "$tool" verify --tag "$RELEASE_TAG" --dist dist/release --published
+          fi
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Derive actual publication inventory without changing approval
         shell: bash
@@ -817,56 +914,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && needs.recovery-validate.outputs.sha || github.sha }}
           fetch-depth: 0
           lfs: false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'workflow_dispatch'
         with:
-          ref: main
+          ref: ${{ github.sha }}
           path: .release-tools
           lfs: false
 
-      - name: Download built wheels for normal publication
-        if: github.event_name == 'push'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Download the verified release
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheels-*
-          path: dist
-          merge-multiple: true
+          name: ${{ github.event_name == 'push' && 'verified-release' || 'recovery-release' }}
+          path: dist/release
 
-      - name: Download built sdist for normal publication
-        if: github.event_name == 'push'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sdist
-          path: dist
-
-      - name: Download original published wheels for recovery
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          run-id: ${{ inputs.wheels_run_id }}
-          pattern: wheels-*
-          merge-multiple: true
-          path: dist
-          github-token: ${{ github.token }}
-
-      - name: Download validated source distribution for recovery
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: recovery-sdist
-          path: dist
-
-      - name: Verify registries and assets, then create immutable GitHub Release
+      - name: Verify registries and assets, then create GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
+          NATIVE_RECOVERY: ${{ needs.recovery-validate.outputs.native }}
         run: |
           set -euo pipefail
           tool=scripts/release_assets.py
@@ -874,27 +950,52 @@ jobs:
             tool=.release-tools/scripts/release_assets.py
           fi
           python "$tool" notes --tag "$RELEASE_TAG" --changelog CHANGELOG.md --output release-notes.md
-          python "$tool" verify --tag "$RELEASE_TAG" --dist dist --published
-
-          if gh release view "$RELEASE_TAG" --json name,body,assets,isDraft,isPrerelease > existing-release.json 2>/dev/null; then
-            # Never silently accept a partial or unexpectedly modified release.
-            python - <<'PYCODE'
-          import json
-          import os
-          from pathlib import Path
-          release = json.loads(Path("existing-release.json").read_text())
-          expected = sorted((path.name, path.stat().st_size) for path in Path("dist").iterdir())
-          found = sorted((asset["name"], asset["size"]) for asset in release["assets"])
-          if (found != expected or release["name"] != f"NSB {os.environ['RELEASE_TAG']}"
-                  or release["isDraft"] or release["isPrerelease"]
-                  or release["body"].strip() != Path("release-notes.md").read_text().strip()):
-              raise SystemExit("Existing GitHub Release differs from verified notes/assets; refusing overwrite")
-          PYCODE
-            echo "::notice::Existing GitHub Release $RELEASE_TAG matches the expected files and notes"
-            exit 0
+          if [[ "$EVENT_NAME" == "push" || "$NATIVE_RECOVERY" == "true" ]]; then
+            python "$tool" verify-release --tag "$RELEASE_TAG" --dist dist/release --source . --published
+          else
+            python "$tool" verify --tag "$RELEASE_TAG" --dist dist/release --published
           fi
 
-          gh release create "$RELEASE_TAG" dist/*.whl dist/*.tar.gz \
-            --verify-tag \
-            --notes-file release-notes.md \
-            --title "NSB $RELEASE_TAG"
+          # Resolve the current remote tag and confirm it still identifies the verified commit.
+          tag_refs="$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
+          remote_sha="$(awk 'END { print $1 }' <<<"$tag_refs")"
+          test "$remote_sha" = "$(git rev-parse HEAD)"
+
+          release_api="repos/$GH_REPO/releases/tags/$RELEASE_TAG"
+          if ! gh api --include "$release_api" > existing-release.http; then
+            # A network or authorization failure is distinct from an absent release.
+            grep -q '^HTTP/[^ ]* 404' existing-release.http
+            gh release create "$RELEASE_TAG" dist/release/* \
+              --verify-tag --notes-file release-notes.md --title "NSB $RELEASE_TAG"
+          fi
+          gh api "$release_api" > existing-release.json
+          python "$tool" verify-github --tag "$RELEASE_TAG" --dist dist/release \
+            --notes release-notes.md --release existing-release.json
+
+  record-github-publication:
+    name: Record actual GitHub scientific-data publication
+    needs: [publish-github-release, recovery-validate]
+    if: ${{ !cancelled() && needs.publish-github-release.result == 'success' && (github.event_name == 'push' || needs.recovery-validate.outputs.native == 'true') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && needs.recovery-validate.outputs.sha || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Add the observed GitHub channel to the publication inventory
+        run: |
+          cargo run -p nsb-data-tools --bin nsb-data --locked -- dataset starlight promote \
+            --repository-root . \
+            --release-candidate docs/nsb_components/starlight/release-candidate/release-candidate-v1.toml \
+            --redistribution-decision docs/nsb_components/starlight/release-candidate/redistribution-review-decision-v1.json \
+            --apply --published-channel crates_io --published-channel pypi_wheel --published-channel pypi_sdist \
+            --published-channel github_release
+          git diff --exit-code -- docs/nsb_components/starlight/licensing/approval-inventory-v1.toml \
+            docs/nsb_components/starlight/release-candidate/review-bundle-v1.toml \
+            docs/nsb_components/starlight/release-candidate/redistribution-review-decision-v1.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-publication-inventory
+          path: docs/nsb_components/starlight/licensing/artifact-inventory-v1.toml
+          if-no-files-found: error

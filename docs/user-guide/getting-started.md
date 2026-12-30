@@ -4,27 +4,42 @@ Status: Current quickstart for the workspace.
 Audience: CLI users and Rust library users.
 Scope: Build, point evaluation, window search, site selection, and first API use.
 
-## Prerequisites
+## Precompiled applications
 
-NSB is a Cargo workspace. The minimum supported Rust version is 1.89, except for
-the desktop explorer, which needs 1.95; with an older compiler add
-`--exclude nsb-gui` to the commands below. Run commands from the repository root
-and use the lockfile for reproducible builds.
+From v0.4.0, choose the `nsb-cli` archive for terminal commands or the `nsb`
+archive for the desktop explorer from
+[Download NSB](https://github.com/VPRamon/NSB/releases/latest).
+The applications run offline and each archive can be installed on its own.
+
+| System | Architecture | Requirements |
+| --- | --- | --- |
+| Linux | x86_64, aarch64 | CLI uses static MUSL. GUI needs a glibc 2.39 or newer system with X11 or Wayland and an OpenGL driver. CI uses Ubuntu 24.04 for both. |
+| macOS | Intel, Apple Silicon | macOS 13 deployment target. CI uses macOS 15. The GUI comes in `NSB.app`. |
+| Windows | x86_64 | Windows 10 and 11 are the Windows desktop targets. The GUI needs an OpenGL driver. CI uses Windows Server 2025. |
+
+Extract the entire archive and keep its licence and notice files. On Unix,
+run `./nsb-cli --help`, or add the extracted CLI directory to your PATH. On
+Windows use `.\nsb-cli.exe --help` in PowerShell. Launch `./nsb` on Linux,
+`nsb.exe` on Windows, or `NSB.app` in Finder on macOS. Gatekeeper can flag
+the unnotarized app and SmartScreen can flag unsigned downloads.
+
+Download `SHA256SUMS` from the same GitHub Release as the archives. From the
+download directory with GNU Coreutils, run:
 
 ```bash
-cargo build --workspace --locked
-cargo test --workspace --locked
+sha256sum --check SHA256SUMS --ignore-missing
 ```
 
-The workspace contains six crates. Only `nsb` is published on crates.io:
+To uninstall, remove the extracted directory, any copies you installed
+elsewhere, and any PATH entry you added. Starting with v0.4.0, replace
+`nsb --help` with `nsb-cli --help` in commands and scripts.
 
-- `nsb`: typed runtime library;
-- `nsb-cli`: operational command-line interface, installed as `nsb`;
-- `nsb-gui`: desktop explorer of the sky background;
-- `nsb-presets`: observatory catalog and planning profiles of the CLI and the
-  explorer;
-- `nsb-instrument`: photon rates per camera pixel;
-- `nsb-data-tools`: offline scientific data-product tooling for maintainers.
+## Building from source
+
+Developers can build from the repository root with `cargo build --workspace
+--locked` and run `cargo test --workspace --locked`. The minimum supported
+Rust version is 1.89. The GUI crate requires 1.95 and can be omitted from
+workspace builds and tests with `--exclude nsb-gui`.
 
 ## Point evaluation
 
@@ -32,8 +47,7 @@ Evaluate the sky background at one UTC instant for CTAO South with the CTAO
 South planning profile:
 
 ```bash
-cargo run --locked -p nsb-cli -- \
-  --format table \
+nsb-cli --format table \
   point \
   --time 2026-06-19T03:00:00Z \
   --site CTAO-S \
@@ -51,8 +65,7 @@ example is deliberately an arbitrary location, not an alias for CTAO-S or
 Paranal:
 
 ```bash
-cargo run --locked -p nsb-cli -- \
-  --format json \
+nsb-cli --format json \
   point \
   --time 2026-06-19T03:00:00Z \
   --lon 12.5 \
@@ -77,8 +90,7 @@ version end on 2033-10-01. Any other time is an error.
 Find periods below a maximum NSB radiance for CTAO South:
 
 ```bash
-cargo run --locked -p nsb-cli -- \
-  --format csv \
+nsb-cli --format csv \
   window \
   --start 2026-06-18T20:00:00Z \
   --end 2026-06-19T06:00:00Z \
@@ -105,10 +117,10 @@ disabled explicitly.
 ## Inspect supported sites
 
 ```bash
-cargo run --locked -p nsb-cli -- sites list
-cargo run --locked -p nsb-cli -- sites show PARANAL
-cargo run --locked -p nsb-cli -- sites show CTAO-N
-cargo run --locked -p nsb-cli -- sites show CTAO-S
+nsb-cli sites list
+nsb-cli sites show PARANAL
+nsb-cli sites show CTAO-N
+nsb-cli sites show CTAO-S
 ```
 
 Named locations come from the composed catalog: Siderust builtins plus NSB's

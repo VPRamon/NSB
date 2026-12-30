@@ -94,8 +94,8 @@ def interfaces(tmp_path_factory):
     rust = json.loads(output.read_text())
     expected = json.loads((FIXTURES / "expected.json").read_text())
     assert len(document["cases"]) == len(rust) == len(expected)
-    binary = Path(os.environ.get("NSB_CLI", ROOT / "target/debug/nsb")).resolve()
-    assert binary.is_file(), "build cargo build --locked -p nsb-cli --bin nsb first"
+    binary = Path(os.environ.get("NSB_CLI", ROOT / "target/debug/nsb-cli")).resolve()
+    assert binary.is_file(), "build cargo build --locked -p nsb-cli --bin nsb-cli first"
     return outside, document, rust, expected, binary
 
 

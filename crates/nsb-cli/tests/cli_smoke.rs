@@ -18,7 +18,7 @@ fn validated_external_starlight_is_production_labelled_in_json() {
     let manifest_path = dir.path().join("starlight.toml");
     write_validated_fixture(&map_path, &manifest_path);
 
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -63,7 +63,7 @@ fn validated_external_starlight_is_production_labelled_in_json() {
     ));
     assert!(provenance.contains("validation report test admission report"));
 
-    let mut csv_cmd = Command::cargo_bin("nsb").unwrap();
+    let mut csv_cmd = Command::cargo_bin("nsb-cli").unwrap();
     let csv_output = csv_cmd
         .args([
             "--format",

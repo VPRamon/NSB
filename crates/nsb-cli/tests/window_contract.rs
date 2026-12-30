@@ -5,7 +5,7 @@ use predicates::prelude::*;
 
 #[test]
 fn window_json_v1_contains_audit_metadata() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -77,7 +77,7 @@ fn window_json_v1_contains_audit_metadata() {
 
 #[test]
 fn window_zero_max_reports_no_matching_periods() {
-    let assertion = Command::cargo_bin("nsb")
+    let assertion = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -106,7 +106,7 @@ fn window_zero_max_reports_no_matching_periods() {
 
 #[test]
 fn window_json_empty_periods_keep_schema() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -140,7 +140,7 @@ fn window_json_empty_periods_keep_schema() {
 
 #[test]
 fn window_min_nsb_band_excludes_periods_below_minimum() {
-    let max_only = Command::cargo_bin("nsb")
+    let max_only = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -175,7 +175,7 @@ fn window_min_nsb_band_excludes_periods_below_minimum() {
         "large max-nsb without min should keep the full window"
     );
 
-    let band = Command::cargo_bin("nsb")
+    let band = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -215,7 +215,7 @@ fn window_min_nsb_band_excludes_periods_below_minimum() {
 
 #[test]
 fn window_rejects_non_finite_max_nsb() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "window",
@@ -239,7 +239,7 @@ fn window_rejects_non_finite_max_nsb() {
 
 #[test]
 fn certified_window_fails_explicitly_without_a_dynamic_envelope() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "window",
@@ -270,7 +270,7 @@ fn certified_window_fails_explicitly_without_a_dynamic_envelope() {
 
 #[test]
 fn certified_window_returns_a_complete_constant_sum_without_a_step() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -325,7 +325,7 @@ fn adaptive_window_supports_active_models_and_rejects_removed_options() {
         "--no-pre-filter",
     ];
     for moon in ["ks1991", "jones2013"] {
-        let output = Command::cargo_bin("nsb")
+        let output = Command::cargo_bin("nsb-cli")
             .unwrap()
             .args(base)
             .args(["--moonlight-model", moon])
@@ -345,7 +345,7 @@ fn adaptive_window_supports_active_models_and_rejects_removed_options() {
         assert!(end <= chrono::DateTime::parse_from_rfc3339(base[6]).unwrap());
     }
     for removed in ["--step", "--adaptive"] {
-        Command::cargo_bin("nsb")
+        Command::cargo_bin("nsb-cli")
             .unwrap()
             .args(base)
             .arg(removed)
@@ -394,7 +394,7 @@ fn joint_band_cli_millisecond_boundaries_satisfy_both_constraints() {
     values.sort_by(f64::total_cmp);
     let minimum = values[values.len() / 3];
     let maximum = values[values.len() * 2 / 3];
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     cmd.args([
         "--format",
         "json",
@@ -446,7 +446,7 @@ fn joint_band_cli_millisecond_boundaries_satisfy_both_constraints() {
 
 #[test]
 fn horizontal_window_search_accepts_alt_az_flags() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",

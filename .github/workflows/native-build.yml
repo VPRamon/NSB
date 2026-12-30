@@ -1,0 +1,129 @@
+name: Build native archives
+
+on:
+  workflow_call:
+    inputs:
+      program:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ inputs.program }} (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+            cli: x86_64-unknown-linux-musl
+            gui: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
+            cli: aarch64-unknown-linux-musl
+            gui: aarch64-unknown-linux-gnu
+          - runner: windows-2025
+            platform: windows-x86_64
+            cli: x86_64-pc-windows-msvc
+            gui: x86_64-pc-windows-msvc
+          - runner: macos-15-intel
+            platform: macos-x86_64
+            cli: x86_64-apple-darwin
+            gui: x86_64-apple-darwin
+          - runner: macos-15
+            platform: macos-aarch64
+            cli: aarch64-apple-darwin
+            gui: aarch64-apple-darwin
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      PROGRAM: ${{ inputs.program }}
+      CRATE: ${{ inputs.program == 'nsb-cli' && 'nsb-cli' || 'nsb-gui' }}
+      TARGET: ${{ inputs.program == 'nsb-cli' && matrix.cli || matrix.gui }}
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: false
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.95.0"
+          components: rust-docs
+          targets: ${{ env.TARGET }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ inputs.program }}-${{ matrix.platform }}-${{ env.TARGET }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Linux GUI test dependencies
+        if: runner.os == 'Linux' && inputs.program == 'nsb'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libegl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libwayland-dev
+      - name: Install MUSL tools
+        if: runner.os == 'Linux' && inputs.program == 'nsb-cli'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - name: Build and package the exact checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(python -c 'import tomllib; print("v" + tomllib.load(open("crates/nsb/Cargo.toml", "rb"))["package"]["version"])')"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            test "$tag" = "$GITHUB_REF_NAME"
+          fi
+          extension=""
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            extension=".exe"
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+          fi
+          cargo build --locked --release --package "$CRATE" --bin "$PROGRAM" --target "$TARGET"
+          python scripts/native_distribution.py package --program "$PROGRAM" --platform "$PLATFORM" \
+            --tag "$tag" --target "$TARGET" --binary "target/$TARGET/release/$PROGRAM$extension"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Fetch a pinned Windows OpenGL software driver for smoke testing
+        if: runner.os == 'Windows' && inputs.program == 'nsb'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output mesa.7z \
+            https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+          echo "13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c  mesa.7z" | sha256sum --check
+          7z x mesa.7z -omesa x64
+      - name: Audit and run the installed application offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          script=( "$(command -v python)" scripts/native_distribution.py smoke
+                   --program "$PROGRAM" --platform "$PLATFORM" --tag "$RELEASE_TAG" )
+          case "$RUNNER_OS" in
+            Linux)
+              if [[ "$PROGRAM" == "nsb" ]]; then
+                script=( xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 "${script[@]}" )
+              fi
+              sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- "${script[@]}"
+              ;;
+            macOS)
+              sandbox-exec -p '(version 1) (allow default) (deny network*)' "${script[@]}"
+              ;;
+            Windows)
+              if [[ "$PROGRAM" == "nsb" ]]; then
+                script+=( --mesa mesa/x64 )
+              fi
+              "${script[@]}" --windows-offline
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ inputs.program }}-${{ matrix.platform }}
+          path: dist/native/*
+          if-no-files-found: error
+          compression-level: 0

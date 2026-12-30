@@ -45,45 +45,30 @@ the status and validated domain of each component.
 
 ## Install
 
-The latest release is **NSB 0.3.0**, on crates.io and PyPI. This source tree also
-holds changes that are not released yet; the [changelog](CHANGELOG.md) lists
-them. For reproducible applications, pin the exact released version and record
-the scientific asset and model identities.
-
-Choose the interface that fits your workflow:
-
 | Interface | Installation | Requirements |
 | --- | --- | --- |
+| **CLI** | Extract an `nsb-cli` archive from [Download NSB](https://github.com/VPRamon/NSB/releases/latest) | [Supported OS and architecture](docs/user-guide/getting-started.md#precompiled-applications) |
+| **Desktop GUI** | Extract an `nsb` archive from [Download NSB](https://github.com/VPRamon/NSB/releases/latest) | [Supported OS and graphical desktop](docs/user-guide/getting-started.md#precompiled-applications) |
 | **Python** | `python -m pip install nsb-py` | Python 3.10+ |
 | **Rust** | `cargo add nsb` | Rust 1.89+ |
-| **CLI** | Build from the repository (below) | Rust 1.89+ |
-| [**Desktop GUI**](#desktop-explorer) | Run `nsb-gui` from the repository | Rust 1.95+ and a graphical desktop |
 
-To pin the current release, install
-`cargo add nsb@0.3.0` or `python -m pip install nsb-py==0.3.0`.
-For the Rust query-target and Python direction migrations since v0.2.0, see
-the [release notes](CHANGELOG.md#030) and [Python guide](docs/python.md).
+Precompiled applications are introduced in v0.4.0. Use `nsb-cli --help` for the
+terminal application and `nsb` for the desktop application on Linux. On
+Windows open `nsb.exe`, and on macOS open `NSB.app`. The two applications run
+offline and can be installed independently.
 
-The PyPI **distribution** is `nsb-py`, but its **import** is `nsb`.
-The crates.io **library** is `nsb`. The executable is also named `nsb`,
-but its workspace crate, `nsb-cli`, is **not** separately published to crates.io.
-
-Install the CLI from the repository:
+For reproducible library use, pin the released version and record the
+scientific asset and model identities. The PyPI distribution
+[`nsb-py`](https://pypi.org/project/nsb-py/) is imported as `nsb`.
+The [crates.io library](https://crates.io/crates/nsb) is also named `nsb`.
+The Rust example below also uses Siderust, Tempoch and Chrono at the API boundary.
 
 ```bash
-git clone https://github.com/VPRamon/NSB.git
-cd NSB
-cargo install --path crates/nsb-cli --locked
-nsb --help
+cargo add nsb siderust@0.15.1 tempoch@0.11.1 chrono@0.4
 ```
 
-The Rust example below uses the same UTC instant, coordinates and target as the
-Python example. It also uses Siderust, Tempoch and Chrono at the API
-boundary; add the matching dependencies to your application:
-
-```bash
-cargo add nsb@0.3.0 siderust@0.15.1 tempoch@0.11.1 chrono@0.4
-```
+Source-build instructions are in the [CLI](crates/nsb-cli/README.md) and
+[GUI](crates/nsb-gui/README.md) developer sections.
 
 ## Quickstart
 
@@ -156,7 +141,7 @@ After installing the executable above, evaluate the same target, time and
 coordinates with the same generic clear-sky assumptions:
 
 ```bash
-nsb --format table point \
+nsb-cli --format table point \
   --time 2026-06-19T03:00:00Z \
   --lon -70.31634 --lat -24.683427 --height 2184.6 \
   --site-profile generic-clear-sky \
@@ -164,19 +149,13 @@ nsb --format table point \
 ```
 
 Use `--format json` or `--format csv` for machine-readable output.
-For observing-window searches (`nsb window`), named observatories and advanced
+For observing-window searches (`nsb-cli window`), named observatories and advanced
 options, follow the [CLI getting-started guide](docs/user-guide/getting-started.md).
 
 ### Desktop explorer
 
-Use the native GUI to find dark intervals for a target and see which
-components contribute most to the sky brightness. Run it from the repository
-root with Rust 1.95 or later. The explorer runs offline once built and is
-available only from source.
-
-```bash
-cargo run --locked --release -p nsb-gui
-```
+Open the installed desktop application to find dark intervals for a target
+and see which components contribute most to the sky brightness.
 
 1. Choose an observatory and a night. Select **RA/Dec** and enter
    `05h34m31s +22°00′52″` to track the Crab Nebula (ICRS). For a pointing
@@ -187,7 +166,7 @@ cargo run --locked --release -p nsb-gui
    windows with the full model.
 3. In **Observing windows**, set the maximum total radiance, the minimum
    target altitude and the maximum Sun altitude. Click an interval to jump to
-   its midpoint. The explorer uses the same search as `nsb window`,
+   its midpoint. The explorer uses the same search as `nsb-cli window`,
    independent of the chart sampling.
 4. Open **Instruments** to try a synthetic telescope or define your own.
    Inspect the incident rate at the mirror and hover over the camera to
@@ -240,9 +219,9 @@ The source of truth for the version is
 [`crates/nsb/Cargo.toml`](crates/nsb/Cargo.toml); Maturin derives the Python
 package version from that same manifest. The
 [tag-triggered release workflow](.github/workflows/publish.yml) builds and
-checks the Rust crate, Python wheels and source distribution before uploading
-anything.
-The CLI remains a source-installed workspace application in `0.3.0`.
+checks the Rust crate, Python distributions and ten native archives before
+publishing. GitHub Releases includes the native and Python artifacts and their
+SHA-256 checksums.
 
 ## License and scientific data
 

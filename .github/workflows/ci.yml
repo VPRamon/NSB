@@ -689,7 +689,7 @@ jobs:
         env:
           NSB_INTERFACE_TESTS: "1"
         run: |
-          cargo build --locked -p nsb-cli --bin nsb
+          cargo build --locked -p nsb-cli --bin nsb-cli
           ${{ matrix.venv-python }} -m pytest python/tests/test_interface_equivalence.py -q
       - name: Set up additional Linux Python
         if: ${{ matrix.additional-python }}
@@ -729,6 +729,7 @@ jobs:
       - instruction_counts
       - coverage
       - python_bindings
+      - verify-native-artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -738,3 +739,34 @@ jobs:
         run: |
           echo "$RESULTS"
           jq -e 'all(.[]; . == "success")' <<<"$RESULTS" > /dev/null
+
+  build-native-cli:
+    uses: ./.github/workflows/native-build.yml
+    with:
+      program: nsb-cli
+
+  build-native-gui:
+    uses: ./.github/workflows/native-build.yml
+    with:
+      program: nsb
+
+  verify-native-artifacts:
+    name: Verify ten native archives
+    needs: [build-native-cli, build-native-gui]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: downloads
+      - name: Verify platform and application inventory
+        run: |
+          tag="$(python -c 'import tomllib; print("v" + tomllib.load(open("crates/nsb/Cargo.toml", "rb"))["package"]["version"])')"
+          python scripts/release_assets.py collect --tag "$tag" --native --downloads downloads --output dist/native
+          python scripts/release_assets.py verify-native --tag "$tag" --dist dist/native

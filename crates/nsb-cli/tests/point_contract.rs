@@ -6,7 +6,7 @@ use predicates::prelude::*;
 #[test]
 fn default_point_json_reports_schema_versions_and_components() {
     // Near-zenith direction at this instant: valid with Automatic Oxygen (ZD <= 60).
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -114,7 +114,7 @@ fn default_point_json_reports_schema_versions_and_components() {
 
 #[test]
 fn point_csv_v3_header_is_stable() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     cmd.args([
         "--format",
         "csv",
@@ -139,7 +139,7 @@ fn point_csv_v3_header_is_stable() {
 
 #[test]
 fn point_ks1991_moonlight_model_is_labelled_in_json() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -185,7 +185,7 @@ fn point_ks1991_moonlight_model_is_labelled_in_json() {
 
 #[test]
 fn point_explicit_solar_radio_flux_is_accepted_and_labelled() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -235,7 +235,7 @@ fn point_explicit_solar_radio_flux_is_accepted_and_labelled() {
 
 #[test]
 fn point_rejects_non_positive_solar_radio_flux() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "point",
@@ -261,7 +261,7 @@ fn point_rejects_non_positive_solar_radio_flux() {
 
 #[test]
 fn point_json_reports_none_zodiacal_extinction_without_noll_provenance() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -304,7 +304,7 @@ fn point_json_reports_none_zodiacal_extinction_without_noll_provenance() {
 
 #[test]
 fn point_json_names_the_site_atmosphere_of_the_direct_zodiacal_extinction() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -343,7 +343,7 @@ fn point_json_names_the_site_atmosphere_of_the_direct_zodiacal_extinction() {
 
 #[test]
 fn horizontal_point_json_preserves_frame_identity() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -380,7 +380,7 @@ fn horizontal_point_json_preserves_frame_identity() {
 #[test]
 fn horizontal_point_table_preserves_frame_identity() {
     let stdout = String::from_utf8(
-        Command::cargo_bin("nsb")
+        Command::cargo_bin("nsb-cli")
             .unwrap()
             .args([
                 "--format",
@@ -412,7 +412,7 @@ fn horizontal_point_table_preserves_frame_identity() {
 
 #[test]
 fn mixed_ra_and_alt_flags_are_rejected() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "point",

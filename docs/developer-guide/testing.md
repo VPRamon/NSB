@@ -123,7 +123,7 @@ These verify implementation contracts, not observational accuracy.
 The Linux installed-wheel CI job also compares Rust, installed Python and CLI:
 
 ```bash
-cargo build --locked -p nsb-cli --bin nsb
+cargo build --locked -p nsb-cli --bin nsb-cli
 NSB_INTERFACE_TESTS=1 .wheel-venv/bin/python -m pytest python/tests/test_interface_equivalence.py -q
 ```
 

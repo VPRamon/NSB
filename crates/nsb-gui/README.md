@@ -1,9 +1,25 @@
 # NSB GUI
 
-`nsb-gui` is a native desktop explorer for the NSB library. Pick a place and a
+NSB is a native desktop explorer for the NSB library. Pick a place and a
 night, and see how each component contributes to the sky background over the
 whole sky and through the whole night. It is written in Rust with
 `egui`/`eframe`, embeds no browser and needs no network.
+
+## Installation
+
+Choose the `nsb` archive for your platform from
+[Download NSB](https://github.com/VPRamon/NSB/releases/latest). Extract it and
+open `NSB.app` on macOS, launch `nsb.exe` on Windows or run `./nsb` from
+a Linux graphical desktop. The release executable supports `--version` without
+opening a window. On Windows, use `Start-Process .\nsb.exe -ArgumentList
+'--version' -Wait -RedirectStandardOutput version.txt` to capture the version.
+Startup errors on Windows are logged to `nsb-error-*.log` in the system
+temporary directory.
+
+See the [installation guide](../../docs/user-guide/getting-started.md#precompiled-applications)
+for OS requirements and removal instructions.
+
+## Developer build
 
 ```bash
 cargo run --locked --release -p nsb-gui
@@ -104,7 +120,7 @@ An unreadable library is preserved and changes stay in memory with a warning.
   calibrations.
 
 Observing windows come from the library's own `ThresholdQuery`, the same search
-as `nsb window`, not from the plotted samples.
+as `nsb-cli window`, not from the plotted samples.
 
 ## How it works
 

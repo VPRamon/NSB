@@ -4,7 +4,7 @@ use assert_cmd::Command;
 
 #[test]
 fn point_json_exposes_automatic_airglow_fallback_structurally() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -44,7 +44,7 @@ fn point_json_exposes_automatic_airglow_fallback_structurally() {
 
 #[test]
 fn point_json_exposes_explicit_paranal_without_fallback_flag() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -80,7 +80,7 @@ fn point_json_exposes_explicit_paranal_without_fallback_flag() {
 
 #[test]
 fn point_without_airglow_uses_config_only_selection_metadata() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -114,7 +114,7 @@ fn point_without_airglow_uses_config_only_selection_metadata() {
 
 #[test]
 fn window_without_airglow_reports_not_selected_selection() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -148,7 +148,7 @@ fn window_without_airglow_reports_not_selected_selection() {
 
 #[test]
 fn starlight_map_without_manifest_is_rejected() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -174,7 +174,7 @@ fn starlight_map_without_manifest_is_rejected() {
 #[test]
 fn point_json_says_that_the_day_is_outside_the_model() {
     // Use a target inside Oxygen's ZD <= 60 domain even during daylight.
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -208,7 +208,7 @@ fn point_json_says_that_the_day_is_outside_the_model() {
 
 #[test]
 fn explicit_oxygen_selection_remains_experimental() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -249,7 +249,7 @@ fn explicit_oxygen_selection_remains_experimental() {
 fn registered_calibration_cli_matches_the_rust_fixture() {
     let artifact = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../nsb/examples/airglow-calibration/calibration.toml");
-    let mut command = Command::cargo_bin("nsb").unwrap();
+    let mut command = Command::cargo_bin("nsb-cli").unwrap();
     command
         .args([
             "--format",
@@ -335,7 +335,7 @@ fn a_calibration_is_used_as_it_was_selected_or_the_command_fails() {
         // Both bring an atmosphere, and one of them would be left out.
         (&damaged, &["--site-profile", "cta-south"], "cannot be used"),
     ] {
-        let output = Command::cargo_bin("nsb")
+        let output = Command::cargo_bin("nsb-cli")
             .unwrap()
             .args([
                 "point",
@@ -358,7 +358,7 @@ fn a_calibration_is_used_as_it_was_selected_or_the_command_fails() {
 #[test]
 fn automatic_and_explicit_oxygen_share_values_and_domain_errors() {
     let run = |ra: &str, model: &str| {
-        Command::cargo_bin("nsb")
+        Command::cargo_bin("nsb-cli")
             .unwrap()
             .args([
                 "--format",

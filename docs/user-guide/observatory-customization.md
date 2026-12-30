@@ -48,7 +48,7 @@ names onto exact catalog names only. They carry neither coordinates nor
 The CLI accepts a named alias or an explicit geodetic position.
 
 ```bash
-nsb point \
+nsb-cli point \
   --time 2026-06-18T23:00:00Z \
   --lon 12.5 \
   --lat 41.9 \
@@ -69,17 +69,17 @@ have a validated site-specific atmospheric or airglow calibration.
 Inspect the effective catalog with:
 
 ```bash
-nsb sites list
-nsb sites show PARANAL
-nsb sites show CTAO-N
-nsb sites show CTAO-S
-nsb sites show HESS
+nsb-cli sites list
+nsb-cli sites show PARANAL
+nsb-cli sites show CTAO-N
+nsb-cli sites show CTAO-S
+nsb-cli sites show HESS
 ```
 
 Observatory selection never selects a scientific profile. For example:
 
 ```bash
-nsb point \
+nsb-cli point \
   --time 2026-06-18T23:00:00Z \
   --site CTAO-N \
   --site-profile cta-north \
@@ -112,7 +112,7 @@ reference_relative_humidity = 0.4
 ```
 
 ```bash
-nsb point \
+nsb-cli point \
   --time 2026-06-18T23:00:00Z \
   --site "My Observatory" \
   --observatory-catalog observatories.toml \
@@ -163,7 +163,7 @@ An unknown field, a missing one or a value outside its limits is an error. Resul
 the name, the note and the values, so you can see which atmosphere produced them.
 
 ```bash
-nsb point \
+nsb-cli point \
   --time 2026-01-19T23:00:00Z \
   --site "My Observatory" \
   --observatory-catalog observatories.toml \
@@ -190,7 +190,7 @@ for their pressure, aerosol, and airglow limitations.
 The CLI exposes model choices that are safe to vary per run:
 
 ```bash
-nsb point \
+nsb-cli point \
   --time 2026-06-18T23:00:00Z \
   --site CTAO-S \
   --site-profile cta-south \
@@ -218,7 +218,7 @@ a new calibrated observatory profile.
 An observatory or experiment may provide its own integrated starlight map:
 
 ```bash
-nsb --format json point \
+nsb-cli --format json point \
   --time 2026-06-18T23:00:00Z \
   --site CTAO-S \
   --site-profile cta-south \

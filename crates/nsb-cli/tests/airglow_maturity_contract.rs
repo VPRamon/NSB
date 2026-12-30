@@ -41,7 +41,7 @@ fn run_airglow(
         args.extend(["--site-profile", profile]);
     }
 
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args(args)
         .assert()

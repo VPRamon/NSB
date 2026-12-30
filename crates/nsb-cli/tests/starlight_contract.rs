@@ -8,7 +8,7 @@ use common::{csv_value, write_validated_fixture, write_validated_uncertainty_fix
 
 #[test]
 fn starlight_uses_bundled_production_or_reports_missing_asset() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let assertion = cmd
         .args([
             "point",
@@ -42,7 +42,7 @@ fn validated_external_starlight_is_labelled_in_window_json() {
     let manifest_path = dir.path().join("starlight.toml");
     write_validated_fixture(&map_path, &manifest_path);
 
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -98,7 +98,7 @@ fn propagated_starlight_is_not_production_labelled() {
     let manifest_path = dir.path().join("starlight.toml");
     write_validated_fixture(&map_path, &manifest_path);
     let point = |extra: &[&str]| -> serde_json::Value {
-        let mut cmd = Command::cargo_bin("nsb").unwrap();
+        let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
         let output = cmd
             .args([
                 "--format",
@@ -167,7 +167,7 @@ fn starlight_uncertainties_are_serialized_in_json_and_csv() {
         "none",
     ];
 
-    let mut json_cmd = Command::cargo_bin("nsb").unwrap();
+    let mut json_cmd = Command::cargo_bin("nsb-cli").unwrap();
     let json_output = json_cmd
         .arg("--format")
         .arg("json")
@@ -193,7 +193,7 @@ fn starlight_uncertainties_are_serialized_in_json_and_csv() {
     assert!(total >= statistical && total >= systematic);
     assert_eq!(component["relative_uncertainty"].as_f64(), Some(0.25));
 
-    let mut csv_cmd = Command::cargo_bin("nsb").unwrap();
+    let mut csv_cmd = Command::cargo_bin("nsb-cli").unwrap();
     let csv_output = csv_cmd
         .arg("--format")
         .arg("csv")
@@ -239,7 +239,7 @@ fn starlight_uncertainties_are_serialized_in_json_and_csv() {
 
 #[test]
 fn unknown_experimental_starlight_alias_is_rejected() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     cmd.args([
         "--format",
         "json",

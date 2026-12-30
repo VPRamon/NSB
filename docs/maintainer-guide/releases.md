@@ -1,81 +1,74 @@
 # NSB release automation
 
-Release from a validated, immutable **vX.Y.Z** tag after registry-package
-preflight and scientific approval. The tagged commit must have successful full
-CI from main, including API, coverage, MSRV, scientific and installed-wheel gates.
-Require published siderust-py and Python siderust >=0.6.0,<0.7;
-0.5.0 contains the query safety defect
-([upstream #13](https://github.com/Siderust/siderust-py/issues/13)) and is excluded
-by the Rust/Python requirements and release metadata preflight.
-Registry packaging compatibility alone does not establish release readiness.
+Create a **vX.Y.Z** tag after the release PR has merged and full CI succeeds on
+the exact main commit. Run `python scripts/check-release-metadata.py --tag
+v0.4.0` for the version prepared by this PR. Maturin derives the Python
+version from the core Cargo manifest.
 
-The tag-triggered workflow validates metadata, API compatibility, runtime
-scientific assets, licensing and crate packaging; builds five ABI3 wheels
-(Linux x86_64/aarch64, macOS x86_64/arm64, Windows x86_64) and one sdist;
-publishes Rust nsb to crates.io, then nsb-py to PyPI; and validates the
-scientific publication inventory without changing approvals.
+The tag-triggered [Release workflow](../../.github/workflows/publish.yml)
+validates the frozen API, scientific assets and redistribution approvals, and
+the crates.io package. It builds five ABI3 wheels, one Python sdist and ten
+native archives. The native builds use Rust 1.95.0 with the tagged lockfile.
+They build the CLI with MUSL and the GUI with GNU on Linux, and use native
+MSVC and Apple targets on Windows and macOS. macOS binaries target 13.0 and
+the Linux GUI has a glibc 2.39 ceiling on referenced symbols.
 
-Publishing jobs target the **existing** GitHub environments **crates.io** and
-**pypi**, with registry deployment URLs. The Cargo registry identifier remains
-crates-io (not the environment name). The crates.io job uses the existing
-CARGO_REGISTRY_TOKEN secret; PyPI uses its configured **Trusted Publisher**,
-GitHub OIDC (id-token: write), and no PyPI API token. Deployment permissions
-are job-local. Do not recreate environments or change credentials.
+The native workflow also runs in pull requests and on main. Each job tests its
+application extracted into a fresh directory with spaces, with network access
+blocked and a PATH free of build tools. GUI jobs use Xvfb on Linux and a
+checksum-pinned Mesa software driver on Windows. The driver is installed
+only alongside the smoke-test copy. The release archives carry Cargo
+dependency notices and the approved scientific-data notices. The per-platform
+audits and supported runner baselines are described in the
+[installation guide](../user-guide/getting-started.md#precompiled-applications).
 
-After successful publication and scientific recording, the final job checks
-the exact six Python artifacts, platform/ABI and embedded metadata, confirms
-the crates.io version, and compares SHA-256 hashes of all six files with PyPI.
-It extracts the matching **## [X.Y.Z]** section from the *tagged*
-CHANGELOG.md, rejecting missing, duplicate or empty sections. The resulting
-GitHub Release is titled **NSB vX.Y.Z**, with those notes and six assets.
-An existing GitHub Release is left untouched.
+The workflow verifies the complete inventory before any registry publishes.
+The existing **crates.io** environment provides `CARGO_REGISTRY_TOKEN`, and
+the **pypi** environment uses its existing Trusted Publisher. PyPI receives
+only the six Python distributions. The final job checks the six hashes against
+PyPI and verifies the crates.io version before publishing the GitHub Release.
+Its 17 assets include the verified archives and the alphabetically sorted
+`SHA256SUMS`. Release notes come from the matching tagged changelog section.
 
-## Preparing v0.3.0
+The scientific registry publication inventory is recorded after confirming
+the registries. A separate inventory includes the GitHub channel only after
+the public release assets and their hashes have been verified. Both are
+workflow artifacts. The approval snapshot and review decision remain fixed.
 
-The release preparation PR targets v0.3.0 because horizontal targets introduce
-intentional public Rust field and Python direction type changes since v0.2.0.
-See the [changelog](../../CHANGELOG.md) and [Python migration](../python.md).
-The reviewed target migration contract permits only its exact four API
-substitutions when comparing with an older base; comparisons against a migrated
-base retain strict SemVer checks. No workflow exception is needed for v0.3.0.
+## Recovery
 
-Use `python scripts/check-release-metadata.py --tag v0.3.0` and the full CI
-checks before merging the preparation PR. Keep `nsb-py`'s Maturin version
-dynamic; `nsb-cli` and `nsb-data-tools` remain unpublished. Installation examples
-for the eventual publication are `cargo add nsb@0.3.0` and
-`python -m pip install nsb-py==0.3.0`.
+Dispatch the **Release** workflow from main using the existing release tag.
+For v0.4.0 and later, enter the same original run ID in both run fields. That
+run must have uploaded `verified-release` from the exact tagged commit.
+It can have failed later during publication. The recovery uses the original
+Python and native files and verifies the complete inventory and hashes.
 
-Only after the preparation PR is merged, required scientific approvals are in
-place, and full CI succeeds for the exact resulting main commit may maintainers
-create the release tag. Preparing this PR does not authorize publishing or
-creating that tag. Historical scientific artifacts are not evidence of a rerun
-on v0.3.0.
+- **pypi-sdist** applies when all five wheels match PyPI and the sdist is
+  missing. The workflow uploads the sdist, verifies registry state, and
+  completes the GitHub Release.
+- **github-release** applies when the crate and all six Python distributions
+  are already published. The workflow verifies registry state and completes
+  GitHub publication without writing to either registry.
 
-## Recovery and safe reruns
+Historical tags use the original wheel and sdist runs and their older six-file
+inventory. Historical missing-sdist recovery requires distinct run IDs.
+The workflow verifies the allowed packaging-only differences between historic
+runs. Use retained artifacts from the original runs for either recovery mode.
 
-A tag rerun cannot republish immutable registry artifacts: preflight
-intentionally refuses already-published PyPI versions. Prefer
-**workflow_dispatch** on main, providing the original wheels run ID,
-validated sdist run ID, release tag and recovery mode. Both IDs must refer to
-push runs of that tag. They may be the **same successful run** for
-GitHub-Release-only recovery, but must be **distinct** when recovering a
-missing sdist. Source ancestry and the narrow packaging-only change
-allowlist are verified; original wheels must match existing PyPI hashes.
+Publication and recovery share a tag-specific concurrency group. An existing
+GitHub Release is accepted only when its assets, hashes and notes match.
+If an interrupted upload leaves a draft or unexpected assets, the workflow
+fails and leaves the existing release for maintainer review.
 
-- **pypi-sdist** (default): the five wheels exist on PyPI, the sdist does not.
-  Publish only the validated sdist, re-run scientific recording, then create
-  the missing GitHub Release.
-- **github-release**: both registries and all six PyPI files already exist.
-  Check all six bytes against PyPI and the crate against crates.io, re-run
-  scientific recording and create only the missing GitHub Release. No registry
-  publication job runs.
+After merge and successful CI on the exact new main commit, maintainers can tag
+and publish the prepared version:
 
-The flows reuse the existing provenance checks and reject unexpected changes
-or artifacts. Both triggers share a non-cancelling version-specific
-concurrency group, avoiding competing release creation. Existing Releases
-are never overwritten.
+```bash
+git switch main
+git pull --ff-only origin main
+git tag -a v0.4.0 -m "NSB v0.4.0"
+git push origin v0.4.0
+```
 
-Offline checks: python -m unittest discover -s scripts/tests -p
-'test_release_*.py'. CI also runs actionlint on the publish workflow.
-Do not publish registry packages, create real Releases, or push release
-tags for regression testing.
+For offline preflight, run `python -m unittest discover -s scripts/tests -p
+'test_release_*.py'`.
