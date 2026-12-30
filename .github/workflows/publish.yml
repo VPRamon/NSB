@@ -7,22 +7,26 @@ on:
   workflow_dispatch:
     inputs:
       recovery_mode:
-        description: "Recovery operation: missing PyPI sdist or GitHub Release only"
+        description: "Recovery operation for an existing tag"
         required: true
         default: pypi-sdist
         type: choice
-        options: [pypi-sdist, github-release]
+        options: [pypi-sdist, github-release, initial-release]
       recovery_tag:
         description: "Existing release tag (for example v0.1.0)"
         required: true
         type: string
+      ci_run_id:
+        description: "For initial-release, the successful main CI run for the tagged commit"
+        required: false
+        type: string
       wheels_run_id:
         description: "Run containing verified-release, or the historic run containing five wheels"
-        required: true
+        required: false
         type: string
       sdist_run_id:
         description: "Same verified-release run, or the historic run containing the validated sdist"
-        required: true
+        required: false
         type: string
 
 permissions:
@@ -34,6 +38,7 @@ concurrency:
 
 env:
   MATURIN_VERSION: v1.15.0
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref_name }}
 
 jobs:
   validate:
@@ -42,19 +47,60 @@ jobs:
       contents: read
       actions: read
       checks: read
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.recovery_mode == 'initial-release'
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Require an existing version tag and a main dispatch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CI_RUN: ${{ inputs.ci_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CI_RUN" =~ ^[0-9]+$ ]]
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.recovery_tag) || github.ref }}
           fetch-depth: 0
           lfs: false
+
+      - name: Pin the tagged commit for every downstream checkout
+        id: source
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            test "$sha" = "$GITHUB_SHA"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_SHA=$sha" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
+      - name: Verify the original CI, the recovery workflow and empty publication channels
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ inputs.ci_run_id }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$RELEASE_SHA" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:scripts/release_assets.py" > "$RUNNER_TEMP/release_assets.py"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" > "$RUNNER_TEMP/ci.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push" > "$RUNNER_TEMP/main-ci.json"
+          python "$RUNNER_TEMP/release_assets.py" initial --tag "$RELEASE_TAG" --sha "$RELEASE_SHA" \
+            --main-sha "$GITHUB_SHA" --run "$RUNNER_TEMP/ci.json" --main-runs "$RUNNER_TEMP/main-ci.json" \
+            --repository "$GITHUB_REPOSITORY"
+
       - name: Require successful CI for the exact release commit
+        if: github.event_name == 'push'
         # A tag push can arrive before the CI triggered by the main push completes.
         # Wait for that exact run rather than treating "in_progress" as a failure.
         timeout-minutes: 90
@@ -88,6 +134,7 @@ jobs:
           python scripts/release_assets.py ci --sha "$GITHUB_SHA" --runs /tmp/nsb-ci-runs.json
 
       - name: Reject tag-push release when PyPI already contains this version
+        if: github.event_name == 'push'
         shell: python
         run: |
           import json
@@ -129,11 +176,11 @@ jobs:
         run: |
           set -euo pipefail
           test -f crates/nsb/api/API_FROZEN
-          base="$(git rev-parse "${GITHUB_SHA}^")"
+          base="$(git rev-parse "${RELEASE_SHA}^")"
           scripts/check-public-api.sh --base "$base"
 
       - name: Verify release tag and cross-package metadata
-        run: python scripts/check-release-metadata.py --tag "$GITHUB_REF_NAME"
+        run: python scripts/check-release-metadata.py --tag "$RELEASE_TAG"
 
       - name: Verify runtime-embedded asset redistribution terms
         shell: python
@@ -171,6 +218,15 @@ jobs:
                   f"redistribution terms:\n{details}"
               )
 
+      - name: Load the recorded Git publication for the tagged Starlight pair
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          inventory=docs/nsb_components/starlight/licensing/artifact-inventory-v1.toml
+          mkdir "$RUNNER_TEMP/initial-source"
+          git show "$GITHUB_SHA:$inventory" > "$inventory"
+          cp "$inventory" "$RUNNER_TEMP/initial-source/"
+
       - name: Verify production Starlight against the human review
         shell: bash
         run: |
@@ -194,10 +250,19 @@ jobs:
           import tomllib
           from pathlib import Path
           inventory = tomllib.loads(Path("docs/nsb_components/starlight/licensing/artifact-inventory-v1.toml").read_text())
-          for artifact in inventory["artifacts"]:
-              if artifact["id"] in {"compact-runtime-map-v1", "compact-runtime-sidecar-v1"}:
-                  assert artifact["lifecycle"] == "published" and "git_repository" in artifact["channels"], "production assets require their approved Git publication"
+          pair = {"compact-runtime-map-v1", "compact-runtime-sidecar-v1"}
+          recorded = {a["id"]: a for a in inventory["artifacts"] if a["id"] in pair}
+          if recorded.keys() != pair or any(
+              a["lifecycle"] != "published" or "git_repository" not in a["channels"]
+              for a in recorded.values()
+          ):
+              raise SystemExit("production assets require their approved Git publication")
           PYCODE
+          PYTHONPATH=scripts python -c 'from native_distribution import runtime_assets; runtime_assets()'
+
+      - name: Restore the tagged checkout before packaging
+        if: github.event_name == 'workflow_dispatch'
+        run: git restore -- docs/nsb_components/starlight/licensing/artifact-inventory-v1.toml
 
       - name: Verify scientific assets and regression matrices before publication
         run: |
@@ -268,6 +333,19 @@ jobs:
       - name: Verify crates.io publish dry-run
         run: cargo publish --manifest-path crates/nsb/Cargo.toml --dry-run --locked
 
+      - name: Bind the recovery run to the validated source
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          jq -n --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" \
+            '{mode: "initial-release", tag: $tag, sha: $sha}' > "$RUNNER_TEMP/initial-source/source.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: initial-release-source
+          path: ${{ runner.temp }}/initial-source/
+          if-no-files-found: error
+
   linux-wheels:
     name: Linux wheel (${{ matrix.arch }})
     needs: validate
@@ -285,6 +363,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           lfs: false
 
       - name: Build PyPI-compatible abi3 wheel
@@ -336,6 +415,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           lfs: false
 
       - name: Build PyPI-compatible abi3 wheel
@@ -377,6 +457,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           lfs: false
 
       - name: Build PyPI-compatible abi3 wheel
@@ -418,6 +499,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           lfs: false
 
       - name: Build sdist
@@ -499,29 +581,48 @@ jobs:
 
   build-native-cli:
     needs: validate
+    if: github.event_name == 'push'
     uses: ./.github/workflows/native-build.yml
     with:
       program: nsb-cli
 
   build-native-gui:
     needs: validate
+    if: github.event_name == 'push'
     uses: ./.github/workflows/native-build.yml
     with:
       program: nsb
 
   verify-native-artifacts:
     name: Verify the full release before publishing
-    needs: [build-native-cli, build-native-gui, linux-wheels, macos-wheels, windows-wheels, sdist]
+    needs: [validate, build-native-cli, build-native-gui, linux-wheels, macos-wheels, windows-wheels, sdist]
+    if: >-
+      ${{
+        !cancelled() && needs.validate.result == 'success' &&
+        needs.linux-wheels.result == 'success' && needs.macos-wheels.result == 'success' &&
+        needs.windows-wheels.result == 'success' && needs.sdist.result == 'success' &&
+        ((github.event_name == 'push' && needs.build-native-cli.result == 'success' &&
+          needs.build-native-gui.result == 'success') ||
+         (inputs.recovery_mode == 'initial-release' && needs.build-native-cli.result == 'skipped' &&
+          needs.build-native-gui.result == 'skipped'))
+      }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          run-id: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_run_id || github.run_id }}
+          github-token: ${{ github.token }}
           pattern: native-*
           path: downloads/native
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -536,9 +637,15 @@ jobs:
         run: |
           set -euo pipefail
           tool=scripts/release_assets.py
-          python "$tool" collect --native --downloads downloads/native --output dist/native --tag "$GITHUB_REF_NAME"
-          python "$tool" collect --downloads downloads/python --output dist/python --tag "$GITHUB_REF_NAME"
-          python "$tool" assemble --tag "$GITHUB_REF_NAME" --python dist/python --native dist/native --output dist/release
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            # The tag predates the commit check. Resolve notices against the tagged tree.
+            tool=scripts/recovery_verifier.py
+            git show "$GITHUB_SHA:scripts/release_assets.py" > "$tool"
+          fi
+          python "$tool" collect --native --downloads downloads/native --output dist/native --tag "$RELEASE_TAG"
+          python "$tool" collect --downloads downloads/python --output dist/python --tag "$RELEASE_TAG"
+          python "$tool" assemble --tag "$RELEASE_TAG" --python dist/python --native dist/native \
+            --output dist/release --commit "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-release
@@ -548,7 +655,7 @@ jobs:
 
   publish-crates-io:
     name: Publish to crates.io
-    needs: verify-native-artifacts
+    needs: [validate, verify-native-artifacts]
     runs-on: ubuntu-24.04
     environment:
       name: crates.io
@@ -559,18 +666,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           lfs: false
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
+      - name: Confirm the tag still points to the verified commit
+        run: |
+          set -euo pipefail
+          refs="$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
+          test "$(awk 'END { print $1 }' <<<"$refs")" = "$(git rev-parse HEAD)"
+
       - name: Publish nsb
-        run: bash scripts/publish-changed.sh
+        run: |
+          set -euo pipefail
+          GITHUB_REF_NAME="$RELEASE_TAG" bash scripts/publish-changed.sh
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   publish-pypi:
     name: Publish to PyPI
-    needs: publish-crates-io
+    needs: [validate, publish-crates-io]
     runs-on: ubuntu-24.04
     environment:
       name: pypi
@@ -582,6 +698,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -592,7 +709,13 @@ jobs:
           path: dist/release
 
       - name: Verify the release and stage only the Python distributions
-        run: python scripts/release_assets.py verify-release --tag "$GITHUB_REF_NAME" --dist dist/release --python-out dist/python
+        run: python scripts/release_assets.py verify-release --tag "$RELEASE_TAG" --dist dist/release --python-out dist/python
+
+      - name: Confirm the tag still points to the verified commit
+        run: |
+          set -euo pipefail
+          refs="$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
+          test "$(awk 'END { print $1 }' <<<"$refs")" = "$(git rev-parse HEAD)"
 
       - name: Publish nsb-py
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
@@ -601,7 +724,7 @@ jobs:
 
   recovery-validate:
     name: Validate recovery sources and registry state
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.recovery_mode != 'initial-release'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -609,10 +732,11 @@ jobs:
     outputs:
       native: ${{ steps.sources.outputs.native }}
       sha: ${{ steps.sources.outputs.sha }}
+      initial: ${{ steps.sources.outputs.initial }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.recovery_tag }}
+          ref: ${{ format('refs/tags/{0}', inputs.recovery_tag) }}
           fetch-depth: 0
           lfs: false
 
@@ -638,6 +762,17 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid tag"; exit 1; }
           [[ "$WHEELS_RUN" =~ ^[0-9]+$ && "$SDIST_RUN" =~ ^[0-9]+$ ]] || { echo "::error::Invalid run IDs"; exit 1; }
 
+          current_tag_sha="$(git rev-parse HEAD)"
+          echo "sha=$current_tag_sha" >> "$GITHUB_OUTPUT"
+          if [[ -f .github/workflows/native-build.yml && "$WHEELS_RUN" == "$SDIST_RUN" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WHEELS_RUN" > "$RUNNER_TEMP/original.json"
+            if [[ "$(jq -r .event "$RUNNER_TEMP/original.json")" == "workflow_dispatch" ]]; then
+              echo "native=true" >> "$GITHUB_OUTPUT"
+              echo "initial=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
           for run_id in "$WHEELS_RUN" "$SDIST_RUN"; do
             metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")"
             RUN_METADATA="$metadata" python - <<'PYCODE'
@@ -652,8 +787,6 @@ jobs:
 
           wheels_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WHEELS_RUN" --jq .head_sha)"
           sdist_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SDIST_RUN" --jq .head_sha)"
-          current_tag_sha="$(git rev-parse HEAD)"
-          echo "sha=$current_tag_sha" >> "$GITHUB_OUTPUT"
           if [[ -f .github/workflows/native-build.yml ]]; then
             [[ "$WHEELS_RUN" == "$SDIST_RUN" && "$wheels_sha" == "$current_tag_sha" ]] ||
               { echo "::error::Native recovery requires one original verified run at the exact tagged commit"; exit 1; }
@@ -686,6 +819,21 @@ jobs:
               *) echo "::error::Change after repaired sdist run: $changed"; exit 1 ;;
             esac
           done < <(git diff --name-only "$sdist_sha" "$current_tag_sha")
+
+      - name: Download the source receipt from the original dispatch
+        if: steps.sources.outputs.initial == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.wheels_run_id }}
+          name: initial-release-source
+          path: receipt
+          github-token: ${{ github.token }}
+
+      - name: Confirm the original dispatch used this tag and commit
+        if: steps.sources.outputs.initial == 'true'
+        run: |
+          python .release-tools/scripts/release_assets.py initial-origin --tag "$RELEASE_TAG" \
+            --sha "$(git rev-parse HEAD)" --run "$RUNNER_TEMP/original.json" --receipt receipt/source.json
 
       - name: Download the complete original verified release
         if: steps.sources.outputs.native == 'true'
@@ -824,6 +972,14 @@ jobs:
           name: recovery-sdist
           path: dist/python
 
+      - name: Confirm the tag still points to the verified commit
+        env:
+          RELEASE_SHA: ${{ needs.recovery-validate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          refs="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
+          test "$(awk 'END { print $1 }' <<<"$refs")" = "$RELEASE_SHA"
+
       - name: Publish the repaired sdist (no wheels)
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -831,13 +987,23 @@ jobs:
 
   record-publication:
     name: Record successful scientific-data publication
-    needs: [publish-pypi, recover-pypi-sdist, recovery-validate]
-    if: ${{ !cancelled() && ((github.event_name == 'push' && needs.publish-pypi.result == 'success') || (github.event_name == 'workflow_dispatch' && ((inputs.recovery_mode == 'pypi-sdist' && needs.recover-pypi-sdist.result == 'success') || (inputs.recovery_mode == 'github-release' && needs.recovery-validate.result == 'success' && needs.recover-pypi-sdist.result == 'skipped')))) }}
+    permissions:
+      contents: read
+      actions: read
+    needs: [validate, publish-crates-io, publish-pypi, recover-pypi-sdist, recovery-validate]
+    if: >-
+      ${{
+        !cancelled() &&
+        ((needs.publish-crates-io.result == 'success' && needs.publish-pypi.result == 'success') ||
+         (needs.recovery-validate.result == 'success' &&
+          ((inputs.recovery_mode == 'pypi-sdist' && needs.recover-pypi-sdist.result == 'success') ||
+           (inputs.recovery_mode == 'github-release' && needs.recover-pypi-sdist.result == 'skipped'))))
+      }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && needs.recovery-validate.outputs.sha || github.sha }}
+          ref: ${{ needs.validate.outputs.sha || needs.recovery-validate.outputs.sha }}
           lfs: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -850,25 +1016,35 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ github.event_name == 'push' && 'verified-release' || 'recovery-release' }}
+          name: ${{ needs.validate.result == 'success' && 'verified-release' || 'recovery-release' }}
           path: dist/release
       - name: Confirm registry publication before recording channels
         env:
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
-          NATIVE_RECOVERY: ${{ needs.recovery-validate.outputs.native }}
+          NATIVE_RECOVERY: ${{ needs.validate.result == 'success' || needs.recovery-validate.outputs.native == 'true' }}
         run: |
           set -euo pipefail
           tool=scripts/release_assets.py
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             tool=.release-tools/scripts/release_assets.py
           fi
-          if [[ "$EVENT_NAME" == "push" || "$NATIVE_RECOVERY" == "true" ]]; then
+          if [[ "$NATIVE_RECOVERY" == "true" ]]; then
             python "$tool" verify-release --tag "$RELEASE_TAG" --dist dist/release --source . --published
           else
             python "$tool" verify --tag "$RELEASE_TAG" --dist dist/release --published
           fi
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Restore the Git publication inventory validated for this release
+        if: inputs.recovery_mode == 'initial-release' || needs.recovery-validate.outputs.initial == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: initial-release-source
+          path: receipt
+          run-id: ${{ inputs.recovery_mode == 'initial-release' && github.run_id || inputs.wheels_run_id }}
+          github-token: ${{ github.token }}
+      - name: Apply the validated Git inventory to the tagged checkout
+        if: inputs.recovery_mode == 'initial-release' || needs.recovery-validate.outputs.initial == 'true'
+        run: cp receipt/artifact-inventory-v1.toml docs/nsb_components/starlight/licensing/
       - name: Derive actual publication inventory without changing approval
         shell: bash
         run: |
@@ -889,7 +1065,7 @@ jobs:
 
   publish-github-release:
     name: Publish GitHub Release
-    needs: [record-publication, publish-crates-io, publish-pypi, recover-pypi-sdist, recovery-validate]
+    needs: [validate, record-publication, publish-crates-io, publish-pypi, recover-pypi-sdist, recovery-validate]
     # The explicit status function bypasses implicit success() when the
     # unused publication/recovery branch is skipped.
     if: >-
@@ -897,8 +1073,7 @@ jobs:
         !cancelled() &&
         needs.record-publication.result == 'success' &&
         (
-          (github.event_name == 'push' &&
-           needs.publish-crates-io.result == 'success' &&
+          (needs.publish-crates-io.result == 'success' &&
            needs.publish-pypi.result == 'success') ||
           (github.event_name == 'workflow_dispatch' &&
            needs.recovery-validate.result == 'success' &&
@@ -914,7 +1089,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && needs.recovery-validate.outputs.sha || github.sha }}
+          ref: ${{ needs.validate.outputs.sha || needs.recovery-validate.outputs.sha }}
           fetch-depth: 0
           lfs: false
 
@@ -932,7 +1107,7 @@ jobs:
       - name: Download the verified release
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ github.event_name == 'push' && 'verified-release' || 'recovery-release' }}
+          name: ${{ needs.validate.result == 'success' && 'verified-release' || 'recovery-release' }}
           path: dist/release
 
       - name: Verify registries and assets, then create GitHub Release
@@ -940,9 +1115,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_tag || github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
-          NATIVE_RECOVERY: ${{ needs.recovery-validate.outputs.native }}
+          NATIVE_RECOVERY: ${{ needs.validate.result == 'success' || needs.recovery-validate.outputs.native == 'true' }}
         run: |
           set -euo pipefail
           tool=scripts/release_assets.py
@@ -950,7 +1124,7 @@ jobs:
             tool=.release-tools/scripts/release_assets.py
           fi
           python "$tool" notes --tag "$RELEASE_TAG" --changelog CHANGELOG.md --output release-notes.md
-          if [[ "$EVENT_NAME" == "push" || "$NATIVE_RECOVERY" == "true" ]]; then
+          if [[ "$NATIVE_RECOVERY" == "true" ]]; then
             python "$tool" verify-release --tag "$RELEASE_TAG" --dist dist/release --source . --published
           else
             python "$tool" verify --tag "$RELEASE_TAG" --dist dist/release --published
@@ -974,15 +1148,19 @@ jobs:
 
   record-github-publication:
     name: Record actual GitHub scientific-data publication
-    needs: [publish-github-release, recovery-validate]
-    if: ${{ !cancelled() && needs.publish-github-release.result == 'success' && (github.event_name == 'push' || needs.recovery-validate.outputs.native == 'true') }}
+    needs: [validate, publish-github-release, recovery-validate]
+    if: ${{ !cancelled() && needs.publish-github-release.result == 'success' && (needs.validate.result == 'success' || needs.recovery-validate.outputs.native == 'true') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && needs.recovery-validate.outputs.sha || github.sha }}
+          ref: ${{ needs.validate.outputs.sha || needs.recovery-validate.outputs.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publication-inventory
+          path: docs/nsb_components/starlight/licensing
       - name: Add the observed GitHub channel to the publication inventory
         run: |
           cargo run -p nsb-data-tools --bin nsb-data --locked -- dataset starlight promote \

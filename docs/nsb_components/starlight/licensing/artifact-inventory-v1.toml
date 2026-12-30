@@ -430,8 +430,8 @@ release = "nsb-healpix-starlight-binary-v1"
 license = "Gaia CC BY-NC 3.0 IGO and source-specific restrictions retained; distribution requires the authoritative #103 decision"
 sha256 = "f460fe310d3abb5b12f176429a003017bfaff882a2f2959e6cf6f0c92f6664ef"
 distribution_class = "generated_derived_output"
-distributed = false
-channels = []
+distributed = true
+channels = ["git_repository"]
 planned_channels = [
     "git_repository",
     "crates_io",
@@ -439,7 +439,7 @@ planned_channels = [
     "pypi_sdist",
     "github_release",
 ]
-lifecycle = "production_registered"
+lifecycle = "published"
 tracking_issue = "https://github.com/VPRamon/NSB/issues/103"
 notes = "Reproducible with stage-runtime --output-csv <path>.bin. The exact compact pair needs checksum-specific authorization under #103; the staged approval plan is distinct from current production/publication state. Compact sidecar SHA-256 228a3af3e5e5f854260a857b7aebdc324f44d6c4249379a4af405448b2c1a3f4. Review-bundle runtime-assets identity pins both. No new grant is inferred from representation conversion. Proposed planned channels include Git, crates.io, PyPI wheel/sdist and GitHub release; only the current inventory records actual publication."
 
@@ -451,8 +451,8 @@ release = "nsb-starlight-runtime-manifest-v1"
 license = "Scientific source terms and attribution retained; #103 channel-specific decision required for the pair"
 sha256 = "228a3af3e5e5f854260a857b7aebdc324f44d6c4249379a4af405448b2c1a3f4"
 distribution_class = "generated_derived_output"
-distributed = false
-channels = []
+distributed = true
+channels = ["git_repository"]
 planned_channels = [
     "git_repository",
     "crates_io",
@@ -460,6 +460,6 @@ planned_channels = [
     "pypi_sdist",
     "github_release",
 ]
-lifecycle = "production_registered"
+lifecycle = "published"
 tracking_issue = "https://github.com/VPRamon/NSB/issues/103"
 notes = "Checksum-specific approval is recorded in the active decision; promotion requires exact decision pins for this sidecar and compact-runtime-map-v1 on git_repository, crates_io, pypi_wheel and pypi_sdist. Public-law/source-specific conclusions and contacts are documented in the rights assessment and licensing README; this entry is not human approval."

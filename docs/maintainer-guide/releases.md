@@ -38,8 +38,27 @@ workflow artifacts. The approval snapshot and review decision remain fixed.
 ## Recovery
 
 Dispatch the **Release** workflow from main using the existing release tag.
-For v0.4.0 and later, enter the same original run ID in both run fields. That
-run must have uploaded `verified-release` from the exact tagged commit.
+Use **initial-release** when the tag exists and the version is absent from
+crates.io, PyPI and GitHub Releases. Supply the successful main CI run for the
+tagged commit as `ci_run_id`. The workflow also requires successful main CI
+for the commit running the recovery. It validates the recorded Git publication
+against the tagged Starlight approval, downloads the ten native packages from
+the original CI and builds the Python distributions from the tagged commit.
+
+For the failed initial publication of v0.4.0, use the following command after
+the recovery workflow has merged and its main CI has passed.
+
+```bash
+gh workflow run publish.yml --ref main \
+  -f recovery_mode=initial-release \
+  -f recovery_tag=v0.4.0 \
+  -f ci_run_id=52846303292
+```
+
+For partial recovery of v0.4.0 and later, enter the same original release run
+ID in both `wheels_run_id` and `sdist_run_id`. That run must have uploaded
+`verified-release` from the exact tagged commit. For an initial recovery,
+use the run ID of the **Release** dispatch that built the Python distributions.
 It can have failed later during publication. The recovery uses the original
 Python and native files and verifies the complete inventory and hashes.
 
@@ -60,14 +79,15 @@ GitHub Release is accepted only when its assets, hashes and notes match.
 If an interrupted upload leaves a draft or unexpected assets, the workflow
 fails and leaves the existing release for maintainer review.
 
-After merge and successful CI on the exact new main commit, maintainers can tag
-and publish the prepared version:
+For a new version, record the Git publication of the approved Starlight pair
+first. After merge and successful CI on the exact new main commit, create and
+push the new version tag with `version` set to the prepared Cargo version.
 
 ```bash
 git switch main
 git pull --ff-only origin main
-git tag -a v0.4.0 -m "NSB v0.4.0"
-git push origin v0.4.0
+git tag -a "v$version" -m "NSB v$version"
+git push origin "v$version"
 ```
 
 For offline preflight, run `python -m unittest discover -s scripts/tests -p

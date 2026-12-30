@@ -16,6 +16,7 @@ import tarfile
 from contextlib import contextmanager
 from email.parser import BytesParser
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
@@ -117,7 +118,7 @@ def verify_binary_platform(binary, platform, program):
         raise ValueError(f"wrong executable format, architecture or subsystem: {program} ({platform})")
 
 
-def verify_native_archive(path, program, tag, platform, source=ROOT, extract_to=None):
+def verify_native_archive(path, program, tag, platform, source=ROOT, extract_to=None, *, commit=None):
     if path.name != native_archive_name(program, tag, platform):
         raise ValueError(f"unexpected native archive: {path.name}")
     executable = native_executable(program, platform)
@@ -142,7 +143,10 @@ def verify_native_archive(path, program, tag, platform, source=ROOT, extract_to=
             source / "scripts/licenses/musl-1.2.5.COPYRIGHT"
         ).read_bytes():
             raise ValueError(f"{path.name}: wrong MUSL notice")
-        if (f"/tree/{tag}".encode() not in read(f"{program}/README.md")
+        readme = read(f"{program}/README.md")
+        if commit and f"(commit `{commit}`)".encode() not in readme:
+            raise ValueError(f"{path.name}: wrong source commit")
+        if (f"/tree/{tag}".encode() not in readme
                 or not read(f"{program}/DEPENDENCY_NOTICES.txt").strip()
                 or b"Copyright notices for The Rust Standard Library" not in read(f"{program}/RUST_RUNTIME_NOTICES.html")):
             raise ValueError(f"{path.name}: missing release documentation")
@@ -168,12 +172,12 @@ def native_inventory(tag):
             for program in NATIVE_PROGRAMS for platform in NATIVE_PLATFORMS}
 
 
-def verify_native_artifacts(directory, tag, source=ROOT):
+def verify_native_artifacts(directory, tag, source=ROOT, *, commit=None):
     files = {path.name: path for path in directory.iterdir()}
     expected = native_inventory(tag)
     if files.keys() != expected.keys() or any(not p.is_file() or p.is_symlink() for p in files.values()):
         raise ValueError(f"native inventory mismatch: {sorted(files.keys() ^ expected.keys())}")
-    return [verify_native_archive(files[name], program, tag, platform, source)
+    return [verify_native_archive(files[name], program, tag, platform, source, commit=commit)
             for name, (program, platform) in sorted(expected.items())]
 
 
@@ -210,8 +214,8 @@ def collect_workflow_artifacts(downloads, output, tag, *, native):
             shutil.copyfileobj(source, destination)
 
 
-def assemble_release(python_dir, native_dir, output, tag):
-    files = verify_artifacts(python_dir, tag) + verify_native_artifacts(native_dir, tag)
+def assemble_release(python_dir, native_dir, output, tag, *, commit=None):
+    files = verify_artifacts(python_dir, tag) + verify_native_artifacts(native_dir, tag, commit=commit)
     output.mkdir(parents=True, exist_ok=False)
     for artifact in files:
         shutil.copyfile(artifact, output / artifact.name)
@@ -338,6 +342,41 @@ def verify_ci_run(data, sha):
     raise ValueError(f"no successful main-branch CI for release commit {sha}")
 
 
+def verify_initial_sources(run, tag_sha, main_runs, main_sha):
+    """Bind the native download to a successful push of the tagged commit."""
+    if run.get("path") != ".github/workflows/ci.yml":
+        raise ValueError("native artifacts must come from ci.yml")
+    verify_ci_run({"workflow_runs": [run]}, tag_sha)
+    main_ci = [item for item in main_runs["workflow_runs"] if item.get("path") == ".github/workflows/ci.yml"]
+    verify_ci_run({"workflow_runs": main_ci}, main_sha)
+
+
+def require_unpublished(tag, repository, get_json):
+    version = version_for(tag)
+    for endpoint in (
+        f"https://crates.io/api/v1/crates/nsb/{version}",
+        f"https://pypi.org/pypi/nsb-py/{version}/json",
+        f"https://api.github.com/repos/{repository}/releases/tags/{tag}",
+    ):
+        try:
+            get_json(endpoint)
+        except HTTPError as error:
+            error.close()
+            if error.code == 404:
+                continue
+            raise
+        raise ValueError(f"{tag} already exists at {endpoint}")
+
+
+def verify_initial_origin(run, tag, sha, receipt):
+    """A dispatch runs on main, so its head SHA identifies the workflow, not the tag."""
+    if (run.get("event") != "workflow_dispatch" or run.get("head_branch") != "main"
+            or run.get("path") != ".github/workflows/publish.yml"
+            or run.get("status") != "completed"
+            or receipt != {"mode": "initial-release", "tag": tag, "sha": sha}):
+        raise ValueError("initial release receipt does not match the tagged commit")
+
+
 def _get_json(url):
     request = Request(url, headers={"User-Agent": "NSB-release-verifier (https://github.com/VPRamon/NSB)"})
     with urlopen(request, timeout=30) as response:
@@ -379,6 +418,7 @@ def main(argv=None):
     native = commands.add_parser("verify-native")
     native.add_argument("--tag", required=True)
     native.add_argument("--dist", type=Path, required=True)
+    native.add_argument("--commit")
     collect = commands.add_parser("collect")
     collect.add_argument("--tag", required=True)
     collect.add_argument("--downloads", type=Path, required=True)
@@ -389,6 +429,7 @@ def main(argv=None):
     assemble.add_argument("--python", type=Path, required=True)
     assemble.add_argument("--native", type=Path, required=True)
     assemble.add_argument("--output", type=Path, required=True)
+    assemble.add_argument("--commit")
     release = commands.add_parser("verify-release")
     release.add_argument("--tag", required=True)
     release.add_argument("--dist", type=Path, required=True)
@@ -405,20 +446,39 @@ def main(argv=None):
     ci = commands.add_parser("ci")
     ci.add_argument("--sha", required=True)
     ci.add_argument("--runs", type=Path, required=True)
+    initial = commands.add_parser("initial")
+    initial.add_argument("--tag", required=True)
+    initial.add_argument("--sha", required=True)
+    initial.add_argument("--main-sha", required=True)
+    initial.add_argument("--run", type=Path, required=True)
+    initial.add_argument("--main-runs", type=Path, required=True)
+    initial.add_argument("--repository", required=True)
+    origin = commands.add_parser("initial-origin")
+    origin.add_argument("--tag", required=True)
+    origin.add_argument("--sha", required=True)
+    origin.add_argument("--run", type=Path, required=True)
+    origin.add_argument("--receipt", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.command == "ci":
+    if args.command == "initial":
+        verify_initial_sources(json.loads(args.run.read_text()), args.sha,
+                               json.loads(args.main_runs.read_text()), args.main_sha)
+        require_unpublished(args.tag, args.repository, _get_json)
+    elif args.command == "initial-origin":
+        verify_initial_origin(json.loads(args.run.read_text()), args.tag, args.sha,
+                              json.loads(args.receipt.read_text()))
+    elif args.command == "ci":
         print(verify_ci_run(json.loads(args.runs.read_text()), args.sha))
     elif args.command == "notes":
         args.output.write_text(extract_notes(args.changelog.read_text(encoding="utf-8"), args.tag), encoding="utf-8")
     elif args.command == "collect":
         collect_workflow_artifacts(args.downloads, args.output, args.tag, native=args.native)
     elif args.command == "assemble":
-        assemble_release(args.python, args.native, args.output, args.tag)
+        assemble_release(args.python, args.native, args.output, args.tag, commit=args.commit)
     elif args.command == "verify-github":
         verify_github_release(json.loads(args.release.read_text(encoding="utf-8")),
                               list(args.dist.iterdir()), args.tag, args.notes.read_text(encoding="utf-8"))
     elif args.command == "verify-native":
-        verify_native_artifacts(args.dist, args.tag)
+        verify_native_artifacts(args.dist, args.tag, commit=args.commit)
     elif args.command == "verify-release":
         files = verify_release(args.dist, args.tag, args.source, published=args.published,
                                missing_sdist=args.missing_sdist)
