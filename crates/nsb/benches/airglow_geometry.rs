@@ -3,12 +3,15 @@
 //! Criterion benchmarks for end-to-end Airglow evaluation.
 
 use chrono::{DateTime, Utc};
-use criterion::{criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use nsb::components::airglow::{
     AirglowGeometryModel, AirglowWavelengthApplicability, ValidatedZenithDomain,
     VerticalEmissionProfile, VerticalEmissionProfileDefinition,
 };
-use nsb::{AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, PointQuery, Target, DEG};
+use nsb::{
+    AirglowModel, ComponentMask, HorizontalTarget, NsbEvaluator, NsbModelConfig, PointQuery,
+    Target, DEG,
+};
 use siderust::catalogs::observatories;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
@@ -74,5 +77,44 @@ fn bench_airglow_evaluation(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_airglow_evaluation);
+/// Compare a single sub-band across many directions at one site and instant.
+fn bench_airglow_sub_band(c: &mut Criterion) {
+    let observer = observatories::EL_PARANAL.geodetic();
+    let time = time();
+    let components = ComponentMask::AIRGLOW;
+    let evaluator = NsbEvaluator::with_config(
+        NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
+    )
+    .unwrap();
+    let sky = evaluator.sky(observer, time, components).unwrap();
+    let [lower, upper] = [400.0, 450.0].map(Nanometers::new);
+    let directions: Vec<_> = (0..100)
+        .map(f64::from)
+        .map(|i| HorizontalTarget::new((31.0 + 0.58 * i) * DEG, 137.5 * i * DEG))
+        .collect();
+    let queries: Vec<_> = directions
+        .iter()
+        .map(|&direction| PointQuery::new(observer, time, direction).with_components(components))
+        .collect();
+
+    let mut group = c.benchmark_group("airglow_sub_band");
+    group.throughput(Throughput::Elements(directions.len() as u64));
+    group.bench_function("point_queries", |b| {
+        b.iter(|| {
+            for query in &queries {
+                std::hint::black_box(evaluator.integrate_band(query, lower, upper).unwrap());
+            }
+        })
+    });
+    group.bench_function("prepared_sky", |b| {
+        b.iter(|| {
+            for &direction in &directions {
+                std::hint::black_box(sky.integrate_band(direction, lower, upper).unwrap());
+            }
+        })
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_airglow_evaluation, bench_airglow_sub_band);
 criterion_main!(benches);
