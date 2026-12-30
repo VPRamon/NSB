@@ -6,6 +6,7 @@
 //! deliberately not copied or executed: the transformation below preserves
 //! the three published continuum templates and their published climatology.
 
+use super::fits::{be_f32, be_f64, be_i32, FitsTable};
 use super::{Artifact, RunConfig, ValidationGate};
 use crate::dataset::engine::atomic_write;
 use crate::platform::checksum_io;
@@ -28,18 +29,7 @@ pub(crate) fn validate_config(config: &RunConfig) -> Result<()> {
     if config.sources.len() != 1 || config.sources[0].name != SOURCE_NAME {
         bail!("airglow-continuum requires one source named {SOURCE_NAME}");
     }
-    let source = &config.sources[0];
-    for (label, value) in [
-        ("release", source.release.as_deref()),
-        ("metadata_url", source.metadata_url.as_deref()),
-        ("license", source.license.as_deref()),
-        ("units", source.units.as_deref()),
-    ] {
-        if value.is_none_or(str::is_empty) {
-            bail!("PALACE source requires {label}");
-        }
-    }
-    Ok(())
+    config.sources[0].require_provenance()
 }
 
 pub(crate) fn build(config: &RunConfig) -> Result<Vec<Artifact>> {
@@ -81,111 +71,6 @@ fn artifact(path: &Path) -> Result<Artifact> {
         sha256: checksum_io::sha256_file(path)?,
         bytes: fs::metadata(path)?.len(),
     })
-}
-
-#[derive(Debug)]
-struct FitsTable<'a> {
-    bytes: &'a [u8],
-    data_offset: usize,
-    row_len: usize,
-    rows: usize,
-}
-
-impl<'a> FitsTable<'a> {
-    fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let (_, primary_end) = read_header(bytes, 0)?;
-        let (header, data_offset) = read_header(bytes, primary_end)?;
-        if header_value(&header, "XTENSION")?
-            .trim_matches(' ')
-            .trim_matches('\'')
-            != "BINTABLE"
-        {
-            bail!("PALACE FITS extension is not BINTABLE");
-        }
-        let row_len = parse_header_usize(&header, "NAXIS1")?;
-        let rows = parse_header_usize(&header, "NAXIS2")?;
-        let data_len = row_len
-            .checked_mul(rows)
-            .context("FITS table size overflow")?;
-        if data_offset + data_len > bytes.len() {
-            bail!("truncated PALACE FITS table");
-        }
-        Ok(Self {
-            bytes,
-            data_offset,
-            row_len,
-            rows,
-        })
-    }
-
-    fn row(&self, index: usize) -> Result<&'a [u8]> {
-        if index >= self.rows {
-            bail!("FITS row {index} is out of bounds");
-        }
-        let start = self.data_offset + index * self.row_len;
-        Ok(&self.bytes[start..start + self.row_len])
-    }
-}
-
-fn read_header(bytes: &[u8], start: usize) -> Result<(Vec<String>, usize)> {
-    let mut cards = Vec::new();
-    let mut offset = start;
-    loop {
-        if offset + 80 > bytes.len() {
-            bail!("truncated FITS header");
-        }
-        let card = std::str::from_utf8(&bytes[offset..offset + 80])?.to_string();
-        offset += 80;
-        let end = card.starts_with("END     ");
-        cards.push(card);
-        if end {
-            let padded = offset.div_ceil(2880) * 2880;
-            return Ok((cards, padded));
-        }
-    }
-}
-
-fn header_value<'a>(cards: &'a [String], key: &str) -> Result<&'a str> {
-    let card = cards
-        .iter()
-        .find(|card| card.get(..8).is_some_and(|field| field.trim() == key))
-        .with_context(|| format!("FITS header is missing {key}"))?;
-    let value = card
-        .get(10..)
-        .context("malformed FITS card")?
-        .split('/')
-        .next()
-        .unwrap_or_default()
-        .trim();
-    Ok(value)
-}
-
-fn parse_header_usize(cards: &[String], key: &str) -> Result<usize> {
-    Ok(header_value(cards, key)?.parse()?)
-}
-
-fn be_i32(row: &[u8], offset: usize) -> Result<i32> {
-    Ok(i32::from_be_bytes(
-        row.get(offset..offset + 4)
-            .context("truncated FITS i32 field")?
-            .try_into()?,
-    ))
-}
-
-fn be_f32(row: &[u8], offset: usize) -> Result<f32> {
-    Ok(f32::from_bits(u32::from_be_bytes(
-        row.get(offset..offset + 4)
-            .context("truncated FITS f32 field")?
-            .try_into()?,
-    )))
-}
-
-fn be_f64(row: &[u8], offset: usize) -> Result<f64> {
-    Ok(f64::from_bits(u64::from_be_bytes(
-        row.get(offset..offset + 8)
-            .context("truncated FITS f64 field")?
-            .try_into()?,
-    )))
 }
 
 fn generate(continuum: &[u8], variability: &[u8]) -> Result<Vec<u8>> {
@@ -322,39 +207,12 @@ pub(crate) fn validation_gates(artifacts: &[Artifact]) -> Result<Vec<ValidationG
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dataset::fits::tests::{table, DATA_OFFSET};
     use std::io::Write;
     use std::path::PathBuf;
 
-    const FITS_BLOCK: usize = 2880;
-    const FITS_DATA_OFFSET: usize = FITS_BLOCK * 2;
-
-    fn append_card(bytes: &mut Vec<u8>, card: &str) {
-        assert!(card.len() <= 80);
-        bytes.extend_from_slice(format!("{card:<80}").as_bytes());
-    }
-
-    fn pad_fits_block(bytes: &mut Vec<u8>) {
-        bytes.resize(bytes.len().div_ceil(FITS_BLOCK) * FITS_BLOCK, b' ');
-    }
-
-    fn fits_table(row_len: usize, rows: usize) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        append_card(&mut bytes, "SIMPLE  = T");
-        append_card(&mut bytes, "END     ");
-        pad_fits_block(&mut bytes);
-
-        append_card(&mut bytes, "XTENSION= 'BINTABLE'");
-        append_card(&mut bytes, &format!("NAXIS1  = {row_len}"));
-        append_card(&mut bytes, &format!("NAXIS2  = {rows}"));
-        append_card(&mut bytes, "END     ");
-        pad_fits_block(&mut bytes);
-        assert_eq!(bytes.len(), FITS_DATA_OFFSET);
-        bytes.resize(FITS_DATA_OFFSET + row_len * rows, 0);
-        bytes
-    }
-
     fn field_offset(row_len: usize, row: usize, field: usize) -> usize {
-        FITS_DATA_OFFSET + row * row_len + field
+        DATA_OFFSET + row * row_len + field
     }
 
     fn put_i32(bytes: &mut [u8], row_len: usize, row: usize, field: usize, value: i32) {
@@ -373,7 +231,7 @@ mod tests {
     }
 
     fn synthetic_palace_tables() -> (Vec<u8>, Vec<u8>) {
-        let mut continuum = fits_table(32, 110_001);
+        let mut continuum = table(32, 110_001, &[]);
         for wavelength_nm in 300..=650 {
             let row = ((wavelength_nm - 300) * 50) as usize;
             put_f64(
@@ -388,7 +246,7 @@ mod tests {
             put_f32(&mut continuum, 32, row, 24, 3.0);
         }
 
-        let mut variability = fits_table(296, 144);
+        let mut variability = table(296, 144, &[]);
         for row in 0..144 {
             put_i32(&mut variability, 296, row, 0, (row / 12 + 1) as i32);
             put_i32(&mut variability, 296, row, 8, (row % 12 + 1) as i32);
@@ -463,15 +321,11 @@ mod tests {
     fn generator_and_validation_fail_closed_on_malformed_palace_inputs() {
         let (continuum, variability) = synthetic_palace_tables();
 
-        assert!(FitsTable::parse(&[]).is_err());
-        let table = FitsTable::parse(&continuum).unwrap();
-        assert!(table.row(110_001).is_err());
-
         let mut truncated = continuum.clone();
         truncated.pop();
         assert!(FitsTable::parse(&truncated).is_err());
 
-        let wrong_shape = fits_table(31, 110_001);
+        let wrong_shape = table(31, 110_001, &[]);
         assert!(generate(&wrong_shape, &variability).is_err());
 
         let mut bad_wavelength = continuum.clone();

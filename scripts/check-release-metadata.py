@@ -87,12 +87,12 @@ def main() -> None:
     deps = set(project["dependencies"])
     require({"siderust>=0.6.0,<0.7", "tempoch>=0.5.0,<0.6"} <= deps,
             "Python must include the supported Siderust/Tempoch runtime dependencies")
-    notices = maturin.get("include", [])
-    require(any(isinstance(item, dict)
-                and item.get("path") == "crates/nsb/THIRD_PARTY_NOTICES.md"
-                and set(item.get("format", [])) == {"sdist", "wheel"}
-                for item in notices),
-            "source and wheel distributions must include scientific notices")
+    included = {item["path"] for item in maturin.get("include", [])
+                if isinstance(item, dict)
+                and set(item.get("format", [])) == {"sdist", "wheel"}}
+    for notice in sorted((ROOT / "crates/nsb").glob("*_NOTICES.md")):
+        require(notice.relative_to(ROOT).as_posix() in included,
+                f"source and wheel distributions must include {notice.name}")
 
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     require(re.search(r"(?m)^##\s+\[?" + re.escape(version) + r"\]?(?=\s|$)",

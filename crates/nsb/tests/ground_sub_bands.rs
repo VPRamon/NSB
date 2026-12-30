@@ -87,7 +87,7 @@ fn starlight_sub_bands_need_an_accepted_spectrum_and_name_it() {
     assert_eq!(config().starlight_spectrum(), StarlightSpectrum::Unknown);
     let strict = NsbEvaluator::with_config(config()).unwrap();
     let factors = |evaluator: &NsbEvaluator, lower, upper| {
-        evaluator.starlight_band_propagation(site, 55.0 * DEG, lower, upper)
+        evaluator.starlight_band_propagation(site, query.time, lower, upper)
     };
     for result in [
         strict.integrate_band(&query, lower, upper).map(|_| ()),
@@ -116,7 +116,10 @@ fn band_factors_reproduce_the_starlight_of_a_sub_band() {
     let above = assumed(StarlightExtinction::None).evaluate(&query).unwrap();
     for evaluator in BOTH.map(assumed) {
         let air = evaluator
-            .starlight_band_propagation(query.observer, 40.0 * DEG, lower, upper)
+            .starlight_band_propagation(query.observer, query.time, lower, upper)
+            .unwrap();
+        let air = air
+            .towards(HorizontalTarget::new(40.0 * DEG, 200.0 * DEG))
             .unwrap();
         let expected = above.integrated * air.direct.value() + air.scattered;
         let actual = evaluator.integrate_band(&query, lower, upper).unwrap();

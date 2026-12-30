@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::{bundled_f107_store, resolve_f107, F107Store, SolarActivitySource};
-use crate::components::airglow::units::SolarFluxUnits;
-use chrono::{DateTime, NaiveDate};
-use std::collections::{HashMap, HashSet};
+use super::{bundled_f107_store, resolve_at, F107Kind, F107Store, SolarActivitySource};
+use crate::units::SolarFluxUnits;
+use chrono::{DateTime, NaiveDate, NaiveDateTime};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use tempoch::{Time, UTC};
 
@@ -44,8 +44,8 @@ impl SolarActivityValueCache {
         &self.transitions
     }
 
-    pub(crate) fn value_at(&self, time: Time<UTC>) -> crate::Result<SolarFluxUnits> {
-        let date = super::resolve::civil_time(time)?.date();
+    pub(crate) fn value_at(&self, civil: NaiveDateTime) -> crate::Result<SolarFluxUnits> {
+        let date = civil.date();
         if !self.volatile_dates.contains(&date) {
             if let Some(value) = self
                 .values
@@ -56,7 +56,7 @@ impl SolarActivityValueCache {
                 return Ok(*value);
             }
         }
-        let value = resolve_f107(time, &self.source)?.value;
+        let value = resolve_at(civil, &self.source)?.value;
         if !self.volatile_dates.contains(&date) {
             self.values
                 .write()
@@ -67,10 +67,12 @@ impl SolarActivityValueCache {
     }
 }
 
+/// Instants at which a forecast becomes known. Observed values are selected by date.
 fn transition_instants(store: &F107Store) -> Vec<Time<UTC>> {
     store
         .records
         .iter()
+        .filter(|record| record.kind == F107Kind::Forecast)
         .flat_map(|record| {
             [
                 record.forecast_issued_at_utc.as_deref(),
@@ -78,7 +80,8 @@ fn transition_instants(store: &F107Store) -> Vec<Time<UTC>> {
             ]
         })
         .flatten()
-        .chain(store.retrieved_at_utc.as_deref())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .filter_map(|value| DateTime::parse_from_rfc3339(value).ok())
         .map(|date_time| Time::<UTC>::from_chrono(date_time.with_timezone(&chrono::Utc)))
         .collect()
@@ -101,8 +104,9 @@ mod tests {
         let mut store = bundled_f107_store().unwrap().clone();
         let mut record = store
             .records
-            .first()
-            .expect("bundled F10.7 store must contain records")
+            .iter()
+            .find(|record| record.kind == F107Kind::Forecast)
+            .expect("bundled F10.7 store must contain forecasts")
             .clone();
         record.forecast_issued_at_utc = None;
         record.retrieved_at_utc = Some("2026-01-01T23:30:00-02:00".into());
@@ -114,6 +118,9 @@ mod tests {
 
         assert!(!transitions.contains(&local_offset_date));
         assert!(transitions.contains(&utc_date));
+        // An observed month is selected by its date, not by when it was downloaded.
+        store.records[0].kind = F107Kind::Observed;
+        assert!(transition_dates(&store).is_empty());
     }
 
     #[test]
@@ -127,10 +134,10 @@ mod tests {
         let mut checked_stable = false;
 
         for hour in (0..365 * 24).step_by(6) {
-            let time = Time::<UTC>::from_chrono(start + Duration::hours(hour));
-            let date = time.to_chrono().unwrap().date_naive();
-            let cached = cache.value_at(time).unwrap();
-            let exact = resolve_f107(time, &source).unwrap().value;
+            let civil = (start + Duration::hours(hour)).naive_utc();
+            let date = civil.date();
+            let cached = cache.value_at(civil).unwrap();
+            let exact = resolve_at(civil, &source).unwrap().value;
             assert_eq!(cached, exact, "cache changed F10.7 at {date}");
             checked_transition |= transitions.contains(&date);
             checked_stable |= !transitions.contains(&date);

@@ -120,6 +120,8 @@ with the opposite sign and are rejected: fit their request again. `fitter_softwa
 records the nonempty original producer identity, not an execution-version
 requirement. Compatible patch/minor releases preserve that identity on load/export,
 with no package-version whitelist.
+A file that fails any of these checks is an `NsbError::DataParse`, or a `ValueError` in
+Python.
 The replayed scale must agree with the file within a thousandth of its uncertainty,
 and the variance and chi-square within a thousandth of themselves (of `1 + chi-square`
 for the latter). A file therefore survives small corrections of the model, and a larger
@@ -177,6 +179,8 @@ Incompatible continuum geometry is rejected at construction. Calling
 `with_site_profile` afterwards explicitly replaces the profile; ordinary solar
 or model selection does not promote maturity. The registered atmosphere is
 shared with site-aware Moonlight propagation, preserving NSB's conventions.
+It takes the place of a site profile, so the CLI does not accept `--site-profile`
+together with `--airglow-calibration`.
 
 Point uncertainty combines PALACE's residual variability with the fitted scale
 sigma in quadrature, using only the continuum part for the scale contribution.

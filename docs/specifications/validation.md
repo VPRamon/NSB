@@ -16,7 +16,8 @@ observations, and sanity envelopes. A broad envelope is not external validation.
 | Component sum | `end_to_end_validation.rs` | ph cm⁻² ns⁻¹ sr⁻¹, 300–650 nm | `1e-12 * max(total,1)` | Implementation error |
 | Window classification | sampled public evaluator curve | typed radiance and UTC | classification identity | Implementation error |
 | Event boundaries | independent Siderust interval intersection | UTC seconds | 120 s | Implementation error/upstream refinement |
-| Zodiacal table | Leinert selected anchors | S10 diagnostic | exact anchors | Implementation error |
+| Position of the Moon and the Sun | JPL Horizons, eleven positions at six observatories from 1993 to 2025, without refraction | degrees | 0.001 for the Moon; 0.007 for the Sun, whose aberration is left out | Implementation error |
+| Zodiacal table | Leinert et al. (1998), Tables 16 and 17 | S10 at 500 nm | exact at every published value | Implementation error |
 | Noll extinction | numeric formula fixture | dimensionless transmission | `1e-12` absolute | Implementation error |
 | KS91 full Moon | `external_reference_cases.csv` citing PASP 103, 1033 | approximate Johnson V mag arcsec⁻² | 0.7 mag | Model choice |
 | Airglow Automatic (v0.2.0 Oxygen) | checksum-pinned PALACE continuum plus Og/Or line assets; selection/geometry/domain equivalence against explicit Oxygen; retrospective Patat development comparisons (not independent admission) | ph cm⁻² ns⁻¹ sr⁻¹, 300–650 nm; standard geometry, zenith distance ≤60° | exact Automatic/explicit Oxygen equality; explicit errors outside domain including daytime | Implementation error or experimental-model limitation; LVM absolute admission pending |
@@ -24,8 +25,9 @@ observations, and sanity envelopes. A broad envelope is not external validation.
 | Airglow vertical geometry | synthetic thin/broad/two-layer profiles; spherical LOS refinement; observer-height cases | dimensionless geometry factor | zenith exact; thin-shell relative tolerance derived from 20 m profile; refinement convergence | Implementation error; profile representativeness remains a data limitation |
 | Experimental starlight | synthetic contrast and HEALPix completeness | proxy radiance plus S10 diagnostics | deterministic | Implementation error only; no science claim |
 | Validated external starlight admission | caller map plus TOML sidecar | declared calibrated integrated band plus B/V diagnostics | exact integrity/header checks; plane/pole >= 1; seam jump <= 1; declared flux tolerance | Implementation error or rejected caller evidence |
-| Jones spectral fixture | Jones-model regression rows | 300–650 nm | 20% fixture tolerance | Data limitation/regression |
-| Solar spectrum | pinned NSB Planck-model specification using IAU nominal solar values and exact SI constants | W m^-2 nm^-1, 300–650 nm | exact regeneration; input/output checksums and redistribution terms; 351-point grid and exact anchors; integral/B-V regression; Zodiacal/Jones impact bounds | Implementation, provenance, licensing, or scientific-impact regression |
+| Lunar scattering | PythonicDISORT, shared aerosol phase grid | 305, 385, 475 and 640 nm, zenith angles up to 60° | <0.2% flat solver, <0.6% spectral path for black ground | Numerical comparison |
+| Twilight | zenith brightness of Patat et al. (2006) in U, B, V and R, Sun from −11° to −15°; level at −12° of Yoachim et al. (2016) | mag arcsec⁻² | 0.2 mag; 0.13 mag | Model choice; the first is the data behind the model |
+| Solar spectrum | CALSPEC solar reference spectrum (Colina et al. 1996), pinned by checksum; Leinert et al. (1998), Table 19 | W m^-2 nm^-1, 300–650 nm | exact regeneration; input/output checksums and redistribution terms; zodiacal radiance of Table 19 within 5 % | Implementation, provenance or licensing error |
 | CTAO-N/S | explicit assumptions only | atmosphere and airglow profile | none | Data limitation |
 
 ## Threshold Window Contract
@@ -34,9 +36,10 @@ Threshold-window search uses prepared physical intervals to reduce repeated
 event work:
 
 - Sun-altitude and target-visible periods define candidate windows;
-- astronomical-night periods decide when airglow is evaluated;
-- Moon-up periods skip moonlight evaluation only when the Moon is below the
-  horizon by the same Siderust event machinery used elsewhere.
+- nights, with the Sun more than 10° below the horizon, decide when airglow is
+  evaluated;
+- moonrises and moonsets are edges too, because moonlight jumps there. Whether the
+  Moon is up is decided at each instant.
 
 These intervals are search acceleration, not replacement science. When a sample
 or crossing is evaluated inside a relevant interval, NSB calls the exact
@@ -45,9 +48,9 @@ night, at PALACE hour changes and at Moon-visibility boundaries before adaptive
 search, so no smoothness assumption crosses a physical regime boundary. An
 interval that the adaptive search cannot resolve is an error; there is no scan
 fallback (see the [adaptive search contract](adaptive-search.md)). Boundary
-refinements remain bounded by the documented event/crossing tolerance; changes
+refinements remain bounded by the documented crossing tolerance; changes
 larger than that are treated as implementation defects unless a reviewed
-upstream event-refinement change explains them.
+change of a model explains them.
 
 ## Independent reference fixture
 
@@ -107,10 +110,9 @@ the referenced catalogue license, calibration, and comparison report.
 
 The registered compact runtime map and sidecar are active in four-component
 defaults, with checksum-specific conditional redistribution approval under #103.
-The current decision, permitted channels and immutable previous approvals live in
+The current decision and permitted channels live in
 [the release-candidate bundle](../nsb_components/starlight/release-candidate/README.md).
-The bundle README and attribution are frozen approval inputs and retain historical
-pending-approval wording; the current decision controls distribution status.
+The decision covers the Starlight files only and controls their distribution status.
 Repository-only candidate CSVs remain excluded from runtime packages. Integrity,
 redistribution approval and cross-implementation agreement do not establish
 independent observational accuracy.
@@ -142,7 +144,7 @@ independent campaign without changing the interpretation of historical results.
 
 ```bash
 cargo test -p nsb --test end_to_end_validation --locked
-cargo test -p nsb --test jones2013_validation --locked
+cargo test -p nsb --lib components::moonlight:: --locked
 cargo test -p nsb --test science_metadata --locked
 cargo test --workspace --locked
 ```

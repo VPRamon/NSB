@@ -14,8 +14,8 @@ use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Rad
 use nsb::units::radiometry::S10s;
 use nsb::{
     ComponentCalibrationStatus, ComponentMask, HorizontalTarget, NsbComponent, NsbEvaluator,
-    NsbModelConfig, PointQuery, StarlightExtinction, StarlightProduct, Target, TargetDirection,
-    ThresholdQuery, DEG,
+    NsbModelConfig, Observer, PointQuery, StarlightExtinction, StarlightProduct, Target,
+    TargetDirection, ThresholdQuery, DEG,
 };
 use siderust::catalogs::observatories::EL_PARANAL;
 use siderust::healpix::{HealpixGrid, HealpixOrdering, Nside};
@@ -99,28 +99,42 @@ fn starlight_dims_towards_the_horizon_and_vanishes_below_it() {
 }
 
 #[test]
-fn altitude_factors_reproduce_the_evaluation() {
+fn the_light_of_one_instant_reproduces_each_evaluation() {
     let ground =
         NsbEvaluator::with_config(config(StarlightExtinction::SolarShapeFirstOrder)).unwrap();
     let source = NsbEvaluator::with_config(config(StarlightExtinction::None)).unwrap();
     let (observer, time) = (EL_PARANAL.geodetic(), utc("2026-06-14T04:15:00Z"));
-    for altitude in [15.0, 40.0, 89.0] {
-        let target = HorizontalTarget::new(Degrees::new(altitude), Degrees::new(200.0));
-        let air = ground
-            .starlight_propagation(observer, Degrees::new(altitude))
-            .unwrap();
+    let air = ground.starlight_propagation(observer, time).unwrap();
+    let mut scattered = Vec::new();
+    for (altitude, azimuth) in [(15.0, 200.0), (15.0, 20.0), (40.0, 200.0), (89.0, 200.0)] {
+        let target = HorizontalTarget::new(Degrees::new(altitude), Degrees::new(azimuth));
+        let air = air.towards(target).unwrap();
         let above = starlight(&source, time, target).integrated.value();
         let expected = air.direct.value() * above + air.scattered.value();
         let actual = starlight(&ground, time, target).integrated.value();
         // Aberration moves the evaluated altitude by up to 20 arcseconds.
         assert!((actual / expected - 1.0).abs() < 1e-3, "{altitude}");
+        scattered.push(air.scattered.value());
     }
-    let air = source
-        .starlight_propagation(observer, Degrees::new(-5.0))
-        .unwrap();
-    assert_eq!((air.direct.value(), air.scattered.value()), (1.0, 0.0));
+    // The sky is not equally bright on both sides.
+    assert!(
+        (scattered[0] / scattered[1] - 1.0).abs() > 0.01,
+        "{scattered:?}"
+    );
+
+    let direction = |altitude| HorizontalTarget::new(Degrees::new(altitude), Degrees::new(10.0));
+    let below = air.towards(direction(-5.0)).unwrap();
+    assert_eq!((below.direct.value(), below.scattered.value()), (0.0, 0.0));
+    assert!(air.towards(direction(f64::NAN)).is_err());
+    let above = source.starlight_propagation(observer, time).unwrap();
+    let above = above.towards(direction(-5.0)).unwrap();
+    assert_eq!((above.direct.value(), above.scattered.value()), (1.0, 0.0));
+
+    let nowhere = Observer::new_raw(observer.lon, Degrees::new(f64::NAN), observer.height);
+    assert!(ground.starlight_propagation(nowhere, time).is_err());
+    let beyond_predictions = utc("2090-01-01T00:00:00Z");
     assert!(ground
-        .starlight_propagation(observer, Degrees::new(f64::NAN))
+        .starlight_propagation(observer, beyond_predictions)
         .is_err());
 }
 
@@ -167,10 +181,11 @@ fn uncertainties_are_the_response_to_the_errors_of_the_map() {
             "{actual} {expected}"
         );
     };
-    // The formula leaves out that the pixel is 1/192 of the mean.
-    close(nominal.statistical_uncertainty, independent, 2e-3);
+    // The formula leaves out that the pixel also scatters its light. That adds 0.8 % with
+    // these 192 pixels, and a thousand times less with those of the bundled map.
+    close(nominal.statistical_uncertainty, independent, 1e-2);
     close(nominal.systematic_uncertainty, shared, 1e-9);
-    close(nominal.total_uncertainty, independent.hypot(shared), 2e-3);
+    close(nominal.total_uncertainty, independent.hypot(shared), 1e-2);
 }
 
 #[test]

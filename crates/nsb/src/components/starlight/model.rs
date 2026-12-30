@@ -1,32 +1,52 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
+use super::harmonics::Tilt;
 use super::map::StarlightMap;
 use super::output::StarlightOutputs;
-use super::photometry::scale_outputs;
-use super::propagation::{PropagationTable, StarlightPropagation};
+use super::propagation::{source_fraction, GroundStarlight, PropagationTable};
 #[cfg(nsb_bundled_production_starlight)]
 use super::validated::ValidatedStarlightMap;
+use super::whole_sky::{zenith_from_pole, Horizon, WholeSky};
 #[cfg(nsb_bundled_production_starlight)]
 use crate::data::bundled::{
     BUNDLED_PRODUCTION_STARLIGHT_MANIFEST, BUNDLED_PRODUCTION_STARLIGHT_MAP,
 };
 use crate::error::{NsbError, Result};
-use crate::evaluator::Target;
+use crate::evaluator::{HorizontalTarget, Observer, Orientation, Sight, Target};
+use crate::recent::Recent;
 use crate::site::AtmosphericConditions;
-use crate::units::angular::Degrees;
 use crate::units::length::Nanometers;
-use crate::units::ScaleFactors;
+use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::coordinates::spherical::direction;
 use siderust::coordinates::transform::TransformFrame;
 use std::sync::Arc;
+
+/// How the air of one place carries starlight, at any instant.
+#[derive(Debug, Clone)]
+pub(crate) struct StarlightPlace {
+    table: Arc<PropagationTable>,
+    tilt: Arc<Tilt>,
+}
+
+impl StarlightPlace {
+    pub(crate) fn new(observer: Observer, atmosphere: AtmosphericConditions) -> Result<Self> {
+        static TILTS: Recent<f64, Tilt> = Recent::new();
+        let from_pole = zenith_from_pole(observer);
+        Ok(Self {
+            table: PropagationTable::shared(atmosphere)?,
+            tilt: TILTS.get(from_pole, || Ok(Tilt::new(from_pole)))?,
+        })
+    }
+
+    fn horizon(&self, orientation: &Orientation) -> Horizon<'_> {
+        Horizon::new(&self.tilt, orientation)
+    }
+}
 
 #[derive(Debug, Clone)]
 /// Directional starlight evaluator backed by one immutable shared map.
 pub(crate) struct Starlight {
     map: Arc<StarlightMap>,
-    /// Sky average of the map, the source of the scattered term.
-    mean: StarlightOutputs,
-    scale: ScaleFactors,
 }
 
 impl Starlight {
@@ -64,11 +84,7 @@ impl Starlight {
 
     /// Build from shared ownership of a caller-provided map.
     pub(crate) fn with_shared_map(map: Arc<StarlightMap>) -> Self {
-        Self {
-            mean: map.mean(),
-            map,
-            scale: ScaleFactors::new(1.0),
-        }
+        Self { map }
     }
 
     /// Top-of-atmosphere map value in the direction of a target.
@@ -81,49 +97,37 @@ impl Starlight {
                 "spectral starlight is top-of-atmosphere; ground-level evaluation requires validated atmospheric transport".into(),
             ));
         }
-        if !self.scale.is_finite() || self.scale < ScaleFactors::new(0.0) {
-            return Err(NsbError::OutOfRange(
-                "starlight scale must be finite and non-negative".to_string(),
-            ));
-        }
         let galactic: direction::Galactic = target.to_frame();
-        Ok(scale_outputs(
-            self.map.lookup(galactic.to_cartesian()),
-            self.scale,
-        ))
+        Ok(self.map.lookup(galactic.to_cartesian()))
     }
 
-    /// Carry a [`Self::compute`] value to an observer that sees it at `altitude`.
-    pub(crate) fn at_ground(
+    /// The starlight that an observer sees, or the map itself without a place.
+    pub(crate) fn over(
         &self,
-        source: StarlightOutputs,
-        atmosphere: AtmosphericConditions,
-        altitude: Degrees,
-    ) -> Result<StarlightOutputs> {
-        let mean = scale_outputs(self.mean, self.scale);
-        Ok(PropagationTable::shared(atmosphere)?.apply(source, mean, altitude))
+        place: Option<&StarlightPlace>,
+        orientation: &Orientation,
+    ) -> StarlightSky {
+        let ground = |place: &StarlightPlace| {
+            let sky = self.map.whole_sky().turned_to(&place.horizon(orientation));
+            (Arc::clone(&place.table), Box::new(sky))
+        };
+        StarlightSky {
+            model: self.clone(),
+            ground: place.map(ground),
+        }
     }
 
-    /// The integrated part of [`Self::at_ground`] for any map value.
-    pub(crate) fn propagation(
+    /// [`StarlightSky::integrated`] for a known map value, when one direction is enough.
+    pub(crate) fn integrated_at_ground(
         &self,
-        atmosphere: AtmosphericConditions,
-        altitude: Degrees,
-    ) -> Result<StarlightPropagation> {
-        let mean = scale_outputs(self.mean, self.scale).integrated;
-        Ok(PropagationTable::shared(atmosphere)?.integrated(mean, altitude))
-    }
-
-    /// Like [`Self::propagation`], for the light between two wavelengths.
-    pub(crate) fn band_propagation(
-        &self,
-        atmosphere: AtmosphericConditions,
-        altitude: Degrees,
-        lower: Nanometers,
-        upper: Nanometers,
-    ) -> Result<StarlightPropagation> {
-        let mean = scale_outputs(self.mean, self.scale).integrated;
-        PropagationTable::shared(atmosphere)?.sub_band(mean, altitude, lower, upper)
+        source: BandPhotonRadiance,
+        place: &StarlightPlace,
+        orientation: &Orientation,
+        direction: HorizontalTarget,
+    ) -> BandPhotonRadiance {
+        let [integrated, ..] = &self.map.whole_sky().parts;
+        let sky = place.horizon(orientation).turn(integrated);
+        place.table.apply_integrated(source, &sky, direction)
     }
 
     pub(crate) fn shared_map(&self) -> Arc<StarlightMap> {
@@ -133,6 +137,63 @@ impl Starlight {
     /// Return the backing map.
     pub(crate) fn map(&self) -> &StarlightMap {
         &self.map
+    }
+}
+
+/// Starlight over one place at one instant.
+#[derive(Debug, Clone)]
+pub(crate) struct StarlightSky {
+    model: Starlight,
+    /// The air, and the light of the whole map in the axes of the horizon.
+    ground: Option<(Arc<PropagationTable>, Box<WholeSky>)>,
+}
+
+impl StarlightSky {
+    pub(crate) fn light(&self, sight: Sight) -> Result<StarlightOutputs> {
+        let source = self.model.compute(sight.target)?;
+        Ok(match &self.ground {
+            None => source,
+            Some((table, sky)) => table.apply(source, sky, sight.direction),
+        })
+    }
+
+    /// The integrated part of [`Self::light`].
+    pub(crate) fn integrated(&self, sight: Sight) -> Result<BandPhotonRadiance> {
+        let source = self.model.compute(sight.target)?.integrated;
+        Ok(match &self.ground {
+            None => source,
+            Some((table, sky)) => table.apply_integrated(source, &sky.parts[0], sight.direction),
+        })
+    }
+
+    /// The part of [`Self::integrated`] between two wavelengths.
+    pub(crate) fn between(
+        &self,
+        sight: Sight,
+        band: [Nanometers; 2],
+    ) -> Result<BandPhotonRadiance> {
+        let source = self.model.compute(sight.target)?.integrated;
+        let air = self.band_propagation(band)?.towards(sight.direction)?;
+        Ok(source * air.direct.value() + air.scattered)
+    }
+
+    /// [`Self::integrated`] for any map value and direction.
+    pub(crate) fn propagation(&self) -> GroundStarlight {
+        match &self.ground {
+            None => GroundStarlight::above_atmosphere(1.0),
+            Some((table, sky)) => table.whole_band(sky.parts[0].clone()),
+        }
+    }
+
+    /// [`Self::between`] for any map value and direction.
+    pub(crate) fn band_propagation(
+        &self,
+        [lower, upper]: [Nanometers; 2],
+    ) -> Result<GroundStarlight> {
+        match &self.ground {
+            None => source_fraction(lower, upper).map(GroundStarlight::above_atmosphere),
+            Some((table, sky)) => table.sub_band(sky.parts[0].clone(), [lower, upper]),
+        }
     }
 }
 
@@ -146,18 +207,5 @@ fn missing_bundled_production_asset() -> NsbError {
             "as runtime_embedded production assets"
         )
         .to_string(),
-    }
-}
-
-#[cfg(test)]
-pub(super) mod test_support {
-    use super::{ScaleFactors, Starlight};
-
-    pub(in crate::components::starlight) fn with_scale(
-        mut model: Starlight,
-        scale: ScaleFactors,
-    ) -> Starlight {
-        model.scale = scale;
-        model
     }
 }

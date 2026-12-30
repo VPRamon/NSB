@@ -8,7 +8,6 @@
 //! not a bound on unvisited values. See adaptive-search.md.
 
 use super::bounds::{BoundOutcome, RadianceBounds};
-use super::intervals::coalesce_periods;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
 use crate::{NsbError, Result};
 use cheby::ChebySeriesDyn;
@@ -17,6 +16,10 @@ use siderust::time::{Interval, ModifiedJulianDate as Mjd};
 pub(super) const TOLERANCE: f64 = 0.1 / 86_400.0;
 const INSET: f64 = 0.001 / 86_400.0;
 const MAX_SPAN: f64 = 0.25; // six hours: resolve diurnal geometry before fitting
+/// Distance from a limit to the edge of a period, relative to the limit. A search takes
+/// positions from polynomials and can differ by 6e-10 from a point evaluation, which must
+/// accept the edges too.
+pub(super) const MARGIN: f64 = 1.0e-9;
 
 #[derive(Default, Debug, Clone)]
 pub(super) struct Costs {
@@ -47,6 +50,33 @@ impl Default for Limits {
             fits: 256,
             depth: 32,
         }
+    }
+}
+
+/// One limit of the accepted radiance.
+#[derive(Clone, Copy)]
+struct Level {
+    value: f64,
+    lower: bool,
+}
+
+impl Level {
+    fn rejects(self, radiance: f64) -> bool {
+        if self.lower {
+            radiance < self.value
+        } else {
+            radiance > self.value
+        }
+    }
+
+    /// Keep [`MARGIN`] if the radiance crosses this limit. A radiance that only reaches it
+    /// is accepted.
+    fn with_margin(mut self, radiances: &[f64]) -> Self {
+        if radiances.iter().any(|&radiance| self.rejects(radiance)) {
+            let margin = MARGIN * self.value.abs();
+            self.value += if self.lower { margin } else { -margin };
+        }
+        self
     }
 }
 
@@ -101,15 +131,29 @@ impl<E: Fn(Mjd) -> Result<Radiance>> Search<E> {
     }
 
     fn split(&mut self, a: f64, b: f64, depth: usize) -> Result<()> {
+        if b - a <= TOLERANCE {
+            return self.jump(a, b);
+        }
         let mid = a + (b - a) * 0.5;
-        if depth >= self.limits.depth || mid <= a || mid >= b || b - a <= TOLERANCE {
-            return Err(incomplete(
-                "unresolved fit at time/depth/floating-point limit",
-            ));
+        if depth >= self.limits.depth || mid <= a || mid >= b {
+            return Err(incomplete("unresolved fit at depth/floating-point limit"));
         }
         self.costs.subdivisions += 1;
         self.interval(a, mid, depth + 1)?;
         self.interval(mid, b, depth + 1)
+    }
+
+    /// The radiance jumps in this piece and no cut marks the place. A piece is now as short
+    /// as the bracket of a crossing: it counts if the radiance is accepted wherever it is
+    /// known.
+    fn jump(&mut self, a: f64, b: f64) -> Result<()> {
+        self.probe(a)?;
+        self.probe(b)?;
+        let mut known = self.samples.iter().filter(|(t, _)| (a..=b).contains(t));
+        if known.all(|&(_, radiance)| self.accepted(radiance)) {
+            self.push(a, b);
+        }
+        Ok(())
     }
 
     fn interval(&mut self, a: f64, b: f64, depth: usize) -> Result<()> {
@@ -265,21 +309,29 @@ impl<E: Fn(Mjd) -> Result<Radiance>> Search<E> {
         );
         probes.sort_by(f64::total_cmp);
         probes.dedup();
-        for pair in probes.windows(2) {
-            let (lo, hi) = (pair[0], pair[1]);
-            let (yl, yr) = (self.probe(lo)?, self.probe(hi)?);
+        let radiances = probes
+            .iter()
+            .map(|&t| self.probe(t))
+            .collect::<Result<Vec<_>>>()?;
+        let maximum = Level {
+            value: self.threshold,
+            lower: false,
+        };
+        let minimum = self.minimum.map(|value| Level { value, lower: true });
+        let levels = [Some(maximum), minimum].map(|level| Some(level?.with_margin(&radiances)));
+        for (times, radiances) in probes.windows(2).zip(radiances.windows(2)) {
+            let (lo, hi) = (times[0], times[1]);
+            let (yl, yr) = (radiances[0], radiances[1]);
             let mut accepted_lo = lo;
             let mut accepted_hi = hi;
-            for (level, lower) in [(Some(self.threshold), false), (self.minimum, true)] {
-                let Some(level) = level else { continue };
-                let rejected = |y: f64| if lower { y < level } else { y > level };
-                let (left, right) = (rejected(yl), rejected(yr));
+            for level in levels.into_iter().flatten() {
+                let (left, right) = (level.rejects(yl), level.rejects(yr));
                 if left && right {
                     accepted_hi = accepted_lo;
                     break;
                 }
                 if left != right {
-                    let (l, r) = self.crossing(lo, hi, yl, level, lower)?;
+                    let (l, r) = self.crossing(lo, hi, yl, level)?;
                     if left {
                         accepted_lo = accepted_lo.max(r);
                     } else {
@@ -335,17 +387,10 @@ impl<E: Fn(Mjd) -> Result<Radiance>> Search<E> {
         value <= self.threshold && self.minimum.is_none_or(|min| value >= min)
     }
 
-    fn crossing(
-        &mut self,
-        mut lo: f64,
-        mut hi: f64,
-        yl: f64,
-        level: f64,
-        lower: bool,
-    ) -> Result<(f64, f64)> {
+    fn crossing(&mut self, mut lo: f64, mut hi: f64, yl: f64, limit: Level) -> Result<(f64, f64)> {
         self.costs.refinements += 1;
-        let rejected = |y: f64| if lower { y < level } else { y > level };
-        let above = rejected(yl);
+        let level = limit.value;
+        let above = limit.rejects(yl);
         let yr = self.probe(hi)?;
         let scale = yl.abs().max(yr.abs()).max(level.abs()).max(1e-300);
         let mut fl = yl / scale - level / scale;
@@ -372,7 +417,7 @@ impl<E: Fn(Mjd) -> Result<Radiance>> Search<E> {
                 return Err(incomplete("crossing floating-point limit"));
             }
             let y = self.probe(mid)?;
-            if rejected(y) == above {
+            if limit.rejects(y) == above {
                 lo = mid;
                 fl = y / scale - level / scale;
                 retained_right += 1;
@@ -478,8 +523,7 @@ pub(super) fn search_band<E: Fn(Mjd) -> Result<Radiance>>(
     // artificial gaps at UTC midnight. Local offsets retain the original
     // endpoints and the upstream time representation throughout the search.
     search.interval(0.0, window.length().value(), 0)?;
-    coalesce_periods(&mut search.periods);
-    Ok((search.periods, search.costs))
+    Ok((Interval::normalize(&search.periods), search.costs))
 }
 
 /// Deterministic batches avoid racing a global atomic counter. Most intervals need a few
@@ -574,6 +618,29 @@ where
             periods.extend(part);
         }
     }
-    coalesce_periods(&mut periods);
+    let mut periods = Interval::normalize(&periods);
+    keep_off_cuts(&mut periods, windows);
     Ok((periods, total))
+}
+
+/// Move the edges that lie on a cut between two physical intervals into their period.
+///
+/// A period ends at a cut when the radiance jumps there. The cut is known to some
+/// microseconds, so a point evaluation could find its edge after the jump.
+fn keep_off_cuts(periods: &mut Vec<Interval<Mjd>>, windows: &[Interval<Mjd>]) {
+    let inset = siderust::qtty::Days::new(INSET);
+    let is_cut = |edge: Mjd| {
+        windows
+            .binary_search_by(|window| window.start.partial_cmp(&edge).expect("finite instants"))
+            .is_ok_and(|next| next > 0 && windows[next - 1].end == edge)
+    };
+    periods.retain_mut(|period| {
+        if is_cut(period.start) {
+            period.start += inset;
+        }
+        if is_cut(period.end) {
+            period.end -= inset;
+        }
+        period.start < period.end
+    });
 }

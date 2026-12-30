@@ -22,32 +22,32 @@ sha256 = "75639a3eea9b38a660a692c633094ec67f0f1013338d6c97e46fa8c2a6d04853"
 [[artifacts]]
 id = "redistribution_inventory"
 path = "docs/nsb_components/starlight/licensing/approval-inventory-v1.toml"
-sha256 = "45d07a67b4fb48e45131c75cc2d8828d203f37cc5da96b6525c819ca1f1b6ce9"
+sha256 = "4ccc4dc732897586edc66749c13d9e6c681cedb8912ca25b69b9c34d6cbb31b7"
 
 [[artifacts]]
 id = "validation_artifact_manifest"
 path = "docs/nsb_components/starlight/validation/results/validation-artifact-manifest-v1.toml"
-sha256 = "f6b66f22e7ace2253af84a9105ef5e26d66ce6f79c19553f92211e570ef74820"
+sha256 = "17f2e2c3b81dc7651893887cfeb58a51e02efc89ff3a08e65b4a262d10548196"
 
 [[artifacts]]
 id = "runtime_assets_identity"
 path = "docs/nsb_components/starlight/release-candidate/runtime-assets-v1.toml"
-sha256 = "abbb00181d810bb6a86856e24bafe29b61e0b609ce7b5de971163edfc2dd7ff2"
+sha256 = "d66a14e03e4cf4bc778f9da461a0ad7d1e37318dd865ba4ae4fde8cdc1f0c38b"
 
 [[artifacts]]
 id = "release_candidate_manifest"
 path = "docs/nsb_components/starlight/release-candidate/release-candidate-v1.toml"
-sha256 = "e73b2bbc354941aada21a6b19beda2022f484577530ac2dd62207d7c8b0f7136"
+sha256 = "a13a65e96a9782a4e4a4cbf6d10a35cd7dec4aa800ebb5c36622ac67ca810230"
 
 [[artifacts]]
 id = "redistribution_decision_contract_doc"
 path = "docs/nsb_components/starlight/release-candidate/README.md"
-sha256 = "fa12508b91181867fa6f216ff5055771086a071294a21d83bff57c783d4bfdac"
+sha256 = "1d6db57755d34f8ff11fab2cef8c0d6510aa23cbfdc8edddd087b4d4d6550b46"
 
 [[artifacts]]
 id = "derived_map_rights_assessment"
 path = "docs/nsb_components/starlight/licensing/derived-map-rights-assessment-v1.md"
-sha256 = "e096605eeca639f5552e136a6686c8d41cf1b8570cfa32610336d1cb5c169723"
+sha256 = "99f29097bf76b5ba0aa3ba8167bbdb113ad623012470d25af9823a4f0d492c30"
 
 [[artifacts]]
 id = "starlight_attribution"
@@ -57,17 +57,17 @@ sha256 = "e4653883c0c335e46057bffd2cb5068aaff9f8d95fad3ec3fb091b1464e4bf90"
 [[artifacts]]
 id = "scientific_references"
 path = "docs/nsb_components/starlight/licensing/SCIENTIFIC_REFERENCES.md"
-sha256 = "25d50d7d0991b7147479df5d861009acf249471231b86964c0c67dcd7fabc5c0"
+sha256 = "685f770913c3f4e67175dc676bcd495b955fc9d10b8a72038bb05895325f2780"
 
 [[artifacts]]
 id = "packaged_scientific_notices"
-path = "crates/nsb/THIRD_PARTY_NOTICES.md"
-sha256 = "c7f8871e5a254d01b0b32a41f7ecacf9910f07d1adacb8fa1f5651b68080aefa"
+path = "crates/nsb/STARLIGHT_DATA_NOTICES.md"
+sha256 = "c4847a40183f22dff5596cce4204260bf4ebdeaf9ad984b286ffafb3e5f7272d"
 
 [[artifacts]]
 id = "rights_contact_guide"
 path = "docs/nsb_components/starlight/licensing/README.md"
-sha256 = "3b4d6ac296896ed94f08722682347bb630ffe6f14233f2df2ef017430a00975b"
+sha256 = "10d500a061dcacdf8241f43f54398102b8578bfe9a8f090ba6722c3761b68af2"
 
 [[artifacts]]
 id = "external_manifest_contract"
@@ -75,26 +75,6 @@ path = "docs/nsb_components/starlight/external-manifest.md"
 sha256 = "af08fdbe04d8e8ad6aa9e8e96a768413c3490a83c31b800e7b47026487842123"
 
 [[artifacts]]
-id = "documentary_notice_amendment"
-path = "docs/nsb_components/starlight/release-candidate/approval-history/notice-amendment-v2.md"
-sha256 = "cef64bfd4b9cefe4689c0464a2a24cee3feec4d24db9527509ce09c9c36d0dfa"
-
-[[artifacts]]
-id = "prior_accepted_decision"
-path = "docs/nsb_components/starlight/release-candidate/approval-history/decision-20261014T195019Z.json"
-sha256 = "1f741f70facfd1b3cc47d92be156f436a49f0ead9609b9ff9a3fd2f6dfed83f5"
-
-[[artifacts]]
-id = "prior_approval_inventory"
-path = "docs/nsb_components/starlight/release-candidate/approval-history/pre-v1-reset/licensing/approval-inventory-v1.toml"
-sha256 = "db544fdd3fa9ee43f5eb2aebdb8bbf029131b59277f93a1c6e39b5f012d5b965"
-
-[[artifacts]]
-id = "prior_review_bundle"
-path = "docs/nsb_components/starlight/release-candidate/approval-history/pre-v1-reset/release-candidate/review-bundle-v1.toml"
-sha256 = "78b792a8d42c26ac30f58da49d1dd23003d8aff04ab3c5d4534ea192bf439864"
-
-[[artifacts]]
-id = "prior_release_candidate"
-path = "docs/nsb_components/starlight/release-candidate/approval-history/release-candidate-20261014T195019Z.toml"
-sha256 = "57a773240657a0332c65f696dae44a6fb8749c0700a29792d442380c23b6117b"
+id = "regeneration_record"
+path = "docs/nsb_components/starlight/release-candidate/schema-reset-v1.md"
+sha256 = "ef48c3c7e90ba671dea1f2366ec66e68563f1d9bb1fafdfaa79943c873b20a7a"

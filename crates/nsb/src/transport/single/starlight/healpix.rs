@@ -252,12 +252,6 @@ fn integrate(
     layers: &[quadrature::LayerResponse],
     n: u32,
 ) -> Result<f64> {
-    let bin = sky
-        .map
-        .bin_edges_nm()
-        .iter()
-        .position(|&e| f64::from(e) == sky.band[0].value())
-        .ok_or_else(|| invalid("missing HEALPix source bin"))?;
     let width = (sky.band[1] - sky.band[0]).value();
     let out = kernel.view.to_cartesian();
     let mut total = 0.;
@@ -267,7 +261,7 @@ fn integrate(
             .grid()
             .direction_to_pixel(parent_gal)
             .map_err(upstream)?;
-        let incident = sky.map.spectral_bin_at_index(parent, bin)?.value() / width;
+        let incident = sky.pixel(parent)?.value() / width;
         if incident != 0.0 {
             let cosine = local.x() * out.x() + local.y() * out.y() + local.z() * out.z();
             let sample = kernel.weighted_sample(local.z(), cosine, incident, area)?;

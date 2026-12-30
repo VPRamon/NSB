@@ -13,7 +13,7 @@ spec = importlib.util.spec_from_file_location(
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 MIGRATION = json.loads(
-    (ROOT / "crates/nsb/api/target-direction-migration.json").read_text()
+    (ROOT / "crates/nsb/api/signature-migrations.json").read_text()
 )
 BEFORE = "\n".join(p["before"] for p in MIGRATION)
 AFTER = "\n".join(p["after"] for p in MIGRATION)

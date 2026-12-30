@@ -118,7 +118,7 @@ pub(crate) fn is_finalized_monthly_observation(
 ///
 /// Records without issuance cannot participate in forecast-derived Airglow inputs
 /// that require issuance (45-day). Official monthly cycle predictions without
-/// issuance are allowed only via [`select_official_monthly_prediction`].
+/// issuance are allowed only via [`try_official_monthly_prediction`].
 pub fn forecast_issued_not_after(
     issued_at_utc: &str,
     requested_at: NaiveDateTime,
@@ -126,12 +126,6 @@ pub fn forecast_issued_not_after(
     let issued =
         parse_datetime(issued_at_utc, "forecast_issued_at_utc").map_err(|e| e.to_string())?;
     Ok(issued <= requested_at)
-}
-
-fn parse_requested_at(requested_date: NaiveDate, requested_at: NaiveDateTime) -> NaiveDateTime {
-    // Caller always supplies the evaluation instant; keep date consistent.
-    let _ = requested_date;
-    requested_at
 }
 
 /// Resolve monthly-compatible Airglow F10.7 evidence from a store.
@@ -147,7 +141,6 @@ pub fn resolve_monthly_evidence(
     requested_date: NaiveDate,
     requested_at: NaiveDateTime,
 ) -> Result<MonthlyF107Evidence, String> {
-    let _ = parse_requested_at(requested_date, requested_at);
     let (month_start, month_end) = month_bounds_for(requested_date);
     let total_days = days_in_month(requested_date);
 
@@ -244,16 +237,14 @@ fn try_complete_observed(
         // the requested date (strict historical completeness).
         .unwrap_or(requested_date);
 
-    let mut matches = Vec::new();
-    for record in &store.records {
-        if !is_finalized_monthly_observation(record, evidence_as_of) {
-            continue;
-        }
-        if !record.covers(requested_date).map_err(|e| e.to_string())? {
-            continue;
-        }
-        matches.push(record);
-    }
+    // A store can hold decades of months, so the cheap test goes first.
+    let requested = requested_date.to_string();
+    let mut matches: Vec<_> = store
+        .records
+        .iter()
+        .filter(|record| record.covers_text(&requested))
+        .filter(|record| is_finalized_monthly_observation(record, evidence_as_of))
+        .collect();
     if matches.is_empty() {
         return Ok(None);
     }

@@ -4,8 +4,8 @@ The regression suite tests production discovery and strict classification, with
 analytic functions, authoritative physical evaluations and independent local
 references. It contains no historical certificate-feasibility engine. A compact
 test-only discrete reference retains the original grid and Illinois crossing
-rules for numerical comparisons and scan600 timing. Its separate uncached
-radiance path also checks exact astronomical cache equivalence. Historical full
+rules for numerical comparisons and scan600 timing. Its separate
+radiance path uses the series of the Sun and the Moon directly. Historical full
 implementations remain available in Git.
 
 ## Coverage and interpretation
@@ -35,9 +35,12 @@ RA 51.17192°, Dec −35°, the restored 2026-10-21 period runs from
 The permanent full-year regression independently checks target/Sun point
 altitudes and uncached authoritative radiance at one-second interior samples.
 This independent check matters because the fine matrix shares eligibility
-preparation. No physical formula or discovery tolerance changed. Upstream event
-enumeration remains part of the conditional discovery contract; this observed
-correction does not establish completeness for every possible annual geometry.
+preparation. No physical formula or discovery tolerance changed.
+
+Those runs had the Moon up to 1.8° from its place and took rises and sets from the event
+search of Siderust, which can lose some. Both are corrected since. The period of
+2026-10-21 now starts at 02:26:57.660 UTC, when JPL Horizons has the Moon at altitude
+zero, and lasts 8103.67 s.
 
 The original per-run timing records, counters, CLI comparisons and
 boundary-corpus differences are preserved in
@@ -67,26 +70,32 @@ conditions do not permit a general duration filter or relaxed boundary tolerance
   and the smooth opposite-aliasing pulse visible to scan600 but missed by the
   earlier insufficiently validated fit.
 - A Zodiacal rejection shorter than 1 s, independently resolved at 50 ms; the 2.4006 s
-  PALACE/Jones rejection, at 1 ms; the 87.6 s twilight rejection, at 10 ms.
-- Accepted islands missed by scan120: approximately 7.1992 s (South, both lunar
-  models), 9.8427 s (North K&S), and 13.7884 s (North Jones), with 1 ms references.
-  The original measurements are
-[archived with the acceptance corpus](https://github.com/VPRamon/NSB/blob/421cf9db5ab08ffe158120193fa8af40f2ea642b/docs/specifications/adaptive-acceptance/accepted-islands.json).
-- UTC midnight, adjacent split-time instants, Moon visibility inclusivity,
-  accepted-side min/max bands, invalid model inputs, resource exhaustion and
-  deterministic schedules/errors across Rayon worker counts.
+  PALACE/Jones rejection, at 1 ms; an 87.6 s rejection just before PALACE changes the
+  hour, at 10 ms.
+- Accepted islands missed by scan120: the eight seconds before PALACE changes the hour,
+  at both sites and with both lunar models, with 1 ms references.
+- UTC midnight, adjacent split-time instants, accepted-side min/max bands, invalid
+  model inputs, resource exhaustion and deterministic schedules/errors across Rayon
+  worker counts.
+- The Moon and the Sun are where JPL Horizons puts them, at eleven instants and six
+  observatories.
+- Every rise and set of the Moon, the Sun and a target in 360 days at five places, from
+  the pole to the equator, compared with their altitude every five minutes; and a Moon
+  that rises for less than a minute, compared every second.
+- A point evaluation accepts both ends of every period. A period keeps off the jump that
+  ends it.
 - Native endpoints separated below a scalar MJD ULP remain distinct physical
   partitions and coalesce in precise temporal order; target eligibility matches
-  the upstream J2000-to-ICRS transformation.
-- Native leap-second windows, fallible CLI UTC history parsing, cache poisoning,
-  and incompatible observer reuse have focused regressions.
+  the altitude events of Siderust within 0.1 ms.
+- Native leap-second windows, fallible CLI UTC history parsing and incompatible
+  observer reuse have focused regressions.
 - Invalid point/planning coordinates and filters fail before eligibility can
   turn them into an apparently valid empty schedule. CLI ICRS coordinates round
   trip through the native target frame with the actual frame bias applied.
 - Invalid lunar states fail for both models; the reused geocentric phase kernel
   matches all upstream phase fields hourly through a full lunation.
-- Exact cached/uncached component equality across both sites, both Moon models,
-  all masks and repeated reads; distinct sub-microsecond keys and bounded capacity.
+- The radiance of a search equals that of the direct series within 1e-9, across both
+  sites, both Moon models and all masks.
 - A context populated under an earlier Tempoch time-data identity is rejected
   through the public API; preparing a fresh context restores valid evaluation.
   This regression simulates stale identity without mutating global time data.

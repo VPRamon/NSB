@@ -3,6 +3,8 @@
 from datetime import datetime
 from typing import Final
 
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
 import siderust
 
 __version__: str
@@ -23,7 +25,7 @@ class SiteProfile:
     GENERIC_CLEAR_SKY: Final[SiteProfile]
     CTA_NORTH: Final[SiteProfile]
     CTA_SOUTH: Final[SiteProfile]
-    def __init__(self, name: str, *, provenance: str, aerosol_optical_depth: float, aerosol_wavelength_nm: float, angstrom_exponent: float, surface_pressure_hpa: float | None = None) -> None: ...
+    def __init__(self, name: str, *, provenance: str, aerosol_optical_depth: float | None = None, aerosol_wavelength_nm: float | None = None, angstrom_exponent: float | None = None, surface_pressure_hpa: float | None = None) -> None: ...
     @staticmethod
     def from_toml(text: str) -> SiteProfile: ...
     def as_str(self) -> str: ...
@@ -43,6 +45,7 @@ class AirglowModel:
 class ZodiacalExtinction:
     NONE: Final[ZodiacalExtinction]
     NOLL2012_APPROX: Final[ZodiacalExtinction]
+    DIRECT_RAYLEIGH_MIE: Final[ZodiacalExtinction]
     def as_str(self) -> str: ...
 
 class StarlightExtinction:
@@ -60,6 +63,7 @@ class ComponentMask:
     STARLIGHT: Final[ComponentMask]
     AIRGLOW: Final[ComponentMask]
     MOON: Final[ComponentMask]
+    TWILIGHT: Final[ComponentMask]
     DEFAULT: Final[ComponentMask]
     ALL: Final[ComponentMask]
     @property
@@ -208,6 +212,9 @@ class NsbEvaluator:
     @property
     def config(self) -> NsbModelConfig: ...
     def evaluate(self, query: PointQuery) -> NsbResult: ...
+    def sky(self, observer: siderust.Observer, time: datetime, *, components: ComponentMask = ...) -> Sky:
+        """The sky over an observer at one instant. Many directions of one Sky take much less time than separate evaluations."""
+        ...
     def prepare_site_window_context(self, query: ThresholdQuery) -> SiteWindowContext: ...
     def periods_below_threshold(self, query: ThresholdQuery) -> ThresholdQueryResult:
         """Step-free adaptive discovery. Empirical, not certified."""
@@ -225,6 +232,18 @@ class NsbEvaluator:
         """Step-free physical-model adaptive discovery; empirical assumptions, not certification."""
         ...
     def periods_below_threshold_adaptive_with_context(self, context: SiteWindowContext, query: ThresholdQuery) -> ThresholdQueryResult: ...
+
+class Sky:
+    def radiance(self, target: siderust.direction.ICRS | siderust.direction.Horizontal) -> float: ...
+    def evaluate(self, target: siderust.direction.ICRS | siderust.direction.Horizontal) -> NsbResult: ...
+    def integrate_band(self, target: siderust.direction.ICRS | siderust.direction.Horizontal, lower_nm: float, upper_nm: float) -> float: ...
+    def integrate_band_components(self, target: siderust.direction.ICRS | siderust.direction.Horizontal, lower_nm: float, upper_nm: float) -> RestrictedBandResult: ...
+    def radiance_horizontal(self, alt_deg: ArrayLike, az_deg: ArrayLike, *, band_nm: tuple[float, float] | None = None) -> NDArray[np.float64]:
+        """Radiance in every direction of two arrays, in the shape that NumPy broadcasts them to. NaN where a component has no value; evaluate tells why."""
+        ...
+    def radiance_icrs(self, ra_deg: ArrayLike, dec_deg: ArrayLike, *, band_nm: tuple[float, float] | None = None) -> NDArray[np.float64]:
+        """Like radiance_horizontal, for ICRS coordinates."""
+        ...
 
 class StarlightMap:
     """Generic checksum-pinned Starlight map; native-band measurements, not fiber response."""

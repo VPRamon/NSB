@@ -184,9 +184,10 @@ coefficient, etc.), not legitimately noisy sky.
 ## 8. Runtime evaluation
 
 `crates/nsb` turns map values into ground radiance,
-`L_ground = T · L_pixel + S · mean(L)`, and combines their uncertainties with one
-rule (`StarlightOutputs::with_uncertainties_of_sum`), used for the mean over the
-`N` pixels of the map and for the sum of both terms.
+`L_ground = T · L_pixel + Σ Kᵢ Ω Lᵢ`, where the sum is the light scattered from the
+whole sky, and combines their uncertainties with one rule
+(`StarlightOutputs::with_uncertainties_of_sum`). In the scattered light, the statistical
+part gives every pixel the same weight. It is so small, 0.017 %, that this does not show.
 
 | Output field | Meaning | Rule for `Σ wᵢ Lᵢ` |
 | --- | --- | --- |
@@ -196,11 +197,11 @@ rule (`StarlightOutputs::with_uncertainties_of_sum`), used for the mean over the
 
 What these fields leave out:
 
-- The error of the propagation model: assumed spectrum, uniform diffuse sky,
+- The error of the propagation model: assumed spectrum, smoothed sky,
   aerosols, pressure. No calibrated value exists, so it is stated in the
   [runtime guide](README.md#atmospheric-propagation) and not given as a number.
-- The covariance between a pixel and the mean that contains it, a relative
-  `S / (N · T)` of the statistical part: about 10⁻⁶ for the bundled map.
+- The covariance between a pixel and the scattered light that contains it, a relative
+  `K Ω / T` of the statistical part: about 10⁻⁵ for the bundled map.
 - Any covariance between wavelengths. Sub-bands therefore report no uncertainty,
   which means unknown and not zero.
 

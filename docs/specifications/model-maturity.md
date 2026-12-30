@@ -14,11 +14,12 @@ site calibration are separate axes.
 |---|---|---|---|
 | Evaluator composition and units | Production software | Typed deterministic composition and component-sum identity | Yes, for software behaviour |
 | Atmospheric transport (`nsb::transport`) | Foundation / planning software | Identity exactness; Beer–Lambert direct path with Siderust Rayleigh/Mie/(optional) ozone; origin-rejection for airglow/moonlight | Planning / software only; does not imply site calibration |
-| Zodiacal component | Generic clear sky | Leinert anchors and Noll-style formula checks | Planning only |
+| Zodiacal component | Generic clear sky | Published brightness tables and Noll-style formula checks | Planning only |
 | Airglow Automatic (v0.2.0 PALACE Oxygen) | Experimental | Paranal-derived continuum plus Og/Or oxygen lines, 300–650 nm, standard continuum geometry and zenith distance ≤60°; no independent absolute admission | Planning / experimental only |
 | Airglow explicit continuum (`ParanalPalaceV1`) | Generic/planning | Paranal-derived unresolved continuum with broader geometric coverage; custom validated vertical profiles require explicit continuum selection | Planning only |
 | Jones 2013 moonlight | Generic/planning | Spectral computation and deterministic regression cases | Planning only |
 | KS91 moonlight | Published reference | Approximate Johnson-V analytic benchmark | Reference-model use |
+| Twilight | Experimental | Sun at −11° or lower and target 24° above the horizon or higher. Reproduces the Paranal measurements behind it within 0.17 mag. No comparison with another site | Planning / experimental only |
 | CTAO-N and CTAO-S | Planning preset | Explicit pressure/aerosol/airglow assumptions selected as a site profile, independently of observatory identity | No calibrated-site claim |
 | Bundled Starlight | Approved compact production product | Exact 300–650 nm map and sidecar admitted through the production registry under an explicit checksum-bound conditional redistribution approval | Only the sidecar/evidence-supported domain; registration is not new calibration |
 | Default Starlight propagation (`SolarShapeFirstOrder`) | Generic clear sky | Independent numerical quadrature and layered-solver comparison; no observational validation | Planning only; an evaluated component is labelled generic clear sky even when its map is a production product |
@@ -61,8 +62,8 @@ limitations stated in result metadata. This release-policy default is not an
 independent absolute observational admission (Patat informed development; LVM
 absolute equivalence remains pending). Automatic and explicit Oxygen both require
 standard continuum geometry and zenith distance ≤60°; invalid geometry is
-rejected during construction and out-of-domain queries error, even outside
-astronomical night. Choose `ParanalPalaceV1` explicitly for continuum-only
+rejected during construction and out-of-domain queries error, also by day.
+Choose `ParanalPalaceV1` explicitly for continuum-only
 historical comparisons, broader zenith coverage or custom vertical geometry.
 
 Portable user continuum fits are reproducible **registered fits**, with recorded

@@ -5,11 +5,12 @@ Audience: Users, developers, maintainers, and scientific reviewers.
 Scope: Physical meaning, calculation, inputs, generated assets, and scientific
 boundaries of each runtime NSB contributor.
 
-NSB models the ground-based night-sky background as the sum of four separately
-reported contributors:
+NSB models the ground-based night-sky background as the sum of separately reported
+contributors. Four are in the default sky, and twilight is opt-in:
 
 ```text
 total NSB = zodiacal light + integrated starlight + airglow + scattered moonlight
+            [+ twilight]
 ```
 
 Conceptually each celestial contributor follows:
@@ -35,9 +36,10 @@ values are monochromatic diagnostics, not passband-integrated magnitudes.
 | [Integrated starlight](starlight/README.md) | Unresolved stellar flux | Galactic HEALPix map prepared and validated offline |
 | [Airglow](airglow/README.md) | Upper-atmosphere emission | Bundled empirical continuum adjusted for geometry and observing conditions |
 | [Scattered moonlight](moonlight/README.md) | Lunar light scattered in the atmosphere | Jones et al. (2013) spectral model or Krisciunas & Schaefer (1991) V-band reference |
+| [Twilight](twilight/README.md) | Sunlight scattered in the atmosphere after dusk and before dawn | Opt-in. Zenith brightness of Patat et al. (2006), with the angular law of Yoachim et al. (2016) |
 
-Zodiacal light and Jones spectral Moonlight share the reproducible
-[NSB analytic solar reference](solar-spectrum-validation.md).
+Zodiacal light, Jones spectral moonlight, twilight and the propagation of starlight share one
+measured [solar spectrum](solar-spectrum-validation.md).
 
 ## Shared runtime behaviour
 
@@ -45,7 +47,7 @@ The evaluator computes the selected contributors independently and returns both
 their individual outputs and their sum. `ComponentMask::ALL` and the CLI value
 `--components all` select the production-safe default. Starlight is included
 only when a validated production asset is available; there is no bundled
-experimental fallback.
+experimental fallback. Twilight is never part of the default.
 
 Each result carries model maturity, provenance, validated-domain, and
 uncertainty metadata. These are part of the scientific result: a numerically

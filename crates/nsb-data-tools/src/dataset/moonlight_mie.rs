@@ -62,8 +62,8 @@ pub fn validate_config(config: &RunConfig) -> Result<()> {
         .iter()
         .map(|source| source.name.as_str())
         .collect();
-    if names.first().copied() != Some(MODEL_SOURCE) {
-        bail!("the first moonlight source must be {MODEL_SOURCE:?}");
+    if names != [MODEL_SOURCE] {
+        bail!("the only moonlight source must be {MODEL_SOURCE:?}");
     }
     Ok(())
 }
@@ -958,12 +958,12 @@ abundance = 1.0
     }
 
     #[test]
-    fn validate_config_requires_exact_source_order() {
+    fn validate_config_requires_only_the_aerosol_model() {
         let root = tempfile::tempdir().unwrap();
         let mut config = run_config(root.path().to_path_buf());
-        config.sources = vec![source(MODEL_SOURCE), source("canonical-mie.dat")];
+        config.sources = vec![source(MODEL_SOURCE)];
         validate_config(&config).unwrap();
-        config.sources.swap(0, 1);
+        config.sources.push(source("canonical-mie.dat"));
         assert!(validate_config(&config).is_err());
     }
 

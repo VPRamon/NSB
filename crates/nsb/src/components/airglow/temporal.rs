@@ -1,40 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use crate::time_range::NIGHT_REACH;
+use super::climatology::ClimatologyCell;
+use crate::evaluator::HorizontalTarget;
+use crate::time_range::{civil_time, tt_mjd_to_utc_time, utc_time_to_tt_mjd};
 use crate::units::angular::Degrees;
-use chrono::{Datelike, Timelike};
-use siderust::bodies::Sun as SunBody;
+use crate::Result;
+use chrono::{Datelike, NaiveDateTime, TimeDelta, Timelike};
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
-use siderust::event::altitude::{AltitudeEventsExt, AltitudeProvider, SearchOpts};
-use siderust::qtty::Radian;
-use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
-use tempoch::{Time, MJD, UTC};
+use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
+use tempoch::{Time, UTC};
 
-pub(crate) const ASTRONOMICAL_TWILIGHT: Degrees = Degrees::new(-18.0);
+/// Airglow is evaluated while the Sun is lower than this.
+///
+/// The climatologies of PALACE cover solar zenith angles of 100° and more (Noll et al.
+/// 2025, Sects. 2 and 6.2). In astronomical twilight the airglow is that of the night.
+pub(crate) const HIGHEST_SUN: Degrees = Degrees::new(-10.0);
 
-/// PALACE month and one-hour local-mean-solar-time bin for the planning proxy.
+/// Month and hour of the night in the climatology of PALACE.
 ///
 /// PALACE's climatology was fitted at Cerro Paranal. For arbitrary-location
 /// planning, NSB transfers that climatology by local mean solar clock: the
-/// observer's local solar month/hour selects the equivalent PALACE bin. This is
+/// observer's local solar month/hour selects the equivalent PALACE cell. This is
 /// an explicit spatial-transfer assumption, not evidence that PALACE was fitted
-/// at the observer longitude. Bins 1..=12 cover 18:00..06:00; astronomical-night
-/// samples outside that interval use the nearest endpoint bin.
-pub(crate) fn palace_climatology_coordinates(
-    time: Time<UTC>,
+/// at the observer longitude. The hours cover 18:00..06:00; night samples outside
+/// that interval use the nearest one.
+pub(crate) fn palace_climatology_cell(
+    civil: NaiveDateTime,
     location: Geodetic<ECEF>,
-) -> Option<(u32, usize)> {
-    let dt = observer_local_mean_solar_datetime(time, location)?;
-    let hour = dt.hour();
-    let bin = match hour {
-        18..=23 => (hour - 17) as usize,
-        0..=5 => (hour + 7) as usize,
-        6..=11 => 12,
-        12..=17 => 1,
-        _ => unreachable!("chrono hour is always 0..=23"),
+) -> ClimatologyCell {
+    let local = civil + local_mean_solar_offset(location);
+    let hour = match local.hour() {
+        evening @ 18.. => evening - 17,
+        morning @ ..6 => morning + 7,
+        6..12 => 12,
+        12..18 => 1,
     };
-    Some((dt.month(), bin))
+    ClimatologyCell::new(local.month(), hour)
 }
 
 /// Return every local-mean-solar hour boundary strictly inside a TT window.
@@ -45,208 +47,61 @@ pub(crate) fn palace_climatology_coordinates(
 pub(crate) fn palace_climatology_boundaries_for_window(
     window: TimePeriod<ModifiedJulianDate>,
     location: Geodetic<ECEF>,
-) -> Vec<ModifiedJulianDate> {
-    if window.start >= window.end {
-        return Vec::new();
-    }
-
-    let start_utc = Time::<TT>::from(window.start).to::<UTC>();
-    let end_utc = Time::<TT>::from(window.end).to::<UTC>();
-    let Some(start_local) = observer_local_mean_solar_datetime(start_utc, location) else {
-        return Vec::new();
+) -> Result<Vec<ModifiedJulianDate>> {
+    let offset = local_mean_solar_offset(location);
+    let local = |edge: ModifiedJulianDate| -> Result<NaiveDateTime> {
+        Ok(civil_time(tt_mjd_to_utc_time(edge))? + offset)
     };
-    let Some(end_local) = observer_local_mean_solar_datetime(end_utc, location) else {
-        return Vec::new();
-    };
-    let Some(mut boundary_local) = start_local
-        .with_minute(0)
-        .and_then(|dt| dt.with_second(0))
-        .and_then(|dt| dt.with_nanosecond(0))
-    else {
-        return Vec::new();
-    };
-    if boundary_local <= start_local {
-        boundary_local += chrono::Duration::hours(1);
-    }
-
-    let offset_seconds = local_mean_solar_offset_seconds(location);
-    let mut boundaries = Vec::new();
-    while boundary_local < end_local {
-        let boundary_utc =
-            Time::<UTC>::from_chrono(boundary_local - chrono::Duration::seconds(offset_seconds));
-        boundaries.push(utc_time_to_tt_mjd(boundary_utc));
-        boundary_local += chrono::Duration::hours(1);
-    }
-    boundaries
+    let (start, end) = (local(window.start)?, local(window.end)?);
+    let hour = start.date().and_hms_opt(start.hour(), 0, 0);
+    let hour = hour.expect("the hour of a time of day");
+    Ok((1..)
+        .map(|i| hour + TimeDelta::hours(i))
+        .take_while(|&boundary| boundary < end)
+        .map(|boundary| Time::<UTC>::from_chrono((boundary - offset).and_utc()))
+        .map(utc_time_to_tt_mjd)
+        .collect())
 }
 
-/// Whether the Sun is low enough for airglow to be evaluated.
-///
-/// Siderust's event search solves for the edges of a night with this same
-/// altitude.
-pub(crate) fn is_astronomical_night(time: Time<UTC>, location: Geodetic<ECEF>) -> bool {
-    SunBody.altitude_at(&location, utc_time_to_tt_mjd(time)) < ASTRONOMICAL_TWILIGHT.to::<Radian>()
+/// Whether an observer sees the Sun low enough for airglow to be evaluated.
+pub(crate) fn is_airglow_night(sun: HorizontalTarget) -> bool {
+    sun.alt() < HIGHEST_SUN
 }
 
-pub(crate) fn is_astronomical_twilight(threshold: Degrees) -> bool {
-    (threshold - ASTRONOMICAL_TWILIGHT).abs() <= Degrees::new(f64::EPSILON)
-}
-
-/// Astronomical nights that overlap a window, not clipped to it.
-///
-/// A night that is under way at an edge of the window extends beyond that edge.
-pub(crate) fn astronomical_nights_for_window(
-    window: TimePeriod<ModifiedJulianDate>,
-    location: Geodetic<ECEF>,
-) -> Vec<TimePeriod<ModifiedJulianDate>> {
-    if window.start >= window.end {
-        return Vec::new();
-    }
-    let search = TimePeriod::new(window.start - NIGHT_REACH, window.end + NIGHT_REACH);
-    sun_below_threshold_periods(search, location, ASTRONOMICAL_TWILIGHT)
-        .into_iter()
-        .filter(|night| night.end > window.start && night.start < window.end)
-        .collect()
-}
-
-/// Delegate solar-event discovery, exact validation, and fallback to Siderust.
-pub(crate) fn sun_below_threshold_periods(
-    window: TimePeriod<ModifiedJulianDate>,
-    location: Geodetic<ECEF>,
-    threshold: Degrees,
-) -> Vec<TimePeriod<ModifiedJulianDate>> {
-    SunBody.below_threshold(&location, window, threshold, SearchOpts::default())
-}
-
-fn utc_time_to_tt_mjd(time: Time<UTC>) -> ModifiedJulianDate {
-    ModifiedJulianDate::from(time.to::<TT>().to::<MJD>())
-}
-
-fn local_mean_solar_offset_seconds(location: Geodetic<ECEF>) -> i64 {
-    (location.lon.value() / 15.0 * 3600.0).round() as i64
-}
-
-fn observer_local_mean_solar_datetime(
-    time: Time<UTC>,
-    location: Geodetic<ECEF>,
-) -> Option<chrono::DateTime<chrono::Utc>> {
-    let dt = time.to_chrono()?;
-    Some(dt + chrono::Duration::seconds(local_mean_solar_offset_seconds(location)))
+/// How far the mean solar clock of a place is ahead of UTC.
+pub(crate) fn local_mean_solar_offset(location: Geodetic<ECEF>) -> TimeDelta {
+    TimeDelta::seconds((location.lon.value() / 15.0 * 3600.0).round() as i64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::angular::Degrees;
-    use chrono::{TimeZone, Utc};
-    use siderust::coordinates::centers::Geodetic;
-    use siderust::coordinates::frames::ECEF;
-    use siderust::qtty::{Days, Meters};
-
-    fn utc(year: i32, month: u32, day: u32) -> Time<UTC> {
-        Time::<UTC>::from_chrono(
-            Utc.with_ymd_and_hms(year, month, day, 12, 0, 0)
-                .single()
-                .unwrap(),
-        )
-    }
-
-    fn equator() -> Geodetic<ECEF> {
-        Geodetic::new_raw(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0))
-    }
-
-    fn cta_south() -> Geodetic<ECEF> {
-        Geodetic::new_raw(
-            Degrees::new(-70.3147),
-            Degrees::new(-24.6834),
-            Meters::new(2_147.0),
-        )
-    }
-
-    fn period(start: (i32, u32, u32), days: i64) -> TimePeriod<ModifiedJulianDate> {
-        let start = utc(start.0, start.1, start.2);
-        let end =
-            Time::<UTC>::from_chrono(start.to_chrono().unwrap() + chrono::Duration::days(days));
-        TimePeriod::new(utc_time_to_tt_mjd(start), utc_time_to_tt_mjd(end))
-    }
-
-    /// The Sun crosses the threshold within one second of each edge found.
-    fn assert_edges_match_the_solar_altitude(
-        location: Geodetic<ECEF>,
-        window: TimePeriod<ModifiedJulianDate>,
-        threshold: Degrees,
-    ) {
-        let second = Days::new(1.0 / 86_400.0);
-        let below = |time| SunBody.altitude_at(&location, time) < threshold.to::<Radian>();
-        let periods = sun_below_threshold_periods(window, location, threshold);
-        let mut edges = 0;
-        for period in &periods {
-            if period.start > window.start {
-                assert!(!below(period.start - second) && below(period.start + second));
-                edges += 1;
-            }
-            if period.end < window.end {
-                assert!(below(period.end - second) && !below(period.end + second));
-                edges += 1;
-            }
-        }
-        assert!(edges > 0, "no edge of {threshold} to check");
-    }
+    use siderust::qtty::Meters;
 
     #[test]
     fn palace_planning_transfer_uses_observer_local_mean_solar_clock() {
-        let time = Time::<UTC>::from_chrono(
-            Utc.with_ymd_and_hms(2026, 9, 15, 22, 0, 0)
-                .single()
-                .unwrap(),
-        );
+        let civil = "2026-09-15T22:00:00".parse().unwrap();
         let greenwich = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0));
         let east_30 = Geodetic::new_raw(Degrees::new(30.0), Degrees::new(0.0), Meters::new(0.0));
 
-        assert_eq!(
-            palace_climatology_coordinates(time, greenwich),
-            Some((9, 5))
-        );
-        assert_eq!(palace_climatology_coordinates(time, east_30), Some((9, 7)));
-    }
-
-    #[test]
-    fn edges_of_a_night_match_the_solar_altitude_at_one_instant() {
-        for (location, window, threshold) in [
-            (cta_south(), period((2026, 1, 1), 31), Degrees::new(-18.0)),
-            (cta_south(), period((2026, 6, 1), 31), Degrees::new(0.0)),
-            (equator(), period((2026, 3, 15), 20), Degrees::new(-12.0)),
-            (equator(), period((2026, 12, 30), 5), Degrees::new(0.0)),
-            (
-                Geodetic::new_raw(
-                    Degrees::new(18.9553),
-                    Degrees::new(69.6492),
-                    Meters::new(0.0),
-                ),
-                // The last nights of the season.
-                period((2026, 3, 10), 40),
-                Degrees::new(-18.0),
-            ),
-        ] {
-            assert_edges_match_the_solar_altitude(location, window, threshold);
+        let expected = [(greenwich, 5), (east_30, 7)];
+        for (place, hour) in expected {
+            let cell = palace_climatology_cell(civil, place);
+            assert_eq!(cell, ClimatologyCell::new(9, hour));
         }
     }
 
     #[test]
-    fn nights_under_way_at_a_window_edge_extend_beyond_it() {
-        let pole = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(89.0), Meters::new(0.0));
-        let hours = |hours: f64| Days::new(hours / 24.0);
-        // Midnight at both sites: the first night has two edges, the second none.
-        for (location, day) in [(equator(), (2026, 3, 20)), (pole, (2026, 12, 21))] {
-            let midnight = period(day, 1).start + hours(12.0);
-            let window = TimePeriod::new(midnight - hours(1.0), midnight + hours(1.0));
-            let nights = astronomical_nights_for_window(window, location);
-            assert_eq!(nights.len(), 1);
-            assert!(nights[0].start < window.start && window.end < nights[0].end);
+    fn every_hour_of_the_day_has_a_climatology_hour() {
+        let greenwich = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0));
+        let expected = [
+            7, 8, 9, 10, 11, 12, 12, 12, 12, 12, 12, 12, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 5, 6,
+        ];
+        for (hour, expected) in (0..).zip(expected) {
+            let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 9).unwrap();
+            let civil = day.and_hms_opt(hour, 59, 59).unwrap();
+            let cell = palace_climatology_cell(civil, greenwich);
+            assert_eq!(cell, ClimatologyCell::new(3, expected), "{hour}");
         }
-        let noon = period((2026, 3, 20), 1).start;
-        let daylight = TimePeriod::new(noon - hours(1.0), noon + hours(1.0));
-        assert!(astronomical_nights_for_window(daylight, equator()).is_empty());
-        assert!(astronomical_nights_for_window(TimePeriod::new(noon, noon), equator()).is_empty());
     }
 }

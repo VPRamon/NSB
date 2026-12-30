@@ -3,10 +3,14 @@
 use std::sync::Arc;
 
 use pyo3::prelude::*;
+use siderust_py::interop::observer_from_python;
 
-use crate::{NsbEvaluator, NsbModelConfig, PointQuery, SiteWindowContext, ThresholdQuery};
+use crate::{
+    ComponentMask, NsbEvaluator, NsbModelConfig, PointQuery, SiteWindowContext, Sky, ThresholdQuery,
+};
 
 use super::errors::to_py_err;
+use super::queries::datetime_to_time;
 use super::results::{PyNsbResult, PyThresholdQueryResult};
 
 #[pyclass(name = "SiteWindowContext", frozen, module = "nsb")]
@@ -197,6 +201,21 @@ impl NsbEvaluator {
     #[getter(config)]
     fn py_config(&self) -> NsbModelConfig {
         self.config().clone()
+    }
+
+    /// The sky over an observer at one instant, to look in many directions.
+    #[pyo3(name = "sky", signature = (observer, time, *, components=ComponentMask::DEFAULT))]
+    fn py_sky(
+        &self,
+        py: Python<'_>,
+        observer: &Bound<'_, PyAny>,
+        time: &Bound<'_, PyAny>,
+        components: ComponentMask,
+    ) -> PyResult<Sky> {
+        let observer = observer_from_python(observer)?;
+        let time = datetime_to_time(time, "time")?;
+        py.detach(|| self.sky(observer, time, components))
+            .map_err(to_py_err)
     }
 
     #[pyo3(name = "evaluate")]

@@ -2,9 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! One night at one site: its frame and the component series.
 
-use super::evaluate::{
-    contribution, evaluate_all, resolve, ComponentInfo, Evaluators, SolarFlux, Stop,
-};
+use super::evaluate::{evaluate_all, ComponentInfo, ComponentSky, Evaluators, SolarFlux, Stop};
 use super::worker::Job;
 use crate::ephemeris;
 use crate::model::{
@@ -226,13 +224,13 @@ pub struct NightState {
 
 type Column = Vec<Option<Contribution>>;
 
-/// Sample instants with the target already resolved, valid for one pointing.
+/// Sample instants of one pointing.
 struct SampleGrid {
     site: Site,
     date: NaiveDate,
     pointing: Pointing,
-    /// Run index, instant and direction; no direction below the horizon.
-    points: Vec<(usize, DateTime<Utc>, Option<nsb::Target>)>,
+    /// Run index, instant and whether the target is above the horizon.
+    points: Vec<(usize, DateTime<Utc>, bool)>,
     track: Vec<TrackPoint>,
 }
 
@@ -273,7 +271,7 @@ impl NightState {
         frame: &NightFrame,
         job: &Job<'_, SeriesKey, NightUpdate>,
     ) -> Result<NightSeries, Stop> {
-        self.prepare_grid(key, frame)?;
+        self.prepare_grid(key, frame);
         let mut info = [const { None }; Component::COUNT];
         for component in Component::ALL.into_iter().filter(|c| c.available()) {
             let evaluator = self.evaluators.get(component, &key.model)?;
@@ -304,11 +302,11 @@ impl NightState {
         })
     }
 
-    fn prepare_grid(&mut self, key: &SeriesKey, frame: &NightFrame) -> Result<(), String> {
+    fn prepare_grid(&mut self, key: &SeriesKey, frame: &NightFrame) {
         if self.grid.as_ref().is_some_and(|grid| {
             grid.site == key.site && grid.date == key.date && grid.pointing == key.pointing
         }) {
-            return Ok(());
+            return;
         }
         self.columns = [const { None }; Component::COUNT];
         self.grid = None;
@@ -332,13 +330,8 @@ impl NightState {
                 .into_iter()
                 .map(move |time| (run, time))
             })
-            .map(|(run, time)| {
-                let target = (at(time).alt >= 0.0)
-                    .then(|| resolve(key.pointing.direction(), &key.site, time))
-                    .transpose()?;
-                Ok((run, time, target))
-            })
-            .collect::<Result<_, String>>()?;
+            .map(|(run, time)| (run, time, at(time).alt >= 0.0))
+            .collect();
         self.grid = Some(SampleGrid {
             site: key.site.clone(),
             date: key.date,
@@ -351,7 +344,6 @@ impl NightState {
                 .map(at)
                 .collect(),
         });
-        Ok(())
     }
 
     fn prepare_column(
@@ -369,10 +361,12 @@ impl NightState {
         let grid = self.grid.as_ref().expect("the grid was just prepared");
         let points = &grid.points;
         let column = evaluate_all(points.len(), &|| job.superseded(), |index| {
-            let (_, time, target) = points[index];
-            target.map_or(Ok(None), |target| {
-                contribution(evaluator, component, &key.site, time, target)
-            })
+            let (_, time, visible) = points[index];
+            if !visible {
+                return Ok(None);
+            }
+            ComponentSky::new(evaluator, component, &key.site, time)?
+                .contribution(key.pointing.direction())
         })?;
         *slot = Some((scope, column));
         Ok(())

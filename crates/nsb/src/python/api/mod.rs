@@ -14,6 +14,7 @@ mod evaluator;
 mod queries;
 mod results;
 mod selectors;
+mod sky;
 
 pub(in crate::python) use errors::{add_exceptions, invalid_input};
 pub(in crate::python) use evaluator::PySiteWindowContext;

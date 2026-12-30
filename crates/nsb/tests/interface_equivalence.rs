@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use nsb::{
     AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, Observer, PointQuery, SiteProfile,
-    SolarFluxUnits, DEG,
+    SolarFluxUnits, StarlightSpectrum, ZodiacalExtinction, DEG,
 };
 use serde_json::{json, Value};
 use siderust::coordinates::{spherical::direction, transform::TransformFrame};
@@ -26,21 +26,32 @@ fn point(document: &Value, case: &Value) -> Result<Value> {
     let target = &document["target"];
     let target: nsb::Target =
         direction::ICRS::new(number(target, "ra")? * DEG, number(target, "dec")? * DEG).to_frame();
+    let time = case.get("time").unwrap_or(&document["time"]);
     let time = Time::<UTC>::from_chrono(
-        DateTime::parse_from_rfc3339(document["time"].as_str().ok_or("missing time")?)?
-            .with_timezone(&Utc),
+        DateTime::parse_from_rfc3339(time.as_str().ok_or("missing time")?)?.with_timezone(&Utc),
     );
     let mut mask = ComponentMask::empty();
     for name in case["components"].as_array().ok_or("missing components")? {
         mask |= match name.as_str() {
             Some("zodiacal") => ComponentMask::ZODIACAL,
+            Some("starlight") => ComponentMask::STARLIGHT,
             Some("airglow") => ComponentMask::AIRGLOW,
             Some("moon") => ComponentMask::MOON,
+            Some("twilight") => ComponentMask::TWILIGHT,
             _ => return Err("unsupported fixture component".into()),
         };
     }
+    let extinction = case
+        .get("zodiacal_extinction")
+        .unwrap_or(&document["model"]["zodiacal_extinction"]);
     let mut config = NsbModelConfig::generic_clear_sky()
+        .with_zodiacal_extinction(match extinction.as_str() {
+            Some("noll2012") => ZodiacalExtinction::Noll2012Approx,
+            Some("direct-rayleigh-mie") => ZodiacalExtinction::DirectRayleighMie,
+            _ => return Err("unsupported fixture extinction".into()),
+        })
         .with_airglow_model(AirglowModel::ParanalPalaceV1)
+        .with_starlight_spectrum(StarlightSpectrum::SolarShape)
         .with_solar_radio_flux(SolarFluxUnits::new(number(case, "sfu")?));
     if let Some(text) = case["site_profile_toml"].as_str() {
         config = config.with_site_profile(SiteProfile::from_toml(text)?);

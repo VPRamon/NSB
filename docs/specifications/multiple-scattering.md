@@ -53,7 +53,8 @@ Outputs distinguish unscattered `direct`, exactly once-scattered `single`,
 `higher_orders` (orders 2 and above), `total_scattered`, and `total`. Higher orders
 come from actual repeated scattering and attenuated transport. They never arise
 from a fitted enhancement. Uncertainty is `None`; numerical changes are not
-physical uncertainties.
+physical uncertainties. The statistical errors of a spectral map are
+[separate](starlight-transport.md#statistical-errors-of-the-map).
 
 ## Order-tail guarantee and stopping
 

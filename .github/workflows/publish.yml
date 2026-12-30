@@ -225,10 +225,12 @@ jobs:
             echo "crate omits the AGPL licence text" >&2
             exit 1
           fi
-          if ! grep -Fq "/THIRD_PARTY_NOTICES.md" <<<"$contents"; then
-            echo "crate omits scientific-data notices" >&2
-            exit 1
-          fi
+          for notice in THIRD_PARTY_NOTICES.md AIRGLOW_DATA_NOTICES.md STARLIGHT_DATA_NOTICES.md; do
+            if ! grep -Fq "/$notice" <<<"$contents"; then
+              echo "crate omits scientific-data notices: $notice" >&2
+              exit 1
+            fi
+          done
           for asset in starlight_nside128.csv starlight_nside128.release.csv starlight_nside128.manifest.toml merge_report.json; do
             if grep -Fq "/data/$asset" <<<"$contents"; then
               echo "unapproved Starlight payload present in crate: $asset" >&2
@@ -260,7 +262,7 @@ jobs:
               for path in members:
                   if path.startswith("data/") and path not in registries:
                       assert path[5:] in approved, f"unregistered scientific payload: {path}"
-              for path in ["LICENSE", "THIRD_PARTY_NOTICES.md", "AIRGLOW_DATA_NOTICES.md", *registries]:
+              for path in ["LICENSE", "THIRD_PARTY_NOTICES.md", "AIRGLOW_DATA_NOTICES.md", "STARLIGHT_DATA_NOTICES.md", *registries]:
                   assert bundle.extractfile(members[path]).read() == (Path("crates/nsb") / path).read_bytes(), path
 
       - name: Verify crates.io publish dry-run
@@ -307,7 +309,7 @@ jobs:
         run: |
           python -m pip install --force-reinstall dist/*.whl pytest
           python -c 'import nsb; assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15'
-          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); assert any(n.endswith("THIRD_PARTY_NOTICES.md") for n in zipfile.ZipFile(w).namelist())'
+          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
           mkdir -p /tmp/nsb-wheel-tests
           cp python/tests/conftest.py python/tests/test_evaluation.py /tmp/nsb-wheel-tests/
           cd /tmp/nsb-wheel-tests
@@ -356,7 +358,7 @@ jobs:
         run: |
           python -m pip install --force-reinstall dist/*.whl pytest
           python -c 'import nsb; assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15'
-          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); assert any(n.endswith("THIRD_PARTY_NOTICES.md") for n in zipfile.ZipFile(w).namelist())'
+          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
           mkdir -p /tmp/nsb-wheel-tests
           cp python/tests/conftest.py python/tests/test_evaluation.py /tmp/nsb-wheel-tests/
           cd /tmp/nsb-wheel-tests
@@ -397,7 +399,7 @@ jobs:
         run: |
           python -m pip install --force-reinstall dist/*.whl pytest
           python -c 'import nsb; assert nsb.ComponentMask.ALL.bits == nsb.ComponentMask.DEFAULT.bits == 15'
-          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); assert any(n.endswith("THIRD_PARTY_NOTICES.md") for n in zipfile.ZipFile(w).namelist())'
+          python -c 'import zipfile, pathlib; w=next(pathlib.Path("dist").glob("*.whl")); names=zipfile.ZipFile(w).namelist(); assert all(any(n.endswith("/"+f) for n in names) for f in ("THIRD_PARTY_NOTICES.md","AIRGLOW_DATA_NOTICES.md","STARLIGHT_DATA_NOTICES.md"))'
           mkdir -p /tmp/nsb-wheel-tests
           cp python/tests/conftest.py python/tests/test_evaluation.py /tmp/nsb-wheel-tests/
           cd /tmp/nsb-wheel-tests
@@ -470,7 +472,7 @@ jobs:
                           asset = next(a for a in assets if a["path"] == name)
                           assert hashlib.sha256(archive.extractfile(member).read()).hexdigest() == asset["sha256"]
               assert found == approved, f"missing runtime assets: {approved - found}"
-              for relative in ["LICENSE", "THIRD_PARTY_NOTICES.md", "AIRGLOW_DATA_NOTICES.md", *("data/" + name for name in registries)]:
+              for relative in ["LICENSE", "THIRD_PARTY_NOTICES.md", "AIRGLOW_DATA_NOTICES.md", "STARLIGHT_DATA_NOTICES.md", *("data/" + name for name in registries)]:
                   member = next(m for m in archive.getmembers() if m.name.endswith("/crates/nsb/" + relative))
                   assert archive.extractfile(member).read() == (Path("crates/nsb") / relative).read_bytes()
           if leaked:
@@ -780,10 +782,7 @@ jobs:
             --redistribution-decision docs/nsb_components/starlight/release-candidate/redistribution-review-decision-v1.json \
             --apply --published-channel crates_io --published-channel pypi_wheel --published-channel pypi_sdist
           git diff --exit-code -- docs/nsb_components/starlight/licensing/approval-inventory-v1.toml \
-            docs/nsb_components/starlight/licensing/approval-inventory-v2.toml \
             docs/nsb_components/starlight/release-candidate/review-bundle-v1.toml \
-            docs/nsb_components/starlight/release-candidate/review-bundle-v2.toml \
-            docs/nsb_components/starlight/release-candidate/approval-history \
             docs/nsb_components/starlight/release-candidate/redistribution-review-decision-v1.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

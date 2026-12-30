@@ -7,10 +7,12 @@ use crate::components::{airglow, moonlight, starlight};
 use crate::site::{
     CalibrationStatus, GenericClearSky, SiteProfile, SiteProfileConfig, SiteProfileTag,
 };
-use crate::units::photometry::SurfaceBrightness;
+use crate::spectra::BandLight;
+use crate::units::photometry::{s10_to_surface_brightness, SurfaceBrightness};
 use crate::units::radiometry::{
     PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance, S10s as S10,
 };
+use crate::NSB_S10_ZP;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
 use siderust::coordinates::spherical::Direction as SphericalDirection;
@@ -27,7 +29,7 @@ bitflags::bitflags! {
     ///
     /// After the public API is frozen:
     ///
-    /// - newly introduced physical components (for example Twilight) are
+    /// - newly introduced physical components (for example [`Self::TWILIGHT`]) are
     ///   **opt-in** and must not be added silently to `DEFAULT` / `ALL` within
     ///   the same compatibility line merely because the Rust bitflag type can
     ///   accept a new bit;
@@ -48,6 +50,11 @@ bitflags::bitflags! {
         const AIRGLOW   = 0b0100;
         /// Atmospherically scattered moonlight component.
         const MOON      = 0b1000;
+        /// Sunlight scattered after dusk and before dawn. It is not in [`Self::DEFAULT`].
+        ///
+        /// It needs the Sun at least 11° below the horizon and a target at least 24° above
+        /// it. An evaluation fails elsewhere, because the sky is not dark there.
+        const TWILIGHT  = 0b1_0000;
 
         /// Frozen first-release default component composition.
         #[cfg(nsb_bundled_production_starlight)]
@@ -148,6 +155,28 @@ pub struct NsbComponent {
     pub metadata: NsbComponentMetadata,
 }
 
+impl NsbComponent {
+    /// A component with its B and V diagnostics and without uncertainties.
+    pub(super) fn new(
+        name: &'static str,
+        light: BandLight,
+        metadata: NsbComponentMetadata,
+    ) -> Self {
+        Self {
+            name,
+            integrated: light.integrated,
+            b_flux_s10: light.b_flux_s10,
+            v_flux_s10: light.v_flux_s10,
+            bv_diagnostics_available: true,
+            relative_uncertainty: None,
+            statistical_uncertainty: None,
+            systematic_uncertainty: None,
+            total_uncertainty: None,
+            metadata,
+        }
+    }
+}
+
 /// Metadata-only description of a selected component.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -176,6 +205,46 @@ pub struct NsbResult {
     pub band_diagnostic: BandDiagnostic,
 }
 
+impl NsbResult {
+    /// The sum of some components.
+    pub(super) fn of(components: Vec<NsbComponent>) -> Self {
+        let mut integrated = BandPhotonRadiance::new(0.0);
+        let mut s10 = [S10::new(0.0); 2];
+        for component in &components {
+            integrated += component.integrated;
+            s10[0] += component.b_flux_s10;
+            s10[1] += component.v_flux_s10;
+        }
+        // The radiance can be known when some B or V diagnostic is missing. A sum of the
+        // others would look complete, so NaN marks it.
+        let complete = components
+            .iter()
+            .all(|component| component.bv_diagnostics_available);
+        let [b_mag, v_mag] = s10.map(|s10| {
+            if complete {
+                s10_to_surface_brightness(s10.max(S10::new(f64::MIN_POSITIVE)), NSB_S10_ZP.value())
+            } else {
+                SurfaceBrightness::new(f64::NAN)
+            }
+        });
+        let proxy = BandDiagnostic::MONOCHROMATIC_S10_PROXY;
+        Self {
+            integrated,
+            b_mag,
+            v_mag,
+            components,
+            band_diagnostic: if complete {
+                proxy
+            } else {
+                BandDiagnostic {
+                    convention: "monochromatic-central-wavelength-s10-proxy-incomplete",
+                    ..proxy
+                }
+            },
+        }
+    }
+}
+
 #[cfg_attr(feature = "python", pyo3::pyclass(frozen, module = "nsb"))]
 #[derive(Debug, Clone)]
 /// Immutable model choices used to construct an evaluator.
@@ -200,8 +269,8 @@ pub struct NsbModelConfig {
 impl NsbModelConfig {
     /// Generic clear-sky planning configuration.
     ///
-    /// Airglow uses [`airglow::AirglowSelection::Automatic`]. Until the global
-    /// climatological model is admitted (#157), automatic policy resolves to the
+    /// Airglow uses [`airglow::AirglowSelection::Automatic`]. Until NSB has a global
+    /// climatological model, automatic policy resolves to the
     /// temporary PALACE Oxygen Paranal planning fallback
     /// ([`airglow::AirglowModel::ParanalPalaceOxygenV1`]) with that fallback
     /// visible in result metadata. This does **not** make the Paranal-trained
@@ -287,6 +356,9 @@ impl NsbModelConfig {
     /// Observatory- or project-named presets (for example CTAO planning
     /// profiles) should be constructed by the caller or an application layer
     /// and supplied here; the core crate does not own that catalog.
+    ///
+    /// The profile replaces the whole site, with any airglow calibration in it: of this
+    /// method and [`Self::with_airglow_calibration`], the last call wins.
     pub fn with_site_profile<P: SiteProfileTag>(mut self, site_profile: SiteProfile<P>) -> Self {
         self.site_profile = site_profile.erase();
         self
@@ -294,6 +366,10 @@ impl NsbModelConfig {
 
     /// Apply a registered continuum fit. This remains experimental and cannot
     /// promote a site to independently validated scientific status.
+    ///
+    /// The fit brings its own atmosphere and replaces the site profile selected before it.
+    /// A query outside its place, dates, solar flux, wavelengths or zenith distance is an
+    /// error. No other calibration or model takes its place.
     pub fn with_airglow_calibration(
         mut self,
         profile: crate::site::AirglowCalibrationProfile,
@@ -417,14 +493,6 @@ fn default_starlight_product() -> Option<starlight::StarlightProduct> {
 #[cfg(not(nsb_bundled_production_starlight))]
 fn default_starlight_product() -> Option<starlight::StarlightProduct> {
     None
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PreparedPointQuery {
-    pub(crate) observer: Observer,
-    /// Frame-preserving input; resolved to [`Target`] at the evaluation instant.
-    pub(crate) target: TargetDirection,
-    pub(crate) components: ComponentMask,
 }
 
 #[cfg(test)]

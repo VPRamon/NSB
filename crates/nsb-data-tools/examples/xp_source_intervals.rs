@@ -3,11 +3,11 @@
 //! Evaluate a small checksum-pinned DataLink source set with the existing XP integrator.
 //! Source files and outputs remain private; this example contains no catalogue records.
 use anyhow::{bail, Context, Result};
+use nsb_data_tools::platform::artifact_store::publish_new;
 use nsb_data_tools::platform::checksum_io;
 use nsb_data_tools::starlight::xp::canonical::parse_datalink_gaiaxpy_csv;
 use nsb_data_tools::starlight::xp::GaiaXpContinuousCalibrator;
 use serde::Deserialize;
-use std::io::Write;
 use std::path::Path;
 
 #[derive(Deserialize)]
@@ -107,28 +107,7 @@ fn run_with_reader(
         "population_selection_applied":false,
         "systematic_uncertainty":null,
         "covariance":"full within-source BP coefficient covariance; no between-source covariance"});
-    publish(output, &serde_json::to_vec_pretty(&report)?)?;
-    Ok(())
-}
-
-fn publish(output: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = output
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut staged =
-        tempfile::NamedTempFile::new_in(parent).context("cannot stage immutable output")?;
-    staged
-        .write_all(bytes)
-        .context("cannot write staged output")?;
-    staged
-        .as_file()
-        .sync_all()
-        .context("cannot sync staged output")?;
-    staged
-        .persist_noclobber(output)
-        .map_err(|e| e.error)
-        .context("cannot publish new immutable output")?;
+    publish_new(output, &serde_json::to_vec_pretty(&report)?)?;
     Ok(())
 }
 
@@ -138,7 +117,6 @@ mod tests {
     use nsb_data_tools::starlight::xp::canonical::{
         write_gaiaxpy_datalink_csv, CanonicalXpContinuousRecord,
     };
-    use std::sync::{Arc, Barrier};
 
     fn fixture(root: &Path, ids: &[&str]) -> Vec<String> {
         let mut record: serde_json::Value = serde_json::from_str(include_str!(
@@ -194,32 +172,6 @@ mod tests {
             checksum_io::sha256_file(&design).unwrap(),
             root.join("output.json").to_str().unwrap().into(),
         ]
-    }
-
-    #[test]
-    fn concurrent_publication_preserves_one_complete_immutable_report() {
-        let root = tempfile::tempdir().unwrap();
-        let output = Arc::new(root.path().join("report.json"));
-        let barrier = Arc::new(Barrier::new(8));
-        let writers = (0..8)
-            .map(|id| {
-                let (output, barrier) = (Arc::clone(&output), Arc::clone(&barrier));
-                std::thread::spawn(move || {
-                    let bytes = format!("{{\"writer\":{id},\"payload\":\"{}\"}}", "x".repeat(4096));
-                    barrier.wait();
-                    publish(&output, bytes.as_bytes()).map(|_| bytes)
-                })
-            })
-            .collect::<Vec<_>>();
-        let winners = writers
-            .into_iter()
-            .filter_map(|t| t.join().unwrap().ok())
-            .collect::<Vec<_>>();
-        assert_eq!(winners.len(), 1);
-        assert_eq!(std::fs::read_to_string(&*output).unwrap(), winners[0]);
-        assert!(publish(&output, b"replacement").is_err());
-        assert_eq!(std::fs::read_to_string(&*output).unwrap(), winners[0]);
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]

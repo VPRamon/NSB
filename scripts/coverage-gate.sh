@@ -10,9 +10,7 @@
 #
 # Diff classification (intentionally simple vs the former Rust crate):
 #   - production targets: crates/{nsb,nsb-cli,nsb-data-tools}/src/**.rs
-#     excluding */tests.rs, */tests/**, the separately wheel-tested PyO3 adapter,
-#     and the offline moonlight Monte Carlo generator (validated by its focused
-#     scientific tests rather than PR diff coverage)
+#     excluding */tests.rs, */tests/**, the separately wheel-tested PyO3 adapter
 #   - ignore top-level #[cfg(test)] items (brace-matched modules/items)
 #   - missing LCOV for a changed production file fails closed unless every
 #     changed production line is an obvious non-instrumentable declaration
@@ -291,7 +289,6 @@ is_production_rust_file() {
   [[ "$path" == *.rs ]] || return 1
   case "$path" in
     */tests.rs|*/tests/*|crates/nsb/src/python/*) return 1 ;;
-    crates/nsb-data-tools/src/dataset/moonlight_multiscatter.rs) return 1 ;;
   esac
   return 0
 }
@@ -355,6 +352,29 @@ is_non_instrumentable_line() {
   fi
 
   return 1
+}
+
+# Grouped imports and re-exports can span a diff hunk boundary. Inspect the
+# source so continuation lines are accepted only inside a complete use item.
+grouped_use_lines() {
+  awk '
+    {
+      text = $0
+      sub(/\/\/.*/, "", text)
+      if (!start) {
+        if (text ~ /^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?use[[:space:]]+[^;]*\{[^;]*$/)
+          start = NR
+        next
+      }
+      if (text !~ /^[[:space:][:alnum:]_#{}:,*]*;?[[:space:]]*$/) {
+        start = 0
+      } else if (text ~ /;[[:space:]]*$/) {
+        if (text ~ /\}[[:space:]]*;[[:space:]]*$/)
+          for (line = start; line <= NR; line++) print line
+        start = 0
+      }
+    }
+  ' "$1"
 }
 
 # 1-based line numbers inside top-level #[cfg(test)] items.
@@ -680,8 +700,15 @@ run_diff() {
 
     # Does LCOV contain this file?
     if ! awk -F '\t' -v p="$path" '$1 == p { found=1; exit } END { exit !found }' "$LCOV_TABLE"; then
+      local -A use_lines=()
+      if [[ -f "$source_file" ]]; then
+        while IFS= read -r ln; do
+          use_lines["$ln"]=1
+        done < <(grouped_use_lines "$source_file")
+      fi
       local all_decl=1
       for i in "${!prod_lines[@]}"; do
+        [[ -n "${use_lines[${prod_lines[$i]}]+x}" ]] && continue
         if ! is_non_instrumentable_line "${prod_texts[$i]}"; then
           all_decl=0
           break

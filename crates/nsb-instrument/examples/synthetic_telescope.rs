@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let time = tempoch::Time::<tempoch::UTC>::from_chrono("2023-09-22T03:00:00Z".parse()?);
     let site = siderust::catalogs::observatories::EL_PARANAL.geodetic();
     let pointing = HorizontalTarget::new(70.0 * DEG, 180.0 * DEG);
-    let query = PointQuery::new(site, time, pointing).with_components(ComponentMask::all());
+    let query = PointQuery::new(site, time, pointing).with_components(ComponentMask::DEFAULT);
     let started = Instant::now();
     let signal = instrument.evaluate(&query)?;
     let elapsed = started.elapsed();

@@ -34,7 +34,7 @@ in [Coverage policy](coverage.md) (`baseline_kind = release-post-audit`).
 | Serialization / schema / metadata | `science_metadata`, CLI JSON/CSV suites, asset manifests | Schema versions, provenance, maturity honesty |
 | End-to-end composition | `end_to_end_validation.rs` | Multi-component totals and threshold windows |
 | CLI contract | `crates/nsb-cli/tests/*_contract.rs` | Command behaviour and machine output |
-| Performance / regression | benches, precision performance tests | Throughput or precision budgets |
+| Performance / regression | benches, `scripts/count-instructions.py`, precision performance tests | Instructions of typical calls, precision budgets |
 
 ## Which layer owns which contract
 
@@ -114,9 +114,10 @@ Rename that test or binary only together with `.github/workflows/scientific-vali
 ## Numerical and interface regression
 
 `cargo test --workspace --all-features --locked` runs `numerical_contracts`
-(clipped analytic spectra, quadratic trapezoid convergence, radiance units,
-Beer–Lambert composition), `interface_equivalence` (registered public Rust
-results and deterministic evaluation), and the exact-SI S10 unit regression.
+(radiance units, Beer–Lambert composition), `interface_equivalence` (registered
+public Rust results and deterministic evaluation), and the exact-SI S10 unit
+regression. The unit tests of `spectra` compare the sums over wavelength with
+straight lines and with the integral of Siderust.
 These verify implementation contracts, not observational accuracy.
 
 The Linux installed-wheel CI job also compares Rust, installed Python and CLI:
@@ -196,4 +197,4 @@ job because full runs are long and flaky under unconstrained scope.
 - [Validation specification](../specifications/validation.md)
 - [Performance contract](../specifications/performance.md)
 - [Public API policy](public-api.md)
-- [Jones 2013 validation](../nsb_components/moonlight/jones2013-validation.md)
+- [Jones 2013 validation](../nsb_components/moonlight/README.md)

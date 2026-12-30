@@ -64,7 +64,10 @@ jobs:
       - name: Lint every GitHub Actions workflow
         # v1.7.7 predates GitHub's hosted macos-15-intel label; ignore only this
         # known label diagnostic, not expression or dependency errors.
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -ignore 'label "macos-15-intel" is unknown' .github/workflows/*.yml
+        run: >-
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          -ignore 'label "(macos-15-intel|ubuntu-26\.04)" is unknown'
+          .github/workflows/*.yml
 
   format:
     name: Format
@@ -143,7 +146,7 @@ jobs:
         run: cargo run --locked --offline -p nsb --example spectral_starlight_evaluator
       - name: Run the examples of the common questions offline
         run: |
-          for example in point_query threshold_window select_components \
+          for example in point_query threshold_window sky_map select_components \
             custom_observatory inspect_diagnostics; do
             cargo run --locked --offline -p nsb --example "$example"
           done
@@ -317,7 +320,8 @@ jobs:
           archive = next(Path("sdist").glob("*.tar.gz"))
           with tarfile.open(archive) as source:
               names = source.getnames()
-              assert any(n.endswith("/crates/nsb/THIRD_PARTY_NOTICES.md") for n in names)
+              for notice in ["THIRD_PARTY_NOTICES.md", "AIRGLOW_DATA_NOTICES.md", "STARLIGHT_DATA_NOTICES.md"]:
+                  assert any(n.endswith("/crates/nsb/" + notice) for n in names), notice
               assert any(n.endswith("/crates/nsb/LICENSE") for n in names)
               assert any(n.endswith("/README_PYPI.md") for n in names)
               assert any(n.endswith("/starlight_nside128.compact.release.bin") for n in names)
@@ -390,10 +394,12 @@ jobs:
           crate="$(find target/package -maxdepth 1 -name 'nsb-*.crate' -print -quit)"
           test -n "$crate"
           contents="$(tar -tzf "$crate")"
-          if ! grep -Fq "/THIRD_PARTY_NOTICES.md" <<<"$contents"; then
-            echo "::error::published crate omits required scientific-data notices" >&2
-            exit 1
-          fi
+          for notice in THIRD_PARTY_NOTICES.md AIRGLOW_DATA_NOTICES.md STARLIGHT_DATA_NOTICES.md; do
+            if ! grep -Fq "/$notice" <<<"$contents"; then
+              echo "::error::published crate omits required scientific-data notices: $notice" >&2
+              exit 1
+            fi
+          done
           crate_bytes="$(stat -c %s "$crate")"
           if (( crate_bytes > 10485760 )); then
             echo "::error::nsb crate exceeds 10 MiB upload limit ($crate_bytes bytes)" >&2
@@ -487,6 +493,29 @@ jobs:
       - name: Check workspace at MSRV
         # The desktop explorer needs a newer Rust; gui.yml checks its own minimum.
         run: cargo check --workspace --exclude nsb-gui --lib --bins --locked
+
+  instruction_counts:
+    name: Instruction counts
+    # The reviewed counts depend on the runner's math library.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout without Git LFS payloads
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: false
+      - name: Install the Rust version of the reviewed counts
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.89.0
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Valgrind
+        run: sudo apt-get update && sudo apt-get install --yes valgrind
+      - name: Test the comparison of counts
+        run: python3 -m unittest discover -s scripts/tests -p 'test_count_instructions.py'
+      - name: Compare the instruction counts with the reviewed ones
+        run: python3 scripts/count-instructions.py
 
   coverage:
     name: Test and coverage
@@ -697,6 +726,7 @@ jobs:
       - dependency_policy
       - api_policy
       - msrv
+      - instruction_counts
       - coverage
       - python_bindings
     runs-on: ubuntu-latest

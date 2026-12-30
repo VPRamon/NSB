@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! Parsers for NOAA/NWS SWPC F10.7 products (fixture-friendly).
+//! Parsers for NOAA F10.7 products (fixture-friendly).
 
 use anyhow::{bail, Context, Result};
 use chrono::{Datelike, NaiveDate};
 use nsb::solar_activity::{F107Kind, F107Record};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 const PROVIDER: &str = "noaa-swpc";
+
+/// Fewest observed days that make a monthly mean. No month since 1961 has fewer.
+const MIN_OBSERVED_DAYS: usize = 25;
 
 /// Parse SWPC `daily-solar-indices.txt` (DSD) into daily observed records.
 pub fn parse_daily_solar_indices(text: &str, retrieved_at_utc: &str) -> Result<Vec<F107Record>> {
@@ -210,34 +214,97 @@ pub fn parse_observed_solar_cycle_indices(
         let retrieved_day = NaiveDate::parse_from_str(&retrieved_at_utc[..10], "%Y-%m-%d")
             .with_context(|| format!("invalid retrieved_at_utc {retrieved_at_utc}"))?;
         // SWPC's current-month entry is provisional / month-to-date until the month ends.
-        let (product, cadence_note_ok) = if month_end < retrieved_day {
-            ("observed-solar-cycle-indices", true)
+        let product = if month_end < retrieved_day {
+            "observed-solar-cycle-indices"
         } else {
-            ("observed-solar-cycle-indices-month-to-date", true)
+            "observed-solar-cycle-indices-month-to-date"
         };
-        let _ = cadence_note_ok;
-        records.push(F107Record {
-            date: valid_from.clone(),
-            value_sfu: flux,
-            kind: F107Kind::Observed,
-            provider: PROVIDER.into(),
-            product: product.into(),
-            observation_date: Some(valid_from.clone()),
-            forecast_issued_at_utc: None,
-            retrieved_at_utc: Some(retrieved_at_utc.into()),
-            valid_from: Some(valid_from),
-            valid_through: Some(valid_through),
-            cadence: Some("monthly".into()),
-            uncertainty_sfu: None,
-            range_low_sfu: None,
-            range_high_sfu: None,
-            source_locator: Some(
-                "https://services.swpc.noaa.gov/json/solar-cycle/observed-solar-cycle-indices.json"
-                    .into(),
-            ),
-        });
+        records.push(observed_month(
+            (valid_from, valid_through),
+            flux,
+            [
+                PROVIDER,
+                product,
+                "https://services.swpc.noaa.gov/json/solar-cycle/observed-solar-cycle-indices.json",
+            ],
+            retrieved_at_utc,
+        ));
     }
     Ok(records)
+}
+
+/// Parse the NOAA/NCEI listing of daily noon fluxes into observed monthly means.
+///
+/// A line has a date as `YYYYMMDD` and, when the Sun was observed, a flux in sfu.
+/// Months before 1961 are left out, because the UTC dates of NSB start there.
+pub fn parse_noon_flux_listing(text: &str, retrieved_at_utc: &str) -> Result<Vec<F107Record>> {
+    let mut months = BTreeMap::<String, Vec<f64>>::new();
+    let mut last = None;
+    for (index, line) in text.lines().enumerate() {
+        let context = || format!("noon flux listing line {}", index + 1);
+        let columns: Vec<_> = line.split_whitespace().collect();
+        let (date, flux) = match columns[..] {
+            [_] | [_, "."] => continue,
+            [date, flux] => (date, flux),
+            _ => bail!("{}: expected a date and a flux", context()),
+        };
+        let date = NaiveDate::parse_from_str(date, "%Y%m%d").with_context(context)?;
+        let flux: f64 = flux.parse().with_context(context)?;
+        if !flux.is_finite() || flux <= 0.0 {
+            bail!("{}: the flux must be positive", context());
+        }
+        if last.replace(date).is_some_and(|last| last >= date) {
+            bail!("{}: dates must increase", context());
+        }
+        if date.year() >= 1961 {
+            let month = date.format("%Y-%m").to_string();
+            months.entry(month).or_default().push(flux);
+        }
+    }
+    let mut records = Vec::new();
+    for (month, fluxes) in months {
+        if fluxes.len() < MIN_OBSERVED_DAYS {
+            bail!("noon flux listing: {month} has only {} days", fluxes.len());
+        }
+        let mean = fluxes.iter().sum::<f64>() / fluxes.len() as f64;
+        records.push(observed_month(
+            month_bounds(&month)?,
+            // Two decimals, like the monthly indices of SWPC.
+            (mean * 100.0).round() / 100.0,
+            [
+                "noaa-ncei",
+                "penticton-noon-flux-monthly-mean",
+                "https://www.ngdc.noaa.gov/stp/space-weather/solar-data/solar-features/solar-radio/noontime-flux/penticton/penticton_observed/listings/listing_drao_noontime-flux-observed_daily.txt",
+            ],
+            retrieved_at_utc,
+        ));
+    }
+    Ok(records)
+}
+
+fn observed_month(
+    (valid_from, valid_through): (String, String),
+    value_sfu: f64,
+    [provider, product, source_locator]: [&str; 3],
+    retrieved_at_utc: &str,
+) -> F107Record {
+    F107Record {
+        date: valid_from.clone(),
+        value_sfu,
+        kind: F107Kind::Observed,
+        provider: provider.into(),
+        product: product.into(),
+        observation_date: Some(valid_from.clone()),
+        forecast_issued_at_utc: None,
+        retrieved_at_utc: Some(retrieved_at_utc.into()),
+        valid_from: Some(valid_from),
+        valid_through: Some(valid_through),
+        cadence: Some("monthly".into()),
+        uncertainty_sfu: None,
+        range_low_sfu: None,
+        range_high_sfu: None,
+        source_locator: Some(source_locator.into()),
+    }
 }
 
 fn month_bounds(time_tag: &str) -> Result<(String, String)> {

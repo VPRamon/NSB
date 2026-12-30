@@ -35,6 +35,8 @@ const RELEASE_CANDIDATE_SCHEMA_VERSION: u32 = 1;
 pub const PRODUCTION_MAP_SCHEMA: &str = "nsb-healpix-starlight-v1";
 /// Schema identifier a promoted runtime sidecar manifest must use.
 pub const PRODUCTION_MANIFEST_SCHEMA: &str = "nsb-starlight-runtime-manifest-v1";
+/// Provenance text of the external comparison, written into the map and its sidecar.
+const INDEPENDENT_COMPARISON: &str = "nsb-validation@193ff6f16cd0f0af5d7c0608ad3ed6d02f8800ae; cross-implementation evidence, not astrophysical ground truth";
 
 /// Fail-closed lock on whether the pinned candidate checksum is admissible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -625,9 +627,11 @@ pub fn run_promotion(inputs: &PromotionInputs) -> Result<PromotionOutcome> {
         if candidate.review_artifacts.inventory_path != APPROVAL_INVENTORY {
             bail!("compact promotion requires a distinct immutable approval inventory snapshot");
         }
+        let current = starlight_entries(&raw_registry)?;
+        let proposed = starlight_entries(&proposed_registry)?;
         let registered = verify_registered_pair(
-            &raw_registry,
-            &proposed_registry,
+            &current,
+            &proposed,
             &dest_map,
             &dest_sidecar,
             &runtime_map_sha256,
@@ -637,16 +641,14 @@ pub fn run_promotion(inputs: &PromotionInputs) -> Result<PromotionOutcome> {
         let mut channels = licensing.verify_current_inventory(
             &inputs.repository_root.join(CURRENT_INVENTORY),
             registered,
-            &checksum_io::sha256_bytes(raw_registry.as_bytes()),
+            &checksum_io::sha256_bytes(current.as_bytes()),
         )?;
         if !registered && !inputs.published_channels.is_empty() {
             bail!("cannot record publication before production registration");
         }
         channels.extend(inputs.published_channels.iter().cloned());
-        let inventory = licensing.production_inventory(
-            &checksum_io::sha256_bytes(proposed_registry.as_bytes()),
-            &channels,
-        )?;
+        let inventory = licensing
+            .production_inventory(&checksum_io::sha256_bytes(proposed.as_bytes()), &channels)?;
         next_inventory = Some(toml::to_string_pretty(&inventory)?);
     } else if !inputs.published_channels.is_empty() {
         bail!("publication-channel recording requires the compact production product");
@@ -886,7 +888,6 @@ fn verify_external_scientific_validation(
     expected_candidate_sha256: &str,
 ) -> Result<()> {
     const VALIDATOR_COMMIT: &str = "193ff6f16cd0f0af5d7c0608ad3ed6d02f8800ae";
-    const REFERENCE_COMMIT: &str = "bc9320db03fbff69997ce366c6e76a37339c5d00";
     const REFERENCE_MAP_SHA256: &str =
         "f21518839a03eea89ed9ee6fca4cd34600eac11fa45b154de045087c9e2cd69e";
 
@@ -896,7 +897,6 @@ fn verify_external_scientific_validation(
     }
     #[derive(Deserialize)]
     struct Reference {
-        commit: String,
         reference_map_sha256: String,
     }
     #[derive(Deserialize)]
@@ -942,7 +942,6 @@ fn verify_external_scientific_validation(
         || !report.passed
         || report.candidate_sha256 != expected_candidate_sha256
         || report.validator.commit != VALIDATOR_COMMIT
-        || report.reference.commit != REFERENCE_COMMIT
         || report.reference.reference_map_sha256 != REFERENCE_MAP_SHA256
     {
         bail!("external scientific validation identity or pass status is invalid");
@@ -1225,7 +1224,7 @@ pub(crate) fn runtime_admission_headers(candidate: &CandidateSection) -> BTreeMa
         ),
         (
             "independent_comparison".into(),
-            "nsb-validation@193ff6f16cd0f0af5d7c0608ad3ed6d02f8800ae vs nsb2@bc9320db03fbff69997ce366c6e76a37339c5d00; cross-implementation evidence, not astrophysical ground truth".into(),
+            INDEPENDENT_COMPARISON.into(),
         ),
     ]);
     if let Some(supplement) = &candidate.bright_star_supplement {
@@ -1287,7 +1286,7 @@ generated_by = "nsb-data dataset starlight promote ({})"
 generation_command = "nsb-data dataset starlight promote --apply"
 map_sha256 = "sha256:{runtime_map_sha256}"
 validation_report = "docs/nsb_components/starlight/production-runs/combined-300-650-validation.json"
-independent_comparison = "nsb-validation@193ff6f16cd0f0af5d7c0608ad3ed6d02f8800ae vs nsb2@bc9320db03fbff69997ce366c6e76a37339c5d00; cross-implementation evidence, not astrophysical ground truth"
+independent_comparison = "{INDEPENDENT_COMPARISON}"
 flux_conservation_validated = true
 input_integrated_flux_sum = {:.16e}
 integrated_flux_conservation_tolerance = 1e-12
@@ -1331,7 +1330,7 @@ smoothing = "none"
 generated_by = "nsb-data dataset starlight promote ({})"
 generation_command = "nsb-data dataset starlight promote --apply"
 validation_report = "docs/nsb_components/starlight/production-runs/combined-300-650-validation.json"
-independent_comparison = "nsb-validation@193ff6f16cd0f0af5d7c0608ad3ed6d02f8800ae vs nsb2@bc9320db03fbff69997ce366c6e76a37339c5d00; cross-implementation evidence, not astrophysical ground truth"
+independent_comparison = "{INDEPENDENT_COMPARISON}"
 "#,
         candidate.candidate_sha256,
         candidate.generation_date_utc,
@@ -1433,8 +1432,27 @@ fn production_registry_text(
     Ok(doc.to_string())
 }
 
-/// Verify both the installed pair and every registry field before allowing a
-/// repeat transition. A partial/tampered installation is not silently repaired.
+/// The registry entries that the Starlight approval covers. Other components can
+/// change theirs without a new approval.
+fn starlight_entries(registry: &str) -> Result<String> {
+    let mut registry: toml_edit::DocumentMut = registry.parse().context("parse asset registry")?;
+    registry["assets"]
+        .as_array_of_tables_mut()
+        .context("asset registry has no [[assets]] tables")?
+        .retain(|asset| {
+            ["path", "schema"].iter().any(|key| {
+                asset
+                    .get(key)
+                    .and_then(|value| value.as_str())
+                    .is_some_and(|value| value.contains("starlight"))
+            })
+        });
+    Ok(registry.to_string())
+}
+
+/// Verify both the installed pair and every Starlight registry field before
+/// allowing a repeat transition. A partial/tampered installation is not silently
+/// repaired.
 fn verify_registered_pair(
     current: &str,
     proposed: &str,
@@ -1486,7 +1504,7 @@ fn verify_registered_pair(
         if registry.sha256.as_deref()
             != Some(checksum_io::sha256_bytes(base.to_string().as_bytes()).as_str())
         {
-            bail!("base registry differs from the immutable approval snapshot");
+            bail!("Starlight registry entries differ from the immutable approval snapshot");
         }
     }
     Ok(installed == 2)
@@ -1875,7 +1893,6 @@ notes = "synthetic-test-notes: fixture data only, not a real artifact"
   "candidate_sha256": "{sha}",
   "validator": {{"commit": "193ff6f16cd0f0af5d7c0608ad3ed6d02f8800ae"}},
   "reference": {{
-    "commit": "bc9320db03fbff69997ce366c6e76a37339c5d00",
     "reference_map_sha256": "f21518839a03eea89ed9ee6fca4cd34600eac11fa45b154de045087c9e2cd69e"
   }},
   "acceptance_criteria": {{

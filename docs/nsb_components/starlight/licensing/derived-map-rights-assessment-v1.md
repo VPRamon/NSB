@@ -1,9 +1,7 @@
-> Schema reset: the maintainer has now approved the regenerated v1 product
-> with its exact hashes and prior conditions in the active review decision.
-> Section 13 records the distinct original approval; the original assessment
-> and decision are preserved byte-for-byte under
-> `release-candidate/approval-history/pre-v1-reset/`. See the
-> [reset record](../release-candidate/schema-reset-v1.md).
+> Section 13 records the maintainer's acceptance of October 2026 and section 15 the
+> changes of December 2026. The
+> [archive of earlier approvals](../release-candidate/schema-reset-v1.md#earlier-approvals)
+> keeps the previous versions of this assessment.
 
 # Starlight derived-map rights: XHIP and SVO — preliminary assessment v1
 
@@ -227,7 +225,9 @@ proof that mathematical outputs infringe.
 
 The source-specific versions, URLs, original author names and hashes remain in
 `artifact-inventory-v1.toml`, `SCIENTIFIC_REFERENCES.md`, and the asset registry;
-the following table states the actual intended redistribution scope.
+the following table states the actual intended redistribution scope of the sources
+of the map. The data of the other components are outside this assessment; their
+terms are in `crates/nsb/THIRD_PARTY_NOTICES.md` and in the asset registry.
 
 | Source/product | Original bytes in runtime packages? | Derived bytes? | Terms, citations and remaining question |
 | --- | --- | --- | --- |
@@ -238,24 +238,6 @@ the following table states the actual intended redistribution scope.
 | SVO Hp_bes / Bessell 2000 | No curve/XML | Calculated scalar integrals | Maintainer-reported FPS correspondence supports calculation results with exact acknowledgement and four requested references; original-curve redistribution not authorized here |
 | CK04 HLSP v2, Castelli & Kurucz; CALSPEC alpha_lyr_stis_012, STScI | No spectra | Integrated model flux and calibration | MAST CC BY 4.0, retain attribution, licence link, source papers, DOI and indication of transformation; exact input hashes in sidecar |
 | Cantat-Gaudin Gaia DR3 M10 selection product | No original table | Selection-weighted map | CC BY 4.0; existing dataset DOI/citation and change description retained |
-| PALACE v1.0, Noll et al. 2024 | No original FITS or GPL program | Embedded continuum/climatology table | Zenodo 14064023 data CC BY 4.0; retain author credit, DOI, licence and transformation notice; model remains a climatology |
-| NOAA/NWS SWPC F10.7 snapshot | Selected published product values | Normalized offline store | Federal-work public-domain basis applies to those products; retain NOAA/DRAO lineage, no blanket waiver for unrelated contributed works |
-| Solar reference v1 | No third-party spectrum | NSB Planck calculation | NSB AGPL terms, physical constants/provenance in registry; do not call it an observed spectrum |
-| Moonlight Mie and multiple-scatter LUT v1 | No historical ESO tables | NSB numerical calculations | NSB terms and Jones 2013/model citations; reconstruction/approximation maturity retained |
-| Atmospheric/zodiacal reference equations | No copied catalogue | Evaluated published models | Existing Noll/Jones/Leinert references and Siderust dependency notices; no new upstream dataset introduced |
-
-### nsb2 precedent
-
-Reviewed [stars.py](https://github.com/GerritRo/nsb2/blob/main/nsb2/emitter/stars.py),
-its packaged `anderson2012_xhip_suppl.dat`, BSD-3-Clause software licence, and
-[Zenodo Gaia product 15396676](https://zenodo.org/records/15396676).
-nsb2 separates bright-source and faint HEALPix paths at G=15, uses photometric
-spectral templates and XHIP bright-star supplementation, and requests Gaia
-acknowledgements. Its Gaia products and SVO responses use first-use network
-retrieval. This supplies scientific precedent, not a grant from Gaia/XHIP
-rights holders. NSB copies none of its code/data and retains its offline
-embedded XP-derived map architecture. Neither BSD software terms nor another
-project's Zenodo metadata settle NSB's exact upstream and derived-product rights.
 
 The bright-star CALSPEC zero-point file is checksum-pinned, while the older
 UV-training snapshot is not fully pinned (see the bibliography/inventory).
@@ -527,8 +509,6 @@ is represented only by the maintainer-reported scope above.
 | <https://www.spaceweather.gov/content/contact-us> | 2026-10-14 | `32d3c0df19021addcf9ac210871ea5f84123e6c72e234fc70335c6c0f00c2571` |
 | <https://www.gnu.org/licenses/agpl-3.0.en.html> | 2026-10-14 | `12217a17b18a1713adc27443b85d3e7bd66106a64c79c2b8d44159c91391e56b` |
 | <https://www.gnu.org/licenses/gpl-faq.en.html> | 2026-10-14 | `5053fe23f1da3b76245b17c416640cde37ce21b8175effc0c6619d6673a25d2e` |
-| <https://raw.githubusercontent.com/GerritRo/nsb2/main/pyproject.toml> | 2026-10-14 | `45363fb68dc1b6d059b33cba9ccd0bc86e8467f5c0c08e0a161b1cfb9a2269f9` |
-| <https://zenodo.org/records/15396676> | 2026-10-14 | `f30bb4c359d2696691dad9bc4a85ad459be5f4304bc6b40a9acdf7bc6e34c418` |
 | <https://cds.unistra.fr/about/contact/> | 2026-10-14 | `1947edd8c784adb159fba9aaece15309284d9d5c40cb1eed8b40ec38e08acadd` |
 | <https://www.ast.cam.ac.uk/people/floor.van-leeuwen> | 2026-10-14 | `0167e02d9f8c9d315507c37c49d4dac25be1612049717e448305fb7faadc0153` |
 | <https://www.cosmos.esa.int/web/gaia/newsletter/contents> | 2026-10-14 | `3ff7f27196d8ac6736dd082c3471321a336eb57d192d0970666cfedd62703324` |
@@ -606,7 +586,8 @@ verified current inventory, without repinning this accepted evidence.
 
 ## 14. Documentary notice amendment, 2026-10-14
 
-The explicit [v2 amendment record](../release-candidate/approval-history/notice-amendment-v2.md)
+The v2 amendment record, now in the
+[archive of earlier approvals](../release-candidate/schema-reset-v1.md#earlier-approvals),
 preserves the originally accepted v1 inventory, bundle, decision and Git revision.
 It corrects obsolete pending/absent statements in shipped notices and registry/
 inventory descriptions under the maintainer's existing release-preparation
@@ -614,3 +595,17 @@ instruction. Active v2 evidence supersedes the earlier review revision without
 changing scientific bytes, accepted findings, source restrictions or channels.
 The actual human identity and acceptance time remain those recorded in §13;
 no new human signature or legal grant is inferred from these documentary fixes.
+
+## 15. Renewal, December 2026
+
+The map files have new checksums because their descriptive text changed. Their values,
+sources and terms are the same, so the findings of §§8–10 and their limits still apply.
+The [regeneration record](../release-candidate/schema-reset-v1.md) lists the checksums
+and how the values were compared.
+
+Section 7 and the ledger of section 12 lost entries that supported no finding. The
+approval now covers the Starlight files only, with their own notice file, and not the
+data or notices of other components.
+
+A new decision in `redistribution-review-decision-v1.json` has to apply the acceptance
+of §13 to the new checksums. It adds no channel or right.

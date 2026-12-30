@@ -5,15 +5,15 @@ use crate::components::airglow::calibration::{
     airglow_continuum_asset, AIRGLOW_CONTINUUM_ASSET_PATH,
 };
 use crate::components::airglow::{
-    AirglowEvaluationOutcome, AirglowFallbackReason, AirglowPhysicalOutcome,
-    AirglowPhysicalZeroReason, AirglowSelectionKind, AirglowSelectionMetadata,
-    OxygenF107DomainDiagnostic, ResolvedAirglowSelection,
-    NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG,
+    AirglowEvaluationOutcome, AirglowFallbackReason, AirglowSelectionKind,
+    AirglowSelectionMetadata, OxygenF107DomainDiagnostic, NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH,
 };
 use crate::components::moonlight::MoonlightModel;
 use crate::components::starlight::{StarlightExtinction, StarlightProduct, StarlightProvenance};
 use crate::components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 use crate::site::{CalibrationStatus, SiteProfileConfig};
+use crate::solar_activity::ResolvedSolarActivity;
+use crate::spectra;
 use crate::units::photometry::SurfaceBrightness;
 use crate::{NsbEvaluator, NSB_S10_ZP};
 use siderust::qtty::Nanometers;
@@ -81,8 +81,8 @@ impl BandDiagnostic {
     /// Central-wavelength S10 proxy used by current B/V fields.
     pub const MONOCHROMATIC_S10_PROXY: Self = Self {
         convention: "monochromatic-central-wavelength-s10-proxy",
-        b_reference: Nanometers::new(445.0),
-        v_reference: Nanometers::new(551.0),
+        b_reference: spectra::B,
+        v_reference: spectra::V,
         zero_point: NSB_S10_ZP,
     };
 }
@@ -132,28 +132,41 @@ pub(super) fn component_status_for_site_profile(
     site_profile.calibration_status().into()
 }
 
-pub(crate) fn zodiacal_metadata(
-    model: ZodiacalModel,
-    extinction: ZodiacalExtinction,
-) -> NsbComponentMetadata {
-    let (propagation, validated_domain) = match model {
+pub(super) fn zodiacal_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
+    let config = evaluator.config();
+    let (model, site_profile) = (config.zodiacal_model(), config.site_profile());
+    let extinction = config.zodiacal_extinction();
+    let (treatment, validated_domain) = match model {
         ZodiacalModel::Leinert1998 => match extinction {
             ZodiacalExtinction::None => (
-                "atmospheric propagation none",
+                "",
                 "ground-observer Leinert table geometry with horizon gating; no atmospheric attenuation applied",
             ),
             ZodiacalExtinction::Noll2012Approx => (
-                "atmospheric propagation noll-2012-approximation (Noll+2012 approximate extinction)",
-                "ground-observer Leinert table geometry with horizon gating plus generic Noll-style clear-sky attenuation",
+                " (Noll+2012 approximate extinction)",
+                "ground-observer Leinert table geometry with horizon gating plus the effective extinction that Noll+2012 fitted for Cerro Paranal, with the optical depths of the site profile; no ozone absorption; the site profile does not calibrate the zodiacal light",
+            ),
+            ZodiacalExtinction::DirectRayleighMie => (
+                " (Young+1994 airmass)",
+                "ground-observer Leinert table geometry with horizon gating plus direct Rayleigh and aerosol transmission; too faint, because the light scattered into the view is not added; no ozone absorption; the site profile does not calibrate the zodiacal light",
             ),
         },
+    };
+    let air = match extinction {
+        ZodiacalExtinction::None => String::new(),
+        _ => format!(
+            "; site profile {}; atmosphere: {}",
+            site_profile.name(),
+            site_profile.atmosphere_provenance()
+        ),
     };
 
     NsbComponentMetadata {
         status: ComponentCalibrationStatus::GenericClearSky,
         provenance: Cow::Owned(format!(
-            "scientific model {}; Leinert+1998 zodiacal S10 table; Leinert+1981 r^-2.3 Earth-Sun distance scaling; bundled solar spectrum; {propagation}",
-            model.as_str()
+            "scientific model {}; Levasseur-Regourd+1980 and Leinert+1998 zodiacal S10 tables; Leinert+1981 r^-2.3 Earth-Sun distance scaling; bundled solar spectrum; atmospheric propagation {}{treatment}{air}",
+            model.as_str(),
+            extinction.as_str()
         )),
         validated_domain: validated_domain.into(),
         band_diagnostic: BandDiagnostic::MONOCHROMATIC_S10_PROXY,
@@ -165,47 +178,17 @@ pub(crate) fn zodiacal_metadata(
     }
 }
 
-/// Selection provenance with an optional applied solar record, no full-band outcome.
-pub(crate) fn airglow_selection_metadata(
-    resolved: ResolvedAirglowSelection,
-    site_profile: &SiteProfileConfig,
-    observer: Observer,
-    geometry: &crate::components::airglow::AirglowGeometryModel,
-    solar: Option<&crate::solar_activity::ResolvedSolarActivity>,
-) -> NsbComponentMetadata {
-    airglow_metadata_inner(resolved, site_profile, observer, solar, geometry, None)
-}
-
+/// Metadata of the airglow. An evaluation adds the activity of the Sun and the outcome to
+/// what a description says.
 pub(super) fn airglow_metadata(
-    resolved: ResolvedAirglowSelection,
-    site_profile: &SiteProfileConfig,
+    evaluator: &NsbEvaluator,
     observer: Observer,
-    solar: Option<&crate::solar_activity::ResolvedSolarActivity>,
-    geometry: &crate::components::airglow::AirglowGeometryModel,
-    physical_outcome: AirglowPhysicalOutcome,
-    physical_zero_reason: Option<AirglowPhysicalZeroReason>,
+    evaluated: Option<(&ResolvedSolarActivity, AirglowEvaluationOutcome)>,
 ) -> NsbComponentMetadata {
-    airglow_metadata_inner(
-        resolved,
-        site_profile,
-        observer,
-        solar,
-        geometry,
-        Some(ResolvedAirglowSelection::evaluation_outcome(
-            physical_outcome,
-            physical_zero_reason,
-        )),
-    )
-}
-
-fn airglow_metadata_inner(
-    resolved: ResolvedAirglowSelection,
-    site_profile: &SiteProfileConfig,
-    observer: Observer,
-    solar: Option<&crate::solar_activity::ResolvedSolarActivity>,
-    geometry: &crate::components::airglow::AirglowGeometryModel,
-    evaluation: Option<AirglowEvaluationOutcome>,
-) -> NsbComponentMetadata {
+    let (solar, evaluation) = evaluated.unzip();
+    let config = evaluator.config();
+    let (site_profile, geometry) = (config.site_profile(), config.airglow_geometry());
+    let resolved = evaluator.airglow_resolved();
     let model = resolved.model;
     let selection = resolved.selection_metadata();
     let profile = site_profile.resolve(observer);
@@ -253,18 +236,14 @@ fn airglow_metadata_inner(
     let physical_fragment = match &evaluation {
         None => "physical_outcome not-evaluated (descriptor)".to_string(),
         Some(AirglowEvaluationOutcome {
-            physical_outcome: AirglowPhysicalOutcome::Evaluated,
-            ..
-        }) => "physical_outcome evaluated".to_string(),
-        Some(AirglowEvaluationOutcome {
-            physical_outcome: AirglowPhysicalOutcome::PhysicalZero,
+            physical_outcome,
             physical_zero_reason,
-        }) => format!(
-            "physical_outcome physical-zero; reason {}",
-            physical_zero_reason
-                .map(AirglowPhysicalZeroReason::as_str)
-                .unwrap_or("unspecified")
-        ),
+        }) => {
+            let reason = physical_zero_reason
+                .map(|reason| format!("; reason {}", reason.as_str()))
+                .unwrap_or_default();
+            format!("physical_outcome {}{reason}", physical_outcome.as_str())
+        }
     };
     let mut metadata = NsbComponentMetadata {
         status: profile.calibration_status.into(),
@@ -280,9 +259,9 @@ fn airglow_metadata_inner(
             f107_fragment
         )),
         validated_domain: Cow::Owned(format!(
-            "PALACE v1.0 Paranal-derived unresolved-continuum planning model (HO2, FeO-like, and unresolved O2 templates; continuum emission-line templates excluded from this continuum asset), not intrinsically the generic global scientific contract; astronomical-night domain; integrated 300–650 nm; preserves 12 calendar months and 12 one-hour Paranal-fitted local-mean-solar-time bins, mapped at arbitrary observer locations by equivalent observer local mean solar month/hour as an explicit spatial-transfer extrapolation; preserves bin/component-specific linear F10.7 response about 100 sfu, stopped at zero where its extrapolation is negative, and PALACE residual variability; PALACE evidence covers centred 27-day F10.7 averages of 67–166 sfu, while the current NSB resolver supplies its documented monthly planning quantity; selected emitting-volume LOS geometry ({}) uses the 88 km representative layer although the asset records component heights 81/88/94 km; independent Noll-2012 effective Rayleigh/Mie airglow scattering (fitted primarily for zenith distances z≲{}°) uses site-profile atmospheric assumptions ({}); PALACE molecular atmospheric absorption and its full propagation are not reproduced; multiplied by site-profile airglow.scale, which alone cannot confer trusted calibration; observer location and operational inputs do not upgrade maturity; {}",
+            "PALACE v1.0 Paranal-derived unresolved-continuum planning model (HO2, FeO-like, and unresolved O2 templates; continuum emission-line templates excluded from this continuum asset), not intrinsically the generic global scientific contract; Sun more than 10 deg below the horizon; integrated 300–650 nm; preserves 12 calendar months and 12 one-hour Paranal-fitted local-mean-solar-time bins, mapped at arbitrary observer locations by equivalent observer local mean solar month/hour as an explicit spatial-transfer extrapolation; preserves bin/component-specific linear F10.7 response about 100 sfu, stopped at zero where its extrapolation is negative, and PALACE residual variability; PALACE evidence covers centred 27-day F10.7 averages of 67–166 sfu, while the current NSB resolver supplies its documented monthly planning quantity; selected emitting-volume LOS geometry ({}) uses the 88 km representative layer although the asset records component heights 81/88/94 km; independent Noll-2012 effective Rayleigh/Mie airglow scattering (fitted primarily for zenith distances z≲{}°) uses site-profile atmospheric assumptions ({}); PALACE molecular atmospheric absorption and its full propagation are not reproduced; multiplied by site-profile airglow.scale, which alone cannot confer trusted calibration; observer location and operational inputs do not upgrade maturity; {}",
             geometry.model_id(),
-            NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH_DEG as i32,
+            NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH.value(),
             profile.atmosphere_provenance,
             profile.airglow.assumptions
         )),
@@ -302,18 +281,16 @@ fn airglow_metadata_inner(
         let oxygen_asset = crate::data::bundled::bundled_asset("airglow_palace_oxygen_v1.json")
             .expect("build-verified oxygen asset");
         metadata.provenance = Cow::Owned(format!("{}; oxygen asset {} sha256 {} license CC-BY-4.0; PALACE Og/Or families; no local calibration of oxygen", metadata.provenance, oxygen_asset.path, oxygen_asset.sha256));
-        metadata.validated_domain = Cow::Owned(format!("{}; EXPERIMENTAL OXYGEN EXTENSION (Automatic planning fallback as of v0.2.0): adds Og 557.8887 nm and Or 630.2046/636.5536/639.35 nm vacuum integrated delta lines with source heights 97/250 km and separate 144-cell climatologies; line flux is not continuum-scaled; Noll wavelength-dependent scattering; molecular absorption omitted; zenith <=60 deg; linear F10.7 extrapolation outside the 67–166 sfu training range is experimental; incomplete optical line population (Na, OH, O2, N excluded); monochromatic B/V proxies remain continuum-only; not an independent absolute observational admission; temporary Paranal-derived automatic fallback until #157 climatology", metadata.validated_domain));
+        metadata.validated_domain = Cow::Owned(format!("{}; EXPERIMENTAL OXYGEN EXTENSION (Automatic planning fallback as of v0.2.0): adds Og 557.8887 nm and Or 630.2046/636.5536/639.35 nm vacuum integrated delta lines with source heights 97/250 km and separate 144-cell climatologies; line flux is not continuum-scaled; Noll wavelength-dependent scattering; molecular absorption omitted; zenith <=60 deg; linear F10.7 extrapolation outside the 67–166 sfu training range is experimental; incomplete optical line population (Na, OH, O2, N excluded); monochromatic B/V proxies remain continuum-only; not an independent absolute observational admission; temporary Paranal-derived automatic fallback until there is a global climatology", metadata.validated_domain));
     }
     metadata
 }
 
-pub(super) fn starlight_metadata(
-    product: Option<&StarlightProduct>,
-    provenance: Option<&StarlightProvenance>,
-    extinction: StarlightExtinction,
-    site_profile: &SiteProfileConfig,
-) -> NsbComponentMetadata {
-    let mut metadata = starlight_source_metadata(product, provenance);
+pub(super) fn starlight_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
+    let config = evaluator.config();
+    let provenance = evaluator.starlight().map(|model| model.map().provenance());
+    let mut metadata = starlight_source_metadata(config.starlight_product(), provenance);
+    let extinction = config.starlight_extinction();
     let propagation = match extinction {
         StarlightExtinction::None => {
             "atmospheric propagation none (top-of-atmosphere values)".to_owned()
@@ -324,12 +301,12 @@ pub(super) fn starlight_metadata(
                 metadata.status = ComponentCalibrationStatus::GenericClearSky;
             }
             metadata.validated_domain.to_mut().push_str(
-                "; ground radiance adds an approximate propagation without observational validation: assumed solar spectral shape, uniform diffuse sky, first-order Rayleigh/Mie scattering, no molecular absorption",
+                "; ground radiance adds an approximate propagation without observational validation: assumed solar spectral shape, first-order Rayleigh/Mie scattering of the map smoothed to spherical harmonics of degree 12, no molecular absorption",
             );
             format!(
                 "atmospheric propagation {}; atmosphere: {}",
                 extinction.as_str(),
-                site_profile.atmosphere_provenance()
+                config.site_profile().atmosphere_provenance()
             )
         }
     };
@@ -340,14 +317,8 @@ pub(super) fn starlight_metadata(
 }
 
 /// Metadata of a Starlight sub-band, which also names the assumed spectrum.
-pub(crate) fn starlight_band_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
-    let config = evaluator.model_config();
-    let mut metadata = starlight_metadata(
-        config.starlight_product(),
-        evaluator.starlight().map(|model| model.map().provenance()),
-        config.starlight_extinction(),
-        config.site_profile(),
-    );
+pub(super) fn starlight_band_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadata {
+    let mut metadata = starlight_metadata(evaluator);
     // The map is validated for its full band only.
     if metadata.status == ComponentCalibrationStatus::Production {
         metadata.status = ComponentCalibrationStatus::GenericClearSky;
@@ -357,7 +328,7 @@ pub(crate) fn starlight_band_metadata(evaluator: &NsbEvaluator) -> NsbComponentM
     );
     let provenance = metadata.provenance.to_mut();
     provenance.push_str("; assumed sub-band spectrum ");
-    provenance.push_str(config.starlight_spectrum().as_str());
+    provenance.push_str(evaluator.config().starlight_spectrum().as_str());
     metadata
 }
 
@@ -448,18 +419,18 @@ fn starlight_map_metadata(
     }
 }
 
-pub(crate) fn moonlight_metadata(
-    model: MoonlightModel,
-    site_profile: &SiteProfileConfig,
+pub(super) fn moonlight_metadata(
+    evaluator: &NsbEvaluator,
     observer: Observer,
 ) -> NsbComponentMetadata {
-    match model {
+    let site_profile = evaluator.config().site_profile();
+    match evaluator.config().moonlight_model() {
         MoonlightModel::Jones2013Spectral => {
             let profile = site_profile.resolve(observer);
             NsbComponentMetadata {
                 status: component_status_for_site_profile(site_profile),
                 provenance: Cow::Owned(format!(
-                    "Jones+2013 wavelength-resolved lunar radiance with Siderust lunar geometry; site profile {}; atmosphere: {}",
+                    "Jones+2013 wavelength-resolved lunar radiance with Siderust lunar geometry and site-dependent layered scattering; site profile {}; atmosphere: {}",
                     profile.name, profile.atmosphere_provenance
                 )),
                 validated_domain: Cow::Owned(format!(
@@ -493,5 +464,27 @@ pub(crate) fn moonlight_metadata(
                 airglow_geometry: None,
             }
         }
+    }
+}
+
+pub(super) fn twilight_metadata(
+    evaluator: &NsbEvaluator,
+    observer: Observer,
+) -> NsbComponentMetadata {
+    let site_profile = evaluator.config().site_profile();
+    let pressure = site_profile.atmosphere_at(observer).surface_pressure;
+    NsbComponentMetadata {
+        status: ComponentCalibrationStatus::Experimental,
+        provenance: Cow::Owned(format!(
+            "scientific model patat-2006-yoachim-2016; zenith twilight of Patat+2006 at Paranal in U, B, V and R, minus the dark sky of Patat 2003; decay with the altitude of the Sun, airmass and azimuth of Yoachim+2016; bundled solar spectrum with the magnitudes of Bessell+1998; proportional to the surface pressure, here {:.0} hPa",
+            pressure.value()
+        )),
+        validated_domain: "Sun at least 11 deg below the horizon and target at least 24 deg above it, an error elsewhere; measured in northern Chile down to a Sun at -15 deg at the zenith and -20 deg over the sky, and extrapolated below; no ozone, so too bright below 350 nm; aerosol and ozone of the site do not change it".into(),
+        band_diagnostic: BandDiagnostic::MONOCHROMATIC_S10_PROXY,
+        airglow_selection: None,
+        airglow_evaluation: None,
+        solar_activity: None,
+        oxygen_f107_domain: None,
+        airglow_geometry: None,
     }
 }

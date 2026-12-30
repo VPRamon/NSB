@@ -3,9 +3,9 @@
 //! Versioned F10.7 store (checksum-pinned scientific asset).
 
 use super::record::{F107Kind, F107Record, F107ValidationError};
+use crate::checksum::sha256_hex;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -64,7 +64,7 @@ impl F107Store {
     pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, F107StoreError> {
         let mut store: Self = serde_json::from_slice(bytes)
             .map_err(|error| F107StoreError::new(format!("invalid F10.7 store JSON: {error}")))?;
-        store.checksum_sha256 = Some(hex_sha256(bytes));
+        store.checksum_sha256 = Some(sha256_hex(bytes));
         store.validate()?;
         Ok(store)
     }
@@ -235,10 +235,4 @@ impl RecordKey {
                 .unwrap_or_else(|| record.date.clone()),
         }
     }
-}
-
-/// Lowercase hex SHA-256.
-pub fn hex_sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Vallés Puig, Ramon
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import sys
 import threading
@@ -92,6 +93,30 @@ def test_rust_heavy_planning_detaches_from_python(observer, direction, continuum
         thread.join()
 
     assert progressed.is_set()
+
+
+def test_a_pool_of_threads_gives_the_schedules_of_a_loop(observer, evaluator):
+    start = datetime(2026, 9, 12, 22, tzinfo=timezone.utc)
+    queries = [
+        nsb.ThresholdQuery(
+            observer,
+            ICRS(ra_deg=15 * hour, dec_deg=-30),
+            start,
+            start + timedelta(hours=12),
+            0.3,
+            target_altitude_floor_deg=30.5,
+        )
+        for hour in range(24)
+    ]
+    context = evaluator.prepare_site_window_context(queries[0])
+
+    def search(query):
+        return evaluator.periods_below_threshold_with_context(context, query).periods
+
+    expected = [search(query) for query in queries]
+    assert sum(map(bool, expected)) > 5
+    with ThreadPoolExecutor(8) as pool:
+        assert list(pool.map(search, queries)) == expected
 
 
 def test_adaptive_models_context_and_inward_datetime_precision(observer, direction, evaluator):

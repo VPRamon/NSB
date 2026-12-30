@@ -56,7 +56,7 @@ fn approved_production_has_all_four_components_offline() {
 
 #[test]
 fn production_notice_matches_conditional_embedded_distribution() {
-    let notice = include_str!("../THIRD_PARTY_NOTICES.md");
+    let notice = include_str!("../STARLIGHT_DATA_NOTICES.md");
     for obsolete in [
         "#103 is pending",
         "#103 remains pending",
@@ -72,12 +72,28 @@ fn production_notice_matches_conditional_embedded_distribution() {
         "approved_with_conditions",
         "CC BY-NC 3.0 IGO",
         "AGPL-3.0-only",
-        "11479bd0b6838d06df884b76dd74575bbc42d424ec85defecf847257c0f64d7f",
-        "1fdaa3536520f74dd88a1ade37419234667de1cbb978b4539b4b8988b28a0cb8",
     ] {
         assert!(
             notice.contains(required),
             "missing shipped condition: {required}"
+        );
+    }
+    let registry: toml::Value = toml::from_str(include_str!("../data/manifest.toml")).unwrap();
+    let embedded: Vec<_> = registry["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|asset| {
+            asset["path"].as_str().unwrap().contains("starlight")
+                && asset["runtime_embedded"].as_bool().unwrap()
+        })
+        .collect();
+    assert_eq!(embedded.len(), 2);
+    for asset in embedded {
+        assert!(
+            notice.contains(asset["sha256"].as_str().unwrap()),
+            "notice has no checksum of {}",
+            asset["path"]
         );
     }
 }

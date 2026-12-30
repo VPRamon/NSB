@@ -33,7 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Target::new(83.6331 * DEG, 22.0145 * DEG),
     );
 
-    // By default the pressure follows from the height and the aerosol is that of Paranal.
+    // By default the pressure and a clean continental aerosol follow from the height.
     let generic = NsbModelConfig::generic_clear_sky();
     let own = NsbModelConfig::generic_clear_sky()
         .with_site_profile(SiteProfile::from_toml(MY_OBSERVATORY)?);

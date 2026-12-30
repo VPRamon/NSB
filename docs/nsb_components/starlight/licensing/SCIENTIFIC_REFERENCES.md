@@ -10,7 +10,8 @@ The authoritative source-by-source rights classifications, file checksums, and
 distribution channels are in [artifact-inventory-v1.toml](artifact-inventory-v1.toml).
 Required acknowledgement wording is in [ATTRIBUTION.md](ATTRIBUTION.md).
 The human decision is tracked by [#103](https://github.com/VPRamon/NSB/issues/103)
-and remains `pending`. A citation is **not** a grant of copyright,
+and recorded in [its own file](../release-candidate/redistribution-review-decision-v1.json).
+A citation is **not** a grant of copyright,
 database rights, commercial use, or downstream redistribution rights.
 
 ## Gaia DR3 and the XP spectra
@@ -136,11 +137,3 @@ Git-hosted distribution is therefore a distinct channel from crates.io/PyPI.
 The planned package release must retain human review via #103 and its
 [redistribution decision](../release-candidate/redistribution-review-decision-v1.json).
 Do not infer automatic approval from bibliographic completeness.
-
-## Cross-implementation precedent
-
-Gerrit Roellinghoff, *nsb2 Stellar Dataset: repackaged Gaia DR3 subset*,
-[Zenodo record 15396676](https://zenodo.org/records/15396676), and the
-[nsb2 stellar implementation](https://github.com/GerritRo/nsb2/blob/main/nsb2/emitter/stars.py).
-Used as scientific/technical comparison context, not as a redistribution
-permission. No nsb2 code or data is copied into NSB's compact representation.

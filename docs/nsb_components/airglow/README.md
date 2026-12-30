@@ -75,10 +75,6 @@ Required behavior:
   the independent [admission assessment](https://github.com/VPRamon/nsb-validation/pull/21)
   returned NO-GO for scientific admission. Retrospective Patat development
   evidence does not change that finding.
-- **Invalid inputs never become physical zero.** Altitude / F10.7 / scale are
-  validated **before** astronomical-night gating. Outside night with valid
-  inputs yields `AirglowPhysicalOutcome::PhysicalZero` with
-  `AirglowPhysicalZeroReason::OutsideAstronomicalNight`.
 - **Descriptors do not invent outcomes.** `describe_components()` populates
   selection metadata only; `airglow_evaluation` remains `None`.
 
@@ -86,6 +82,36 @@ Required behavior:
 (`#[non_exhaustive]`). A future globally validated climatology can extend the enum and refine
 automatic resolution without replacing the `AirglowSelection` configuration
 shape. The concrete continuum/evaluator remains internal.
+
+## What a result or an error says
+
+| Situation | Answer | How to recognise it |
+| --- | --- | --- |
+| The model covers the query | A radiance | `AirglowPhysicalOutcome::Evaluated` |
+| The target is at or below the horizon, so the view ends on the ground | Zero, the physical value | `PhysicalZero`, with `AirglowPhysicalZeroReason::TargetBelowHorizon` |
+| The Sun is not 10° below the horizon | Zero, because NSB has nothing to add. The sky is not dark | `OutsideModelDomain`, with `OutsideAstronomicalNight` |
+| No calibration is selected | The generic model answers. This is the normal case | `CalibrationStatus::GenericFallback` for the generic profile, and `not site-calibrated` in the provenance |
+| The direction is outside the limits of the model | Error | `NsbError::OutOfRange` |
+| The direction is outside the domain of a selected vertical profile | Error | `NsbError::Unsupported` |
+| The query is outside the place, dates, F10.7, wavelengths or zenith distance of a selected calibration | Error | `NsbError::OutOfRange` |
+| A calibration file, or a file of the model, is damaged or of another version | Error when it is loaded | `NsbError::DataParse` |
+| The altitude, F10.7 or the scale is not valid | Error | `NsbError::OutOfRange` |
+
+The errors come first. By day and below the horizon, too, a query outside the limits of
+what was selected is an error and not a zero. The outcome is in
+`NsbComponentMetadata::airglow_evaluation`, in `airglow_physical_outcome` and
+`airglow_physical_zero_reason` of the Python metadata, and in `airglow_selection` of the
+CLI's JSON output.
+
+The limit of 10° is where the climatologies of PALACE start (a solar zenith angle of
+100°, Noll et al. 2025, Sects. 2 and 6.2). A search adds no airglow while the Sun is
+higher, so a search without a Sun filter can accept the day.
+
+**What was selected is never replaced.** An explicit model stays, and a calibration that
+does not cover the query fails. Neither the coordinates nor the name of an observatory
+select a calibration. `with_site_profile` and `with_airglow_calibration` both replace the
+site, so the last call wins. The CLI does not accept `--site-profile` together with
+`--airglow-calibration`.
 
 ## Geographic support versus scientific calibration
 
@@ -187,11 +213,13 @@ integration is
 
 In code this is split so Noll scattering is applied exactly once:
 
-- the PALACE stage preserves separate month/time/solar laws for all three
+- `AirglowContinuum` preserves separate month/time/solar laws for all three
   continuum components and sums their physical R/nm spectra;
-- `integrate_attenuated_continuum` applies geometry, user scale, and
-  wavelength-dependent `Noll_scatter(λ)`, converts Rayleighs to photon
-  radiance, and integrates over 300–650 nm.
+- `Airglow` applies geometry, user scale, and wavelength-dependent
+  `Noll_scatter(λ)`, and converts Rayleighs to photon radiance;
+- `PhotonSpectrum`, which all the components share, integrates over 300–650 nm.
+
+A calibration changes the scale and its uncertainty. It adds no work per wavelength.
 
 There is not a second atmospheric-scattering multiplication after
 `Noll_scatter(λ)`. Emitting-volume geometry (`G(z)` / Van Rhijn / vertical
@@ -290,12 +318,10 @@ G(z) = integral_LOS j(h(s)) ds / integral_zenith j(h(s)) ds.
 The zenith result is exactly normalized to one. The observer altitude comes from
 the supplied `Geodetic<ECEF>` location; no observatory altitude is hidden in the
 model. The supported domain is above the geometric horizon (`0 <= z <= 90 deg`)
-and may be narrowed by profile metadata. With the continuum-only model, targets
-below the horizon but above altitude `-90 deg` use the horizon geometry. The
-nadir and non-finite coordinates are errors, and so is any zenith distance above
-60° when the oxygen lines are included, as they are by default. A target that lies
-beyond one of these limits by less than 1e-6 degrees, a rounding error, is taken at
-the limit.
+and may be narrowed by profile metadata. A target at or below the horizon has no
+airglow. With the oxygen lines, which are included by default, any zenith distance
+above 60° is an error. A target that lies beyond one of these limits by less than
+1e-6 degrees, a rounding error, is taken at the limit.
 
 At the geometric horizon a thin shell produces altitude-dependent factors
 (approximately 6.012, 6.097, and 6.185 at observer altitudes 0, 2.5, and 5 km).

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::components::airglow;
-use crate::components::starlight::StarlightOutputs;
-use crate::evaluator::{ComponentMask, Observer, TargetDirection};
+use crate::components::moonlight::Moonlight;
+use crate::components::starlight::StarlightPlace;
+use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, TargetDirection};
+use crate::site::air_column::AirColumn;
 use crate::units::angular::Degrees;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
@@ -85,23 +87,29 @@ impl ThresholdQuery {
 ///
 /// Create this with [`NsbEvaluator::prepare_site_window_context`](crate::NsbEvaluator::prepare_site_window_context)
 /// and reuse it for queries that differ only in target, target-altitude floor,
-/// or radiance threshold. The planning layer rejects contexts created
-/// by another evaluator or for incompatible site/window/component settings.
+/// or radiance threshold. The evaluator that made it and its clones accept it.
+/// Another evaluator, or other site/window/component settings, is an error.
 /// Recreate the context after refreshing Tempoch time data. The active time-data
 /// bundle must remain fixed during a query; observed changes fail explicitly.
 #[derive(Clone)]
 pub struct SiteWindowContext {
-    pub(crate) evaluator_identity: Arc<()>,
-    pub(crate) astronomy: Arc<super::astronomy::AstronomyCache>,
+    pub(crate) evaluator: NsbEvaluator,
+    pub(crate) time_data: tempoch::TimeDataStatus,
+    pub(crate) ephemeris: Arc<super::ephemeris::WindowEphemeris>,
     pub(crate) observer: Observer,
     pub(crate) window: Period<UTC>,
     pub(crate) components: ComponentMask,
     pub(crate) sun_altitude_ceiling: Option<Degrees>,
     pub(crate) tt_window: TimePeriod<ModifiedJulianDate>,
     pub(crate) sun_filter_periods: Arc<[TimePeriod<ModifiedJulianDate>]>,
-    pub(crate) night_periods: Arc<[TimePeriod<ModifiedJulianDate>]>,
+    /// Nights with airglow, whose edges cut the search. `None` when no airglow is
+    /// selected, or when the ceiling of the Sun leaves only nights.
+    pub(crate) night_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
+    pub(crate) air: Arc<AirColumn>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
+    pub(crate) moonlight: Option<Moonlight>,
+    /// When the Moon is up, for moonlight. Its edges cut the search.
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
 }
 
@@ -114,7 +122,10 @@ impl std::fmt::Debug for SiteWindowContext {
             .field("components", &self.components)
             .field("sun_altitude_ceiling", &self.sun_altitude_ceiling)
             .field("sun_filter_periods", &self.sun_filter_periods.len())
-            .field("night_periods", &self.night_periods.len())
+            .field(
+                "night_periods",
+                &self.night_periods.as_ref().map(|p| p.len()),
+            )
             .field(
                 "moon_visible_periods",
                 &self.moon_visible_periods.as_ref().map(|p| p.len()),
@@ -143,29 +154,35 @@ pub struct ThresholdQueryResult {
 /// sweep the map as Earth rotates; radiance must be looked up after resolving
 /// the instantaneous equatorial direction. Certified search only admits the
 /// constant case.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) enum PreparedStarlight {
     /// Component not selected.
     Disabled,
     /// Fixed celestial target without propagation — one scalar for the whole search.
     Constant(BandPhotonRadiance),
     /// Fixed celestial target — one map value, propagated at each sample time.
-    Propagated(StarlightOutputs),
-    /// Fixed horizontal pointing — resolve and look up at each sample time.
-    Dynamic,
+    Propagated {
+        source: BandPhotonRadiance,
+        place: StarlightPlace,
+    },
+    /// Fixed horizontal pointing — resolve and look up at each sample time, and
+    /// propagate when there is air.
+    Dynamic { place: Option<StarlightPlace> },
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedThresholdQuery {
-    pub(crate) astronomy: Arc<super::astronomy::AstronomyCache>,
+    pub(crate) ephemeris: Arc<super::ephemeris::WindowEphemeris>,
     pub(crate) observer: Observer,
     pub(crate) target: TargetDirection,
     pub(crate) components: ComponentMask,
     pub(crate) starlight: PreparedStarlight,
     pub(crate) tt_window: TimePeriod<ModifiedJulianDate>,
-    pub(crate) night_periods: Arc<[TimePeriod<ModifiedJulianDate>]>,
+    pub(crate) night_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
     pub(crate) candidate_windows: Vec<TimePeriod<ModifiedJulianDate>>,
+    pub(crate) air: Arc<AirColumn>,
     pub(crate) airglow_model: Option<airglow::Airglow>,
     pub(crate) solar_activity_cache: Option<crate::solar_activity::SolarActivityValueCache>,
+    pub(crate) moonlight: Option<Moonlight>,
     pub(crate) moon_visible_periods: Option<Arc<[TimePeriod<ModifiedJulianDate>]>>,
 }

@@ -13,19 +13,37 @@ from siderust.direction import ICRS
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "crates/nsb/tests/data/interfaces"
+INPUTS = FIXTURES / "inputs.json"
 # Same kernels, with only serialization/ABI rounding permitted. Absolute floor
 # covers physically zero components; this is not a model uncertainty tolerance.
 RTOL, ATOL = 2e-12, 1e-14
-pytestmark = pytest.mark.skipif(os.environ.get("NSB_INTERFACE_TESTS") != "1",
-                              reason="enable installed Rust/Python/CLI checks explicitly")
+ENABLED = os.environ.get("NSB_INTERFACE_TESTS") == "1"
+# Isolated wheel tests copy this module without the repository fixtures.
+CASES = len(json.loads(INPUTS.read_text())["cases"]) if ENABLED else 0
+pytestmark = pytest.mark.skipif(
+    not ENABLED,
+    reason="enable installed Rust/Python/CLI checks explicitly",
+)
+
+
+def zodiacal_extinction(document, case):
+    return case.get("zodiacal_extinction", document["model"]["zodiacal_extinction"])
+
+
+def observing_time(document, case):
+    return case.get("time", document["time"])
 
 
 def python_result(document, case):
     import nsb
     import siderust
     from datetime import datetime
+    extinction = {"noll2012": nsb.ZodiacalExtinction.NOLL2012_APPROX,
+                  "direct-rayleigh-mie": nsb.ZodiacalExtinction.DIRECT_RAYLEIGH_MIE}
     config = (nsb.NsbModelConfig.generic_clear_sky()
+              .with_zodiacal_extinction(extinction[zodiacal_extinction(document, case)])
               .with_airglow_model(nsb.AirglowModel.PARANAL_PALACE_V1)
+              .with_starlight_spectrum(nsb.StarlightSpectrum.SOLAR_SHAPE)
               .with_solar_radio_flux_sfu(case["sfu"]))
     if "site_profile_toml" in case:
         config = config.with_site_profile(nsb.SiteProfile.from_toml(case["site_profile_toml"]))
@@ -36,7 +54,7 @@ def python_result(document, case):
     observer, target = document["observer"], document["target"]
     query = nsb.PointQuery(
         siderust.Observer(observer["lon"], observer["lat"], observer["height"]),
-        datetime.fromisoformat(document["time"].replace("Z", "+00:00")),
+        datetime.fromisoformat(observing_time(document, case).replace("Z", "+00:00")),
         ICRS(ra_deg=target["ra"], dec_deg=target["dec"]), components=mask)
     result = evaluator.evaluate(query)
     return {"id": case["id"], "total": result.integrated_photons_cm2_ns_sr,
@@ -51,15 +69,13 @@ def cli_arguments(binary, document, case, folder):
     if "site_profile_toml" in case:
         profile = str(folder / "site-profile.toml")
         Path(profile).write_text(case["site_profile_toml"])
-    return [binary, "--format", "json", "point", "--time", document["time"],
+    return [binary, "--format", "json", "point", "--time", observing_time(document, case),
             "--lon", str(observer["lon"]), "--lat", str(observer["lat"]),
             "--height", str(observer["height"]), "--ra", str(target["ra"]),
             "--dec", str(target["dec"]), "--components", ",".join(case["components"]),
             "--site-profile", profile, "--airglow-model", "paranal-palace-v1",
             "--solar-radio-flux-sfu", str(case["sfu"]), "--moonlight-model", "jones2013",
-            "--zodiacal-extinction", "noll2012"]
-
-
+            "--zodiacal-extinction", zodiacal_extinction(document, case)]
 
 
 def close(a, b):
@@ -83,7 +99,7 @@ def interfaces(tmp_path_factory):
     return outside, document, rust, expected, binary
 
 
-@pytest.mark.parametrize("index", range(10))
+@pytest.mark.parametrize("index", range(CASES))
 def test_common_interfaces(interfaces, index):
     outside, document, rust, expected, binary = interfaces
     case, native, reference = document["cases"][index], rust[index], expected[index]

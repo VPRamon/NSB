@@ -8,7 +8,6 @@ use super::types::PreparedThresholdQuery;
 use crate::error::Result;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::{Quantity, Unit};
-use crate::ComponentMask;
 use crate::NsbEvaluator;
 use siderust::qtty::Days;
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
@@ -202,59 +201,16 @@ fn push_non_empty_period(
     }
 }
 
-// Independent pre-optimization radiance path for scanner and cache equivalence.
+/// The radiance of a point evaluation, which shares no polynomials with a search.
 pub(crate) fn evaluate_integrated(
     evaluator: &NsbEvaluator,
     prepared: &PreparedThresholdQuery,
     mjd_tt: ModifiedJulianDate,
 ) -> Result<BandPhotonRadiance> {
     let time = tt_mjd_to_utc_time(mjd_tt);
-    let target = super::threshold::resolve_prepared_target(prepared, mjd_tt)?;
-    let mut total = BandPhotonRadiance::new(0.0);
-
-    if prepared.components.contains(ComponentMask::ZODIACAL) {
-        let out = evaluator
-            .zodiacal()
-            .compute_observed(time, prepared.observer, target)?;
-        total += out.integrated;
-    }
-    if prepared.components.contains(ComponentMask::STARLIGHT) {
-        match prepared.starlight {
-            super::types::PreparedStarlight::Constant(value) => total += value,
-            super::types::PreparedStarlight::Propagated(_)
-            | super::types::PreparedStarlight::Dynamic => {
-                total += evaluator
-                    .evaluate_starlight(prepared.observer, time, target)?
-                    .integrated;
-            }
-            super::types::PreparedStarlight::Disabled => {}
-        }
-    }
-    if prepared.components.contains(ComponentMask::AIRGLOW) {
-        let solar = prepared
-            .solar_activity_cache
-            .as_ref()
-            .expect("solar activity cache is prepared with airglow")
-            .value_at(time)?;
-        let airglow = prepared
-            .airglow_model
-            .as_ref()
-            .expect("airglow model is prepared when airglow is selected");
-        let night = super::filters::is_night(prepared, mjd_tt);
-        total += airglow.compute_integrated(time, target, solar, night)?;
-    }
-    if prepared.components.contains(ComponentMask::MOON) {
-        let moon_visible = prepared
-            .moon_visible_periods
-            .as_ref()
-            .is_none_or(|periods| super::filters::contains_time(periods, mjd_tt));
-        if moon_visible {
-            let out = evaluator.evaluate_moonlight(prepared.observer, time, target)?;
-            total += out.integrated;
-        }
-    }
-
-    Ok(total)
+    evaluator
+        .sky(prepared.observer, time, prepared.components)?
+        .radiance(prepared.target)
 }
 
 #[test]

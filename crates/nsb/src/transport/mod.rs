@@ -36,12 +36,14 @@
 //! ozone tables, and generic phase functions. NSB owns transport selection,
 //! origin policy, and model metadata.
 
+pub(crate) mod adding;
 mod direct;
 mod extinction;
 mod geometry;
 mod metadata;
 mod model;
 mod origin;
+pub(crate) mod slant;
 
 /// Experimental opt-in scalar single-scattering reference; evaluator defaults are unchanged.
 pub mod single;

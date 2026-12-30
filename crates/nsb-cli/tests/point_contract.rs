@@ -51,12 +51,9 @@ fn default_point_json_reports_schema_versions_and_components() {
         value["model"]["airglow_selection"]["fallback_reason"],
         "global-planning-model-unavailable"
     );
-    let outcome = value["model"]["airglow_selection"]["physical_outcome"]
-        .as_str()
-        .expect("point evaluation exposes physical outcome");
-    assert!(
-        outcome == "evaluated" || outcome == "physical-zero",
-        "unexpected physical outcome: {outcome}"
+    assert_eq!(
+        value["model"]["airglow_selection"]["physical_outcome"],
+        "evaluated"
     );
     assert_eq!(value["model"]["airglow_geometry"], "van_rhijn");
     assert_eq!(value["model"]["zodiacal_model"], "leinert-1998");
@@ -101,12 +98,9 @@ fn default_point_json_reports_schema_versions_and_components() {
         airglow["metadata"]["airglow_selection"]["used_fallback"],
         true
     );
-    let component_outcome = airglow["metadata"]["airglow_selection"]["physical_outcome"]
-        .as_str()
-        .expect("evaluated airglow metadata exposes physical outcome");
-    assert!(
-        component_outcome == "evaluated" || component_outcome == "physical-zero",
-        "unexpected component physical outcome: {component_outcome}"
+    assert_eq!(
+        airglow["metadata"]["airglow_selection"]["physical_outcome"],
+        "evaluated"
     );
     assert_eq!(
         airglow["metadata"]["airglow_geometry"]["model"],
@@ -305,6 +299,45 @@ fn point_json_reports_none_zodiacal_extinction_without_noll_provenance() {
     let provenance = zodiacal["metadata"]["provenance"].as_str().unwrap();
     assert!(provenance.contains("scientific model leinert-1998"));
     assert!(provenance.contains("atmospheric propagation none"));
+    assert!(!provenance.contains("Noll+2012"));
+}
+
+#[test]
+fn point_json_names_the_site_atmosphere_of_the_direct_zodiacal_extinction() {
+    let output = Command::cargo_bin("nsb")
+        .unwrap()
+        .args([
+            "--format",
+            "json",
+            "point",
+            "--time",
+            "2023-09-04T01:48:00Z",
+            "--site",
+            "PARANAL",
+            "--site-profile",
+            "cta-south",
+            "--ra",
+            "266.41683",
+            "--dec",
+            "-29.00781",
+            "--components",
+            "zodiacal",
+            "--zodiacal-extinction",
+            "direct-rayleigh-mie",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let value: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(value["model"]["zodiacal_extinction"], "direct-rayleigh-mie");
+    let provenance = value["components"][0]["metadata"]["provenance"]
+        .as_str()
+        .unwrap();
+    assert!(provenance.contains("atmospheric propagation direct-rayleigh-mie"));
+    assert!(provenance.contains("site profile ctao-south-planning"));
     assert!(!provenance.contains("Noll+2012"));
 }
 

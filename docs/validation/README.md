@@ -13,6 +13,8 @@ validation of NSB 0.2.0.
 
 ## Evidence retained for traceability
 
+- [Site scattering and search measurements](site-scattering-and-search.md) cover the
+  lunar prediction changes, setup cost and the differences in usable time.
 - [Starlight transport](starlight-transport-267.md): independently refined
   synthetic spectral and angular integration.
 - [Multiple scattering](multiple-scattering-269.md): numerical references

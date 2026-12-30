@@ -44,7 +44,8 @@ Most callers should prefer the intended **core API**:
    [`NsbModelConfig`](../../crates/nsb/src/evaluator/types.rs) presets or builders.
 2. Build a [`PointQuery`](../../crates/nsb/src/evaluator/types.rs) or
    [`ThresholdQuery`](../../crates/nsb/src/planning/types.rs) with constructors
-   (`::new`, `with_*`), not struct literals.
+   (`::new`, `with_*`), not struct literals. For many directions at one place and time,
+   take one [`Sky`](../../crates/nsb/src/evaluator/sky.rs) from `NsbEvaluator::sky`.
 3. Read [`NsbResult`](../../crates/nsb/src/evaluator/types.rs) /
    [`ThresholdQueryResult`](../../crates/nsb/src/planning/types.rs) and per-component
    [`NsbComponentMetadata`](../../crates/nsb/src/evaluator/metadata.rs).
@@ -56,8 +57,9 @@ Typical imports from the crate root:
 | Task | Primary types |
 | --- | --- |
 | Point evaluation | `NsbEvaluator`, `PointQuery`, `ComponentMask`, `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`, `DEG` |
+| Many directions at one instant | `Sky` |
 | Threshold / window search | `ThresholdQuery`, `ThresholdQueryResult`, `SiteWindowContext` |
-| Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `StarlightExtinction`, `StarlightPropagation`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
+| Model configuration | `NsbModelConfig`, `AirglowModel`, `AirglowSelection`, `MoonlightModel`, `StarlightProduct`, `StarlightExtinction`, `GroundStarlight`, `StarlightPropagation`, `ZodiacalModel`, `ZodiacalExtinction`, `SiteProfileTag`, `SiteProfile`, `GenericClearSky`, `CalibrationStatus` |
 | Site profiles | `SiteProfile::<GenericClearSky>::generic_clear_sky()`, `SiteProfile::<P>::planning(...)` with caller-defined `P: SiteProfileTag`, `SiteProfile::custom(...)` and `SiteProfile::from_toml(...)` with a run-time name; `AtmosphericConditions` and `CustomSite` under `nsb::site` |
 | Scientific maturity | `NsbComponentMetadata`, `ComponentCalibrationStatus`, `BandDiagnostic` |
 | Errors | `NsbError`, `Result` |
@@ -71,7 +73,7 @@ fall into one of four intended classes.
 
 Intended for normal integrations and to become stable at the public API freeze.
 
-Includes evaluator types (`NsbEvaluator`, queries, results, `ComponentMask`,
+Includes evaluator types (`NsbEvaluator`, `Sky`, queries, results, `ComponentMask`,
 `Observer`, `Target`, `TargetDirection`, `HorizontalTarget`), opaque
 `NsbModelConfig` with getters/builders,
 model-selection enums (`AirglowModel`, `AirglowSelection`, `MoonlightModel`,
@@ -98,7 +100,7 @@ through `NsbEvaluator` results.
 Airglow separates **selection policy** (`AirglowSelection::{Automatic,
 Explicit}`) from **scientific model identity** (`AirglowModel`) and from
 **evaluation outcome** (`AirglowEvaluationOutcome`). Defaults use `Automatic`;
-until #157 admits a global climatological model, automatic policy resolves to
+until NSB has a global climatological model, automatic policy resolves to
 the temporary Paranal-derived **PALACE Oxygen** planning fallback
 (`ParanalPalaceOxygenV1`) with typed
 `AirglowFallbackReason::GlobalPlanningModelUnavailable` in
@@ -154,12 +156,13 @@ selection and `starlight_product()` inspects it.
 
 `StarlightExtinction` independently selects how the map value is carried to the
 ground (`with_starlight_extinction`, `starlight_extinction()`).
-`NsbEvaluator::starlight_propagation` returns the two factors of that
-propagation for one altitude, for callers that draw whole-sky images.
+`NsbEvaluator::starlight_propagation` returns that propagation for one place and
+instant, and `GroundStarlight::towards` its two terms in any direction, for callers
+that draw whole-sky images.
 `StarlightSpectrum` states how the light of an integrated map is divided among
 wavelengths (`with_starlight_spectrum`, `starlight_spectrum()`). Sub-bands of
 Starlight are an error until the caller accepts one, and
-`NsbEvaluator::starlight_band_propagation` returns their factors.
+`NsbEvaluator::starlight_band_propagation` returns their propagation.
 
 The concrete directional `Starlight` evaluator and `StarlightOutputs` are
 runtime implementation details. Applications evaluate Starlight through
@@ -179,7 +182,8 @@ scientifically important independent propagation dimension. The
 configuration/inspection contract.
 
 `ZodiacalExtinction` is not a scientific source-model identity. It independently
-selects atmospheric propagation: `Noll2012Approx` is the default and
+selects atmospheric propagation: `Noll2012Approx` is the default,
+`DirectRayleighMie` applies direct transmission with the site atmosphere, and
 `None` disables attenuation. Callers use `with_zodiacal_extinction` and
 `zodiacal_extinction`. The evaluator reports the selected source model and
 propagation truthfully in provenance, and the CLI model audit exposes both
@@ -190,8 +194,8 @@ foundation. It provides identity transport and direct wavelength-dependent
 Beer–Lambert extinction, applied only through origin-checked spectral APIs
 (`apply_energy_spectral` / `apply_photon_spectral`). Its `single` and `multiple`
 submodules are experimental reference solvers for scattered light. Zodiacal
-evaluation does **not** yet use this module: `ZodiacalExtinction` remains a
-component-specific path. See
+evaluation uses this module with `ZodiacalExtinction::DirectRayleighMie`; its default
+remains a component-specific path. See
 [Atmospheric transport](../specifications/atmospheric-transport.md),
 [single scattering](../specifications/single-scattering.md) and
 [multiple scattering](../specifications/multiple-scattering.md).
@@ -231,7 +235,7 @@ These must remain `pub(crate)` or private:
 
 - Noll extinction helper functions and internal geometry integrator constants
 - Bundled asset filesystem paths and internal date/storage helpers
-- Unit conversions and SkyCalc-specific internal quantity aliases
+- Unit conversions and internal units such as the rayleigh
 - Moonlight concrete evaluators, component-only outputs, tuning constants, and model-specific search helpers
 - Starlight concrete evaluator/component-only output and the removed `StarlightModel` naming
 - Zodiacal concrete evaluator/output, custom brightness-grid injection, and solar-spectrum replacement
@@ -299,7 +303,7 @@ Some scientific taxonomies are intentionally closed:
   airglow, moonlight, and starlight when a production map is bundled).
 - `ALL` is an **alias of that same frozen set**, not “every component the crate
   ever implements.”
-- Newly introduced physical components (for example Twilight, #159) are
+- Newly introduced physical components (`ComponentMask::TWILIGHT` is the first, #159) are
   **opt-in** after freeze. Adding a new bit must not silently change scientific
   results for callers that use `DEFAULT` / `ALL` / `PointQuery::new` defaults.
 - Intentional default-composition changes require an explicit model-contract /
@@ -334,7 +338,8 @@ Construct profiles with
 When the name is known only at run time, `SiteProfile::from_toml(text)` reads the
 [site-profile file](../user-guide/observatory-customization.md#the-atmosphere-of-your-site)
 and `SiteProfile::custom(name, surface_pressure, aerosol, provenance)` takes the same
-values with their types. Both give a `SiteProfile<CustomSite>`.
+values with their types. The pressure and the aerosol are optional. Both functions give
+a `SiteProfile<CustomSite>`.
 The planning constructor validates finite altitude, physical atmospheric inputs
 (including pressure), and non-empty provenance, returning `Result`. Attach a
 profile through `NsbModelConfig::with_site_profile`, which type-erases internally;
@@ -363,13 +368,15 @@ For the frozen public baseline, CI enforces:
    match the API generated from HEAD.
 2. **SemVer gate** — when a valid frozen base revision is supplied,
    `cargo public-api diff $BASE..HEAD` runs with `--deny=removed --deny=changed`.
-   The horizontal-target migration's four exact before/after query signatures are recorded in
-   `crates/nsb/api/target-direction-migration.json`. Only when the historical
+   Reviewed changes of a signature are recorded in
+   `crates/nsb/api/signature-migrations.json`, each as one exact before/after pair:
+   the four query signatures of the horizontal targets, and two Starlight methods
+   that changed before any release had them. Only when the historical
    snapshot still contains those old signatures does the structural diff allow
    changes; an additional line-preservation check rejects every unrelated
    removed or changed historical item. Updating the current snapshot cannot
    bypass that check. Ordinary additions require no exception maintenance.
-   Comparisons whose base already includes the migration use both deny flags.
+   Comparisons whose base already includes the migrations use both deny flags.
 3. **Forbidden-API guard** — deliberately excluded public implementation
    details remain absent.
 

@@ -3,14 +3,13 @@
 schema_version = 1
 name = "ctao-north-planning"
 provenance = """
-CTAO-North planning preset: representative ORM/La Palma altitude, fixed planning \
-pressure, Siderust default Rayleigh scale height, and bundled Paranal-like clear-sky \
-Mie parameterization. This is not yet a validated CTA-N aerosol calibration and does \
-not identify the observer as ORM."""
-surface_pressure_hpa = 770.0
+CTAO-North planning preset. Average pressure and mean aerosol of clear nights of \
+2013-2020 above the lidar at 2,200 m beside the site (Fruck et al. 2022, MNRAS 515, \
+4520). The exponent is the middle of 1.5-2.0, measured without dust at Izana (Maring et \
+al. 2000). This is not a calibration of the site, and it leaves out Saharan dust."""
+surface_pressure_hpa = 788.0
 
-# `MieParams::PARANAL` of Siderust.
 [aerosol]
-optical_depth = 0.05
-wavelength_nm = 550.0
-angstrom_exponent = 1.38
+optical_depth = 0.030
+wavelength_nm = 532.0
+angstrom_exponent = 1.75

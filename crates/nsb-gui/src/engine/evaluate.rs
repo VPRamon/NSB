@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! One component at one direction and instant, through the public NSB API.
+//! One component at one instant, through the public NSB API.
 
 use crate::model::{library_time, Component, Contribution, ModelChoice, Pointing, Site};
 use chrono::{DateTime, Utc};
 use nsb::solar_activity::resolve_f107;
-use nsb::{NsbError, NsbEvaluator, PointQuery, Target, TargetDirection};
+use nsb::{NsbError, NsbEvaluator, PointQuery, Sky, TargetDirection};
 use rayon::prelude::*;
-use std::sync::Arc;
 
 /// Why a stage produced nothing.
 pub enum Stop {
@@ -24,8 +23,8 @@ impl From<String> for Stop {
 
 /// Evaluate `count` items in parallel, giving up as soon as `superseded`.
 ///
-/// A fine sky takes most of a second; without this, every change of time
-/// would wait for the previous sky to finish.
+/// A fine sky takes longer than a frame on screen; without this, every change of
+/// time would wait for the previous sky to finish.
 pub fn evaluate_all<T: Send>(
     count: usize,
     superseded: &(impl Fn() -> bool + Sync),
@@ -45,7 +44,7 @@ pub fn evaluate_all<T: Send>(
 /// Evaluators for the last model choice, one per component scope.
 #[derive(Default)]
 pub struct Evaluators {
-    cached: [Option<(ModelChoice, Arc<NsbEvaluator>)>; Component::COUNT],
+    cached: [Option<(ModelChoice, NsbEvaluator)>; Component::COUNT],
 }
 
 impl Evaluators {
@@ -53,52 +52,65 @@ impl Evaluators {
         &mut self,
         component: Component,
         model: &ModelChoice,
-    ) -> Result<Arc<NsbEvaluator>, String> {
+    ) -> Result<NsbEvaluator, String> {
         let scope = model.scoped_to(component);
         let slot = &mut self.cached[component.index()];
         if let Some((cached, evaluator)) = slot {
             if *cached == scope {
-                return Ok(Arc::clone(evaluator));
+                return Ok(evaluator.clone());
             }
         }
-        let evaluator =
-            Arc::new(NsbEvaluator::with_config(scope.config()).map_err(|e| e.to_string())?);
-        *slot = Some((scope, Arc::clone(&evaluator)));
+        let evaluator = NsbEvaluator::with_config(scope.config()).map_err(|e| e.to_string())?;
+        *slot = Some((scope, evaluator.clone()));
         Ok(evaluator)
     }
 }
 
-/// `Ok(None)` when the model is not defined there, `Err` for real failures.
-pub fn contribution(
-    evaluator: &NsbEvaluator,
+/// One component of the sky over a site at one instant.
+pub struct ComponentSky {
     component: Component,
-    site: &Site,
-    time: DateTime<Utc>,
-    target: impl Into<TargetDirection>,
-) -> Result<Option<Contribution>, String> {
-    let query = PointQuery::new(site.observer(), library_time(time), target)
-        .with_components(component.mask());
-    match evaluator.evaluate(&query) {
-        Ok(result) => Ok(result.components.first().map(|value| Contribution {
+    sky: Sky,
+}
+
+impl ComponentSky {
+    pub fn new(
+        evaluator: &NsbEvaluator,
+        component: Component,
+        site: &Site,
+        time: DateTime<Utc>,
+    ) -> Result<Self, String> {
+        let sky = evaluator
+            .sky(site.observer(), library_time(time), component.mask())
+            .map_err(|error| format!("{}: {error}", component.label()))?;
+        Ok(Self { component, sky })
+    }
+
+    /// `Ok(None)` when the model is not defined there, `Err` for real failures.
+    pub fn contribution(&self, target: TargetDirection) -> Result<Option<Contribution>, String> {
+        let result = self.defined(self.sky.evaluate(target))?;
+        let value = result.and_then(|result| result.components.into_iter().next());
+        Ok(value.map(|value| Contribution {
             radiance: value.integrated.value(),
             s10: value
                 .bv_diagnostics_available
                 .then(|| (value.b_flux_s10.value(), value.v_flux_s10.value())),
-        })),
-        Err(NsbError::OutOfRange(_)) => Ok(None),
-        Err(error) => Err(format!("{}: {error}", component.label())),
+        }))
     }
-}
 
-/// Resolve a pointing once so the components share the frame transformation.
-pub fn resolve(
-    target: TargetDirection,
-    site: &Site,
-    time: DateTime<Utc>,
-) -> Result<Target, String> {
-    target
-        .resolve(site.observer(), library_time(time))
-        .map_err(|error| error.to_string())
+    /// The radiance of [`Self::contribution`] at an altitude and azimuth, in less time.
+    pub fn radiance(&self, alt: f64, az: f64) -> Result<Option<f64>, String> {
+        let direction = Pointing::Horizontal { alt, az }.direction();
+        let radiance = self.defined(self.sky.radiance(direction))?;
+        Ok(radiance.map(|value| value.value()))
+    }
+
+    fn defined<T>(&self, result: Result<T, NsbError>) -> Result<Option<T>, String> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(NsbError::OutOfRange(_)) => Ok(None),
+            Err(error) => Err(format!("{}: {error}", self.component.label())),
+        }
+    }
 }
 
 /// Scientific standing of the model behind one component.

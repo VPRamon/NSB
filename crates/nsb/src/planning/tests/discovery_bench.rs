@@ -23,11 +23,6 @@ fn run(
     step: f64,
 ) -> (f64, Costs, Vec<Vec<Interval<ModifiedJulianDate>>>) {
     let started = Instant::now();
-    // Each measured schedule starts with an empty astronomical cache.
-    let mut fresh_context = context.clone();
-    fresh_context.astronomy =
-        std::sync::Arc::new(super::astronomy::AstronomyCache::new(context.observer));
-    let context = &fresh_context;
     let mut costs = Costs::default();
     let mut output = Vec::new();
     for q in queries {
@@ -36,7 +31,7 @@ fn run(
         let windows = if adaptive {
             filters::adaptive_threshold_windows(evaluator, &p).unwrap()
         } else {
-            super::filters::threshold_windows(&p)
+            super::filters::threshold_windows(&p).unwrap()
         };
         let parts: Vec<_> = if adaptive {
             vec![discovery::search_windows(
@@ -89,7 +84,7 @@ fn run(
             costs.peak_depth = costs.peak_depth.max(c.peak_depth);
             costs.bracket_seconds += c.bracket_seconds;
         }
-        scan::coalesce_periods(&mut periods);
+        let periods = Interval::normalize(&periods);
         // Exercise the native output projection too: these must be usable
         // schedules, rather than unexportable internal crossing candidates.
         for &period in &periods {
@@ -185,7 +180,16 @@ fn confirm_accepted_island(
             super::reference_scan::above_threshold_periods(w, step, &f, q.threshold).unwrap();
         accepted.extend(super::reference_scan::complement_periods(w, &above));
     }
-    scan::coalesce_periods(&mut accepted);
+    let mut accepted = Interval::normalize(&accepted);
+    // The Moon moves in steps of 40 µs, the resolution of a Julian date. Near an edge they
+    // can repeat a crossing within milliseconds.
+    accepted.dedup_by(|next, last| {
+        let repeated = (next.start - last.end).value() * 86400.0 <= 0.02;
+        if repeated {
+            last.end = next.end;
+        }
+        repeated
+    });
     accepted.len() == 1
         && (accepted[0].start - island.start).value().abs() * 86400.0 <= 0.106
         && (accepted[0].end - island.end).value().abs() * 86400.0 <= 0.106
@@ -202,7 +206,7 @@ pub(super) fn compare(
     allow_new_events: bool,
 ) -> Comparison {
     let p = prepare::prepare_target_threshold(evaluator, context, q).unwrap();
-    let windows = super::filters::threshold_windows(&p);
+    let windows = super::filters::threshold_windows(&p).unwrap();
     let mut used = vec![false; actual.len()];
     let mut artifacts = 0;
     let mut fine_missed_excursions = 0;
@@ -451,7 +455,7 @@ fn measure(
             let p = prepare::prepare_target_threshold(&evaluator, &context, q).unwrap();
             q.threshold += match p.starlight {
                 super::types::PreparedStarlight::Constant(v) => v,
-                super::types::PreparedStarlight::Propagated(source) => source.integrated,
+                super::types::PreparedStarlight::Propagated { source, .. } => source,
                 _ => panic!("expected one starlight map value"),
             };
         }

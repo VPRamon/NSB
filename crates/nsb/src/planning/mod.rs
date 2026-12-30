@@ -11,7 +11,7 @@
 //! remain available as thin wrappers defined in this module so the evaluator
 //! does not depend on planning.
 
-mod astronomy;
+mod ephemeris;
 mod filters;
 mod healpix_partition;
 mod intervals;
@@ -38,6 +38,9 @@ mod strict_tests;
 #[cfg(test)]
 #[path = "tests/fixtures.rs"]
 mod test_fixtures;
+#[cfg(test)]
+#[path = "tests/twilight_tests.rs"]
+mod twilight_tests;
 
 pub use types::{SiteWindowContext, ThresholdQuery, ThresholdQueryResult};
 

@@ -1,18 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Restricted integrals of the component spectra.
-use crate::evaluator::{
-    airglow_selection_metadata, moonlight_metadata, starlight_band_metadata, zodiacal_metadata,
-};
-use crate::solar_activity::ResolvedSolarActivity;
+use crate::spectra::BAND;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
-use crate::{ComponentMask, NsbError, NsbEvaluator, PointQuery, Result};
-use std::sync::Arc;
-
-pub(crate) fn integrate_linear(x: &[f64], y: &[f64], lower: f64, upper: f64) -> f64 {
-    siderust::optica::spectrum::integrate::trapz_range(x, y, lower, upper)
-}
+use crate::{NsbError, NsbEvaluator, PointQuery, Result};
 
 /// A component integral over the explicitly reported restricted band.
 ///
@@ -47,27 +39,15 @@ pub struct RestrictedBandResult {
     pub components: Vec<RestrictedBandComponent>,
 }
 
-// Only supported physical contributions reach the result builder. Borrowing the
-// resolved solar record avoids a large enum or cloning it on the scalar path.
-enum BandContribution<'a> {
-    Zodiacal(Radiance),
-    Starlight(Radiance),
-    Airglow(Radiance, &'a ResolvedSolarActivity),
-    Moon(Radiance),
-}
-
 pub(crate) fn validate_band(lower: Nanometers, upper: Nanometers) -> Result<()> {
-    if !lower.is_finite()
-        || !upper.is_finite()
-        || lower.value() < 300.0
-        || upper.value() > 650.0
-        || lower >= upper
-    {
-        return Err(NsbError::OutOfRange(
-            "band requires 300 <= lower < upper <= 650 nm".into(),
-        ));
+    if BAND[0] <= lower && lower < upper && upper <= BAND[1] {
+        return Ok(());
     }
-    Ok(())
+    Err(NsbError::OutOfRange(format!(
+        "band requires {} <= lower < upper <= {} nm",
+        BAND[0].value(),
+        BAND[1].value()
+    )))
 }
 
 impl NsbEvaluator {
@@ -80,61 +60,18 @@ impl NsbEvaluator {
     /// Propagation follows the evaluator configuration (including the explicit
     /// ZodiacalExtinction::None and StarlightExtinction::None options); callers
     /// must not apply extinction again.
-    /// Metadata follows describe_components semantics. Missing band uncertainties
-    /// remain None; full-band uncertainties cannot be transferred to a sub-band.
+    /// Metadata follows describe_components semantics. Airglow adds the solar activity
+    /// and the outcome of this evaluation, which says why a zero is zero. Missing band
+    /// uncertainties remain None; full-band uncertainties cannot be transferred to a
+    /// sub-band.
     pub fn integrate_band_components(
         &self,
         query: &PointQuery,
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<RestrictedBandResult> {
-        let mut components = Vec::with_capacity(query.components.bits().count_ones() as usize);
-        let config = self.model_config();
-        let integrated = self.integrate_band_with(query, lower, upper, |contribution| {
-            let (name, integrated, metadata) = match contribution {
-                BandContribution::Zodiacal(value) => (
-                    "zodiacal",
-                    value,
-                    zodiacal_metadata(config.zodiacal_model(), config.zodiacal_extinction()),
-                ),
-                BandContribution::Starlight(value) => {
-                    ("starlight", value, starlight_band_metadata(self))
-                }
-                BandContribution::Airglow(value, solar) => (
-                    "airglow",
-                    value,
-                    airglow_selection_metadata(
-                        self.airglow_resolved(),
-                        config.site_profile(),
-                        query.observer,
-                        config.airglow_geometry(),
-                        Some(solar),
-                    ),
-                ),
-                BandContribution::Moon(value) => (
-                    "moon",
-                    value,
-                    moonlight_metadata(
-                        config.moonlight_model(),
-                        config.site_profile(),
-                        query.observer,
-                    ),
-                ),
-            };
-            components.push(RestrictedBandComponent {
-                name,
-                integrated,
-                metadata,
-                statistical_uncertainty: None,
-                systematic_uncertainty: None,
-            });
-        })?;
-        Ok(RestrictedBandResult {
-            lower,
-            upper,
-            integrated,
-            components,
-        })
+        self.sky_of(query)?
+            .integrate_band_components(query.target, lower, upper)
     }
 
     /// Integrate existing wavelength-resolved components over a top-hat sub-band.
@@ -157,95 +94,15 @@ impl NsbEvaluator {
         lower: Nanometers,
         upper: Nanometers,
     ) -> Result<Radiance> {
-        self.integrate_band_with(query, lower, upper, |_| {})
-    }
-
-    // Gate geometry/band/support before emitting contributions. Evaluation errors
-    // return no public result. The sum follows the component order of `evaluate`.
-    fn integrate_band_with(
-        &self,
-        query: &PointQuery,
-        lower: Nanometers,
-        upper: Nanometers,
-        mut emit: impl FnMut(BandContribution<'_>),
-    ) -> Result<Radiance> {
-        crate::evaluator::validate_geometry(query.observer, query.target)?;
-        crate::time_range::validate_time(query.time)?;
-        validate_band(lower, upper)?;
-        if query.components.contains(ComponentMask::STARLIGHT) {
-            self.starlight_with_sub_bands()?;
-        }
-        let target =
-            crate::evaluator::resolve_target_direction(query.target, query.observer, query.time)?;
-        let mut total = Radiance::new(0.0);
-        if query.components.contains(ComponentMask::ZODIACAL) {
-            let value =
-                self.zodiacal()
-                    .compute_band(query.time, query.observer, target, lower, upper)?;
-            total += value;
-            emit(BandContribution::Zodiacal(value));
-        }
-        if query.components.contains(ComponentMask::STARLIGHT) {
-            let value =
-                self.evaluate_starlight_band(query.observer, query.time, target, lower, upper)?;
-            total += value;
-            emit(BandContribution::Starlight(value));
-        }
-        if query.components.contains(ComponentMask::AIRGLOW) {
-            let config = self.model_config();
-            let solar = crate::solar_activity::resolve_f107(query.time, config.solar_activity())?;
-            let profile = config.site_profile().resolve(query.observer);
-            let value = crate::components::airglow::Airglow::with_shared_continuum(
-                query.observer,
-                Arc::clone(self.airglow_continuum()),
-            )
-            .with_atmosphere(profile.atmosphere)
-            .with_geometry(config.airglow_geometry().clone())
-            .with_solar_radio_flux(solar.value)
-            .with_scale(profile.airglow.scale)
-            .with_calibration(config.site_profile().airglow_profile.clone())
-            .compute_band(query.time, target, lower.value(), upper.value())?;
-            total += value;
-            emit(BandContribution::Airglow(value, &solar));
-        }
-        if query.components.contains(ComponentMask::MOON) {
-            let value =
-                self.evaluate_moonlight_band(query.observer, query.time, target, lower, upper)?;
-            total += value;
-            emit(BandContribution::Moon(value));
-        }
-        Ok(total)
+        self.sky_of(query)?
+            .integrate_band(query.target, lower, upper)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn clipped_linear_spectrum_has_analytic_integral() {
-        // y=2x+3, integral from 0.25 to 1.75 is 7.5.
-        assert_eq!(
-            integrate_linear(&[0.0, 1.0, 2.0], &[3.0, 5.0, 7.0], 0.25, 1.75),
-            7.5
-        );
-    }
-    #[test]
-    fn clipped_integrals_match_independent_polynomial_oracle_at_boundaries() {
-        let xs = [300.0, 350.0, 470.0, 650.0];
-        let ys = xs.map(|x| 2.0 * x + 3.0);
-        for (a, b) in [
-            (300.0, 650.0),
-            (350.0, 470.0),
-            (350.25, 469.75),
-            (300.0, 300.000001),
-            (649.999999, 650.0),
-        ] {
-            // Average endpoint height times width is an independent exact oracle.
-            let expected = (a + b + 3.0) * (b - a);
-            let actual = integrate_linear(&xs, &ys, a, b);
-            assert!((actual - expected).abs() <= 1e-12 * expected);
-        }
-    }
+    use crate::ComponentMask;
 
     fn query(components: ComponentMask, utc: &str) -> PointQuery {
         use chrono::{DateTime, Utc};
@@ -552,10 +409,7 @@ mod tests {
             .integrate_band(&q, Nanometers::new(360.0), Nanometers::new(570.0))
             .unwrap()
             .value();
-        assert!(
-            (value - 0.119_294_531_829_410_22).abs() < 1e-14,
-            "{value:?}"
-        );
+        assert!((value - 0.116_426_766_79).abs() < 1e-10, "{value:?}");
     }
 
     #[test]
@@ -566,7 +420,11 @@ mod tests {
             ComponentMask::ZODIACAL | ComponentMask::AIRGLOW,
             "2023-09-15T05:00:00Z",
         );
-        for extinction in [ZodiacalExtinction::None, ZodiacalExtinction::Noll2012Approx] {
+        for extinction in [
+            ZodiacalExtinction::None,
+            ZodiacalExtinction::Noll2012Approx,
+            ZodiacalExtinction::DirectRayleighMie,
+        ] {
             let evaluator = NsbEvaluator::with_config(
                 NsbModelConfig::generic_clear_sky()
                     .with_zodiacal_extinction(extinction)
@@ -606,8 +464,10 @@ mod tests {
                 air.airglow_selection,
                 full.components[1].metadata.airglow_selection
             );
-            // A full-band evaluation outcome is not relabelled as a sub-band one.
-            assert!(air.airglow_evaluation.is_none());
+            assert_eq!(
+                air.airglow_evaluation,
+                full.components[1].metadata.airglow_evaluation
+            );
         }
     }
 

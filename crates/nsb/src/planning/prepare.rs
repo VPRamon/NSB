@@ -2,15 +2,14 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Target-independent and target-specific preparation for window searches.
 
+use super::ephemeris::WindowEphemeris;
 use super::types::{PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery};
 use crate::components::airglow;
-use crate::components::starlight::StarlightExtinction;
+use crate::components::twilight::{self, TwilightSky};
 use crate::error::{NsbError, Result};
-use crate::evaluator::{ComponentMask, NsbEvaluator, TargetDirection};
-use siderust::bodies::Moon as MoonBody;
-use siderust::coordinates::{spherical::direction, transform::TransformFrame};
-use siderust::event::altitude::{above_threshold as altitude_above_threshold, SearchOpts};
-use siderust::qtty::Degrees;
+use crate::evaluator::{ComponentMask, HorizontalTarget, NsbEvaluator, TargetDirection};
+use crate::spectra::BAND;
+use crate::units::angular::Degrees;
 use siderust::time::{intersect_periods, Interval as TimePeriod, ModifiedJulianDate};
 use std::sync::Arc;
 
@@ -43,77 +42,46 @@ pub(crate) fn prepare_site_context(
     query: &ThresholdQuery,
     tt_window: TimePeriod<ModifiedJulianDate>,
 ) -> Result<SiteWindowContext> {
-    let astronomy = Arc::new(super::astronomy::AstronomyCache::new(query.observer));
-    let uses_airglow = query.components.contains(ComponentMask::AIRGLOW);
-    let uses_moon = query.components.contains(ComponentMask::MOON);
-    let prepare_nights = || {
-        if uses_airglow {
-            airglow::temporal::astronomical_nights_for_window(tt_window, query.observer)
-        } else {
-            Vec::new()
-        }
-    };
-    let prepare_moon = || {
-        uses_moon.then(|| {
-            altitude_above_threshold(
-                &MoonBody,
-                &query.observer,
-                tt_window,
-                Degrees::new(0.0),
-                SearchOpts::default(),
-            )
-        })
-    };
-    let (night_periods, moon_visible_periods) = rayon::join(prepare_nights, prepare_moon);
-    let sun_filter_periods = match query.sun_altitude_ceiling {
-        Some(sun_max) if uses_airglow && airglow::temporal::is_astronomical_twilight(sun_max) => {
-            intersect_periods(&night_periods, &[tt_window])
-        }
-        Some(sun_max) => {
-            airglow::temporal::sun_below_threshold_periods(tt_window, query.observer, sun_max)
-        }
+    let time_data = tempoch::time_data_status();
+    let ephemeris = WindowEphemeris::new(tt_window, query.observer, query.components);
+    let sun_altitude_ceiling = sun_ceiling(query);
+    let sun_filter_periods = match sun_altitude_ceiling {
+        Some(ceiling) => ephemeris.sun_below(ceiling),
         None => vec![tt_window],
     };
-    let airglow_model = uses_airglow.then(|| {
-        let profile = evaluator
-            .model_config()
-            .site_profile()
-            .resolve(query.observer);
-        airglow::Airglow::with_shared_continuum(
-            query.observer,
-            Arc::clone(evaluator.airglow_continuum()),
-        )
-        .with_atmosphere(profile.atmosphere)
-        .with_geometry(evaluator.model_config().airglow_geometry().clone())
-        .with_scale(profile.airglow.scale)
-        .with_calibration(
-            evaluator
-                .model_config()
-                .site_profile()
-                .airglow_profile
-                .clone(),
-        )
-    });
+    let uses_airglow = query.components.contains(ComponentMask::AIRGLOW);
+    // Under a low enough ceiling there is airglow whenever the search looks.
+    let needs_nights = uses_airglow
+        && sun_altitude_ceiling.is_none_or(|ceiling| ceiling > airglow::temporal::HIGHEST_SUN);
+    let night_periods = needs_nights.then(|| ephemeris.sun_below(airglow::temporal::HIGHEST_SUN));
+    let uses_moonlight = query.components.contains(ComponentMask::MOON);
+    let moon_visible_periods = uses_moonlight.then(|| ephemeris.moon_up());
+    let air = evaluator.air_column(query.observer)?;
+    let moonlight = uses_moonlight
+        .then(|| evaluator.config().moonlight_model().in_air(air.conditions))
+        .transpose()?;
+    let airglow_model = uses_airglow.then(|| evaluator.airglow_at(query.observer, &air));
     let solar_activity_cache = uses_airglow
         .then(|| {
-            crate::solar_activity::SolarActivityValueCache::new(
-                evaluator.model_config().solar_activity(),
-            )
+            crate::solar_activity::SolarActivityValueCache::new(evaluator.config().solar_activity())
         })
         .transpose()?;
-    astronomy.validate_time_data()?;
+    validate_time_data(&time_data)?;
     Ok(SiteWindowContext {
-        evaluator_identity: Arc::clone(evaluator.identity()),
-        astronomy,
+        evaluator: evaluator.clone(),
+        time_data,
+        ephemeris: Arc::new(ephemeris),
         observer: query.observer,
         window: query.window,
         components: query.components,
         sun_altitude_ceiling: query.sun_altitude_ceiling,
         tt_window,
         sun_filter_periods: Arc::from(sun_filter_periods),
-        night_periods: Arc::from(night_periods),
+        night_periods: night_periods.map(Arc::from),
+        air,
         airglow_model,
         solar_activity_cache,
+        moonlight,
         moon_visible_periods: moon_visible_periods.map(Arc::from),
     })
 }
@@ -123,7 +91,7 @@ pub(crate) fn validate_site_context(
     context: &SiteWindowContext,
     query: &ThresholdQuery,
 ) -> Result<()> {
-    if !Arc::ptr_eq(&context.evaluator_identity, evaluator.identity()) {
+    if !context.evaluator.is(evaluator) {
         return Err(NsbError::OutOfRange(
             "site window context belongs to a different evaluator".to_string(),
         ));
@@ -138,7 +106,18 @@ pub(crate) fn validate_site_context(
                 .to_string(),
         ));
     }
-    context.astronomy.validate_time_data()
+    validate_time_data(&context.time_data)
+}
+
+/// Civil times keep their meaning only with the time data that prepared a context.
+fn validate_time_data(prepared_with: &tempoch::TimeDataStatus) -> Result<()> {
+    if *prepared_with == tempoch::time_data_status() {
+        return Ok(());
+    }
+    Err(NsbError::Unsupported(
+        "time-data bundle changed; prepare a new site window context; no partial schedule returned"
+            .into(),
+    ))
 }
 
 pub(crate) fn prepare_target_threshold(
@@ -146,24 +125,64 @@ pub(crate) fn prepare_target_threshold(
     context: &SiteWindowContext,
     query: &ThresholdQuery,
 ) -> Result<PreparedThresholdQuery> {
+    validate_twilight_threshold(evaluator, query)?;
     let starlight = prepare_starlight(evaluator, query)?;
-    let target_visible_periods = target_visible_periods(query, context.tt_window)?;
+    let target_visible_periods = target_visible_periods(query, context);
     let candidate_windows =
         intersect_periods(context.sun_filter_periods.as_ref(), &target_visible_periods);
     let prepared = PreparedThresholdQuery {
-        astronomy: Arc::clone(&context.astronomy),
+        ephemeris: Arc::clone(&context.ephemeris),
         observer: query.observer,
         target: query.target,
         components: query.components,
         starlight,
         tt_window: context.tt_window,
-        night_periods: Arc::clone(&context.night_periods),
+        night_periods: context.night_periods.clone(),
         candidate_windows,
+        air: Arc::clone(&context.air),
         airglow_model: context.airglow_model.clone(),
         solar_activity_cache: context.solar_activity_cache.clone(),
+        moonlight: context.moonlight.clone(),
         moon_visible_periods: context.moon_visible_periods.clone(),
     };
     Ok(prepared)
+}
+
+/// The search only looks when the Sun is below this.
+///
+/// With a higher Sun, twilight is brighter than every threshold that
+/// [`validate_twilight_threshold`] accepts.
+fn sun_ceiling(query: &ThresholdQuery) -> Option<Degrees> {
+    let ceiling = query.sun_altitude_ceiling;
+    if !query.components.contains(ComponentMask::TWILIGHT) {
+        return ceiling;
+    }
+    let highest = twilight::HIGHEST_SUN;
+    Some(ceiling.map_or(highest, |ceiling| ceiling.min(highest)))
+}
+
+/// A search with twilight leaves out the times when the Sun is too high for the model.
+///
+/// That is right while the darkest direction, the zenith, is above the threshold when the
+/// model ends: the sky only gets brighter as the Sun rises.
+fn validate_twilight_threshold(evaluator: &NsbEvaluator, query: &ThresholdQuery) -> Result<()> {
+    let ceiling = query.sun_altitude_ceiling;
+    if sun_ceiling(query) == ceiling {
+        return Ok(());
+    }
+    let highest = twilight::HIGHEST_SUN;
+    let site = evaluator.config().site_profile();
+    let pressure = site.atmosphere_at(query.observer).surface_pressure;
+    let towards = |altitude: Degrees| HorizontalTarget::new(altitude, Degrees::new(0.0));
+    let darkest = TwilightSky::new(towards(highest), pressure)?;
+    if query.threshold < darkest.between(towards(Degrees::new(90.0)), BAND)? {
+        return Ok(());
+    }
+    Err(NsbError::OutOfRange(format!(
+        "the threshold may accept a sky with the Sun less than {}° below the horizon, where there is no twilight model; use a lower threshold or a Sun-altitude ceiling of {}° or less",
+        -highest.value(),
+        highest.value()
+    )))
 }
 
 fn prepare_starlight(
@@ -173,48 +192,32 @@ fn prepare_starlight(
     if !query.components.contains(ComponentMask::STARLIGHT) {
         return Ok(PreparedStarlight::Disabled);
     }
-    match query.target {
+    let place = evaluator.starlight_place(query.observer)?;
+    Ok(match query.target {
         TargetDirection::Equatorial(target) => {
-            let source = evaluator.starlight_source(target)?;
-            Ok(match evaluator.config().starlight_extinction() {
-                StarlightExtinction::None => PreparedStarlight::Constant(source.integrated),
-                StarlightExtinction::SolarShapeFirstOrder => PreparedStarlight::Propagated(source),
-            })
-        }
-        TargetDirection::Horizontal(_) => Ok(PreparedStarlight::Dynamic),
-    }
-}
-
-/// Target altitude eligibility over the search window.
-///
-/// Fixed equatorial targets use Siderust ICRS altitude-event periods. Fixed
-/// horizontal targets have constant altitude, so the filter is all-or-nothing
-/// for the whole TT window (equality at the floor remains eligible).
-fn target_visible_periods(
-    query: &ThresholdQuery,
-    tt_window: TimePeriod<ModifiedJulianDate>,
-) -> Result<Vec<TimePeriod<ModifiedJulianDate>>> {
-    let Some(target_min) = query.target_altitude_floor else {
-        return Ok(vec![tt_window]);
-    };
-    match query.target {
-        TargetDirection::Equatorial(target) => {
-            let target_dir: direction::ICRS = target.to_frame();
-            Ok(altitude_above_threshold(
-                &target_dir,
-                &query.observer,
-                tt_window,
-                target_min,
-                SearchOpts::default(),
-            ))
-        }
-        TargetDirection::Horizontal(direction) => {
-            let alt = direction.alt();
-            if alt >= target_min {
-                Ok(vec![tt_window])
-            } else {
-                Ok(Vec::new())
+            let source = evaluator.starlight_source(target)?.integrated;
+            match place {
+                None => PreparedStarlight::Constant(source),
+                Some(place) => PreparedStarlight::Propagated { source, place },
             }
         }
+        TargetDirection::Horizontal(_) => PreparedStarlight::Dynamic { place },
+    })
+}
+
+/// When the target is above its floor.
+fn target_visible_periods(
+    query: &ThresholdQuery,
+    context: &SiteWindowContext,
+) -> Vec<TimePeriod<ModifiedJulianDate>> {
+    match (query.target, query.target_altitude_floor) {
+        (TargetDirection::Equatorial(target), Some(floor)) => {
+            context.ephemeris.target_above(target, floor)
+        }
+        // A horizontal target does not move.
+        (TargetDirection::Horizontal(direction), Some(floor)) if direction.alt() < floor => {
+            Vec::new()
+        }
+        _ => vec![context.tt_window],
     }
 }

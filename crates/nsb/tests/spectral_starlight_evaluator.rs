@@ -9,6 +9,7 @@ use nsb::transport::single::starlight::{
 };
 use nsb::transport::single::AerosolPhase;
 use nsb::units::qtty::{Albedos, Degrees, Meters, Nanometers, Quantity};
+use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandRadiance;
 use nsb::{NsbEvaluator, NsbModelConfig, Observer, StarlightProduct};
 use nsb::{SpectralStarlightMode as Mode, SpectralStarlightResult as Output};
 use sha2::{Digest, Sha256};
@@ -94,6 +95,23 @@ fn projected() -> ProjectedSettings {
         wavelength: wavelength(),
         kernel_mu: 128,
         kernel_azimuth: 64,
+    }
+}
+/// A faster plan, with few directions inside the atmosphere.
+fn few_directions() -> ProjectedSettings {
+    ProjectedSettings {
+        solver: MultipleScatteringSettings {
+            mu_nodes: 4,
+            azimuth_nodes: 8,
+            ..projected().solver
+        },
+        boundary: HealpixSettings {
+            subdivision: 32,
+            refinements: 2,
+            ..HealpixSettings::default()
+        },
+        kernel_azimuth: 16,
+        ..projected()
     }
 }
 fn close(actual: f64, expected: f64, relative: f64) {
@@ -312,20 +330,7 @@ fn a_list_of_directions_gives_what_each_direction_gives_alone() {
     let e = evaluator(source());
     let a = medium(0.08, 0., 0., 0.08);
     let p = phase(0.);
-    let settings = ProjectedSettings {
-        solver: MultipleScatteringSettings {
-            mu_nodes: 4,
-            azimuth_nodes: 8,
-            ..projected().solver
-        },
-        boundary: HealpixSettings {
-            subdivision: 32,
-            refinements: 2,
-            ..HealpixSettings::default()
-        },
-        kernel_azimuth: 16,
-        ..projected()
-    };
+    let settings = few_directions();
     // Atmospheric modes reject the last direction, which has a zenith distance of 85°.
     let views = [90., 53., 20., 5.]
         .map(|altitude| Horizontal::new(Degrees::new(altitude), Degrees::new(2. * altitude)));
@@ -384,6 +389,118 @@ fn a_list_of_directions_gives_what_each_direction_gives_alone() {
     assert!(e
         .evaluate_spectral_starlight_views(geometry(), &views, incomplete, Mode::Identity)
         .is_err());
+}
+
+/// A map of twelve pixels of different brightness and error. The radiance of each pixel is
+/// raised by some times its error.
+fn uneven(raised: impl Fn(usize) -> f64) -> NsbEvaluator {
+    let mut map: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
+    for (pixel, value) in map["pixels"].as_array_mut().unwrap().iter_mut().enumerate() {
+        let errors = [1., 2., 3.].map(|bin| 1e-5 * bin * (1 + 5 * pixel % 7) as f64);
+        for (bin, error) in errors.into_iter().enumerate() {
+            let radiance = value["radiance"][bin].as_f64().unwrap() * (1 + 3 * pixel % 5) as f64;
+            value["radiance"][bin] = (radiance + raised(pixel) * error).into();
+        }
+        value["statistical_sigma"] = errors.to_vec().into();
+    }
+    let map = serde_json::to_vec(&map).unwrap();
+    let hash: String = Sha256::digest(&map)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    evaluator(Arc::new(
+        StarlightMap::from_json_bytes(&map, &hash).unwrap(),
+    ))
+}
+
+/// Raises pixels by their error, so it does not use what the function under test does.
+#[test]
+fn statistical_errors_are_the_response_to_the_errors_of_the_map() {
+    let (a, p) = (medium(0.08, 0.05, 0.9, 0.02), phase(0.));
+    let bin = [390., 420.].map(Nanometers::new);
+    let single = Mode::Single {
+        atmosphere: &a,
+        phase: &p,
+        assumption: FLAT,
+        angular: angular(),
+        wavelength: wavelength(),
+    };
+    let multiple = Mode::Multiple {
+        atmosphere: &a,
+        phase: &p,
+        assumption: FLAT,
+        settings: ProjectedSettings {
+            kernel_azimuth: 32,
+            ..few_directions()
+        },
+    };
+    let values = |channels: [Option<BandRadiance>; 4]| {
+        channels.map(|radiance| radiance.map_or(0., |radiance| radiance.value()))
+    };
+    let light = |raised: &dyn Fn(usize) -> f64, mode| {
+        let r = uneven(raised)
+            .evaluate_spectral_starlight(geometry(), view(), bin, mode)
+            .unwrap();
+        values([Some(r.toa()), r.direct(), r.single(), r.higher_orders()])
+    };
+    let errors = |mode| {
+        let e = uneven(|_| 0.)
+            .spectral_starlight_errors(geometry(), &[view()], bin, mode)
+            .unwrap()
+            .remove(0)
+            .unwrap();
+        values([Some(e.toa), e.direct, e.single, e.higher_orders])
+    };
+    let response = |raised: &dyn Fn(usize) -> f64, mode| {
+        let (raised, nominal) = (light(raised, mode), light(&|_| 0., mode));
+        std::array::from_fn::<_, 4, _>(|i| raised[i] - nominal[i])
+    };
+
+    // Errors that all pixels share reach the limit.
+    for mode in [single, multiple] {
+        let (limits, changes) = (errors(mode), response(&|_| 1., mode));
+        for (change, limit) in changes.into_iter().zip(limits) {
+            close(change, limit, 1e-9);
+        }
+    }
+
+    // Independent errors do not, except in the light that comes from one pixel.
+    let mut variances = [0.; 4];
+    for pixel in 0..12 {
+        let changes = response(&|raised| f64::from(raised == pixel), single);
+        for (variance, change) in variances.iter_mut().zip(changes) {
+            assert!(change > -1e-15);
+            *variance += change * change;
+        }
+    }
+    let ([toa, direct, scattered, _], limits) = (variances.map(f64::sqrt), errors(single));
+    close(toa, limits[0], 1e-9);
+    close(direct, limits[1], 1e-9);
+    assert!(
+        scattered > 0. && scattered < 0.6 * limits[2],
+        "{scattered} {limits:?}"
+    );
+}
+
+#[test]
+fn statistical_errors_that_the_map_lacks_are_not_zero() {
+    let result = evaluator(source()).spectral_starlight_errors(
+        geometry(),
+        &[view()],
+        band(),
+        Mode::Identity,
+    );
+    assert!(matches!(result, Err(nsb::NsbError::Unsupported(_))));
+    let errors = uneven(|_| 0.)
+        .spectral_starlight_errors(geometry(), &[view()], band(), Mode::Identity)
+        .unwrap()
+        .remove(0)
+        .unwrap();
+    assert!(errors.toa.value() > 0.);
+    assert_eq!(
+        (errors.direct, errors.single, errors.higher_orders),
+        (None, None, None)
+    );
 }
 
 #[test]

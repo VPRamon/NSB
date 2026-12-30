@@ -7,12 +7,8 @@
 //! own persistence, schema parsing, model selection, climatology, or Airglow
 //! spectral semantics.
 //!
-//! Lengths and angles remain qtty quantities through the geometric core.
-//! Multiplication by normalized [`relative_emissivity`](super::vertical_profile::VerticalEmissionProfile::relative_emissivity)
-//! samples is the intentional scalar boundary: those samples are publicly
-//! untyped `f64` today and carry an implicit inverse-length factor after
-//! unit-vertical-integral normalization (see that accessor's docs; full typing
-//! is deferred to #150/#146).
+//! Lengths and angles remain qtty quantities through the geometric core. The emissivities
+//! are relative numbers without a unit; see [`super::vertical_profile::VerticalProfileNormalization`].
 
 use super::vertical_profile::ValidatedProfileSamples;
 use siderust::bodies::solar_system::EARTH;
@@ -41,8 +37,8 @@ pub(crate) const VERTICAL_PROFILE_REFERENCE_SUBSTEPS: usize = 64;
 /// the validated view type prevents unrelated raw slices from reaching this
 /// boundary through the normal geometry module API.
 ///
-/// Returns a dimensionless column integral of the normalized emissivity along
-/// the line of sight (same numerical meaning as before the typed-units audit).
+/// Returns the column of relative emissivity along the line of sight, per kilometre. Only
+/// the ratio of two of them has a meaning.
 pub(super) fn integrate_profile_los(
     samples: ValidatedProfileSamples<'_>,
     observer_height: Kilometers,
@@ -88,9 +84,6 @@ pub(super) fn integrate_profile_los(
             };
             weighted += weight * emissivity;
         }
-        // `relative_emissivity` is publicly untyped `f64` with deferred inverse-length
-        // semantics after unit-vertical-integral normalization, so `ds * j` becomes
-        // dimensionless only at this scalar product boundary.
         total += ds.value() * weighted / 3.0;
     }
     total

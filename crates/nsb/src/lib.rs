@@ -30,7 +30,8 @@
 //! The recommended application path is:
 //!
 //! 1. Build an [`NsbEvaluator`] from [`NsbModelConfig`].
-//! 2. Evaluate a [`PointQuery`] or search with [`ThresholdQuery`].
+//! 2. Evaluate a [`PointQuery`], look in many directions of one [`Sky`], or search with
+//!    [`ThresholdQuery`].
 //! 3. Read [`NsbResult`] / [`ThresholdQueryResult`] and per-component
 //!    [`NsbComponentMetadata`].
 //!
@@ -73,6 +74,7 @@
 #![warn(missing_docs)]
 
 mod band;
+mod checksum;
 pub use band::{RestrictedBandComponent, RestrictedBandResult};
 /// Advanced component models used to construct or inspect individual contributors.
 pub mod components;
@@ -83,6 +85,7 @@ mod evaluator;
 mod planning;
 #[cfg(feature = "python")]
 mod python;
+mod recent;
 /// Serde field adapters for QTTY photometric types used by NSB consumers.
 #[cfg(feature = "serde")]
 pub mod serde_support;
@@ -106,11 +109,13 @@ pub use components::airglow::AirglowModel;
 pub use components::airglow::AirglowSelection;
 pub use components::moonlight::MoonlightModel;
 pub use components::starlight::{
-    DirectStarlightBounds, StarlightExtinction, StarlightProduct, StarlightPropagation,
-    StarlightSpectrum,
+    DirectStarlightBounds, GroundStarlight, StarlightExtinction, StarlightProduct,
+    StarlightPropagation, StarlightSpectrum,
 };
 pub use components::zodiacal::{ZodiacalExtinction, ZodiacalModel};
 pub use error::{NsbError, Result};
+pub use evaluator::Sky;
+pub use evaluator::SpectralStarlightErrors;
 pub use evaluator::SpectralStarlightMode;
 pub use evaluator::SpectralStarlightResult;
 pub use evaluator::StarlightDirect;

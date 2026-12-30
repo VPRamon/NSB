@@ -66,8 +66,8 @@ fn fixture() -> Result<tempfile::TempDir> {
     )?;
     fs::create_dir_all(fixture.path().join("crates/nsb"))?;
     fs::copy(
-        root.join("crates/nsb/THIRD_PARTY_NOTICES.md"),
-        fixture.path().join("crates/nsb/THIRD_PARTY_NOTICES.md"),
+        root.join("crates/nsb/STARLIGHT_DATA_NOTICES.md"),
+        fixture.path().join("crates/nsb/STARLIGHT_DATA_NOTICES.md"),
     )?;
     Ok(fixture)
 }
@@ -196,6 +196,20 @@ fn real_frozen_evidence_promotes_with_isolated_authorization_and_records_publica
         .retain(|a| a["path"].as_str() != Some("starlight_nside128.compact.manifest.toml"));
     fs::write(&registry_path, toml::to_string(&partial)?)?;
     assert!(!invoke(root, &["--apply"])?.status.success());
+    // The approval covers the Starlight entries and no other component.
+    let registry = std::str::from_utf8(&registry_bytes)?;
+    let other_component = registry.replace("nsb-f107-store-v1", "nsb-f107-store-v2");
+    assert_ne!(other_component, registry);
+    fs::write(&registry_path, &other_component)?;
+    succeeds(root, &["--apply"])?;
+    assert_eq!(fs::read_to_string(&registry_path)?, other_component);
+    let starlight_terms = registry.replace("nonembedded scientific evidence", "edited terms");
+    assert_ne!(starlight_terms, registry);
+    fs::write(&registry_path, starlight_terms)?;
+    let refused = invoke(root, &["--apply"])?;
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr)
+        .contains("Starlight registry entries differ from the immutable approval snapshot"));
     fs::write(&registry_path, &registry_bytes)?;
     let mut incomplete = approved.clone();
     incomplete["pinned_artifacts"]

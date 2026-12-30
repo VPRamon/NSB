@@ -119,9 +119,32 @@ pub enum SpectralStarlightResult {
     Multiple(Box<ProjectedStarlightMultipleScattering>),
 }
 
+/// Statistical 1σ of the quantities of a [`SpectralStarlightResult`], in photons/(cm² ns sr).
+///
+/// Only the statistical errors of the map take part. Those of its calibration, of the stars
+/// that it lacks, of the atmosphere and of the model are unknown, which is not zero.
+///
+/// Scattered light comes from many pixels. The values given for it are the largest that any
+/// correlation between their errors can produce. A star is in one pixel only, so those
+/// errors are mostly independent and the true value is much smaller. To limit a sum of
+/// scattering orders or of bins, add their values.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct SpectralStarlightErrors {
+    /// Error of [`SpectralStarlightResult::toa`].
+    pub toa: BandRadiance,
+    /// Error of [`SpectralStarlightResult::direct`]. It comes from one pixel, so it is exact.
+    pub direct: Option<BandRadiance>,
+    /// Upper limit of the error of [`SpectralStarlightResult::single`].
+    pub single: Option<BandRadiance>,
+    /// Upper limit of the error of [`SpectralStarlightResult::higher_orders`].
+    pub higher_orders: Option<BandRadiance>,
+}
+
 impl SpectralStarlightResult {
     /// Propagated physical uncertainty is unavailable. Source statistical errors,
     /// quadrature changes and physical/model unknowns are separate channels.
+    /// [`NsbEvaluator::spectral_starlight_errors`] gives the statistical one.
     pub fn uncertainty(&self) -> Option<BandRadiance> {
         match self {
             Self::Single(r) => r.uncertainty,
@@ -229,6 +252,49 @@ impl NsbEvaluator {
         band: [Nanometers; 2],
         mode: SpectralStarlightMode<'_>,
     ) -> Result<Vec<Result<SpectralStarlightResult>>> {
+        self.spectral_views(geometry, views, band, mode, Ok)
+    }
+
+    /// Statistical errors of what [`Self::evaluate_spectral_starlight_views`] returns for the
+    /// same arguments.
+    ///
+    /// The error of each pixel of the map goes through the same calculation as its light, in
+    /// the same time and with the same limits. Errors can vary more than the light from pixel
+    /// to pixel. If they do not converge, use a finer plan or, since an error needs fewer
+    /// digits, larger tolerances.
+    ///
+    /// # Errors
+    /// Fails as the evaluation does, and when the map has no statistical error for each bin.
+    pub fn spectral_starlight_errors(
+        &self,
+        geometry: StarlightGeometry,
+        views: &[Horizontal],
+        band: [Nanometers; 2],
+        mode: SpectralStarlightMode<'_>,
+    ) -> Result<Vec<Result<SpectralStarlightErrors>>> {
+        let results =
+            self.spectral_views(geometry, views, band, mode, |sky| sky.statistical_errors())?;
+        let errors = |result: SpectralStarlightResult| SpectralStarlightErrors {
+            toa: result.toa(),
+            direct: result.direct(),
+            single: result.single(),
+            higher_orders: result.higher_orders(),
+        };
+        Ok(results
+            .into_iter()
+            .map(|result| result.map(errors))
+            .collect())
+    }
+
+    /// Evaluates a sky made from the configured map.
+    fn spectral_views<'a>(
+        &'a self,
+        geometry: StarlightGeometry,
+        views: &[Horizontal],
+        band: [Nanometers; 2],
+        mode: SpectralStarlightMode<'_>,
+        source: impl FnOnce(StarlightSky<'a>) -> Result<StarlightSky<'a>>,
+    ) -> Result<Vec<Result<SpectralStarlightResult>>> {
         let model = self.starlight().ok_or_else(|| {
             NsbError::Unsupported(
                 "spectral Starlight requires an explicitly configured product".into(),
@@ -242,7 +308,7 @@ impl NsbEvaluator {
         };
         // Reuse the current verified local→ICRS→Galactic adapter. Identity uses
         // only its exact bin lookup, never a reconstructed spectral density.
-        let sky = StarlightSky::new(model.map(), geometry, band, assumption)?;
+        let sky = source(StarlightSky::new(model.map(), geometry, band, assumption)?)?;
         let incident = |view| -> Result<StarlightIncident> {
             Ok(StarlightIncident {
                 source: model.shared_map(),

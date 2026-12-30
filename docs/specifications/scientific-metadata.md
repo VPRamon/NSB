@@ -58,7 +58,8 @@ wavelength-resolved spectra, while their B/V fields still use central samples.
 ## Component uncertainty
 
 Airglow exposes relative one-sigma uncertainty when the empirical temporal and
-spectral tables support it. Zodiacal, moonlight, and starlight currently expose
+spectral tables support it. Twilight exposes 0.3, the difference between its published
+model and the images behind it. Zodiacal, moonlight, and starlight currently expose
 `None`; consumers must propagate maturity and provenance instead of interpreting
 missing uncertainty as zero.
 
@@ -86,13 +87,15 @@ not part of the bundled registry.
 
 Zodiacal source identity and atmospheric propagation are separate configuration
 dimensions. `ZodiacalModel::Leinert1998` identifies the current scientific
-source model. `ZodiacalExtinction::Noll2012Approx` and
-`ZodiacalExtinction::None` select propagation independently.
+source model. `ZodiacalExtinction::Noll2012Approx`, `DirectRayleighMie` and `None`
+select propagation independently.
 
 The component's provenance string includes the selected source identity, the
 Leinert table and its scaling to the Earth-Sun distance, the bundled solar
 spectrum, and the propagation actually applied.
-When extinction is `None`, metadata must not claim Noll-2012 attenuation.
+When extinction is `None`, metadata must not claim Noll-2012 attenuation. The other
+choices name the site profile and the origin of its atmosphere, and the component keeps
+the maturity `generic-clear-sky`: a site profile does not calibrate the zodiacal light.
 It must also describe the actual ground-observer semantics: horizon gating remains
 active and `None` does not select an exoatmospheric evaluation mode.
 The top-level CLI model audit exposes `zodiacal_model` and
@@ -119,8 +122,18 @@ preserves wider zenith-angle and custom-geometry workflows. Metadata identifies
 Automatic versus explicit Oxygen separately despite identical numerical results.
 
 Physical outcomes live in a separate `airglow_evaluation` field present only
-after a time-dependent evaluation. Descriptors from `describe_components`
-populate selection metadata without inventing an evaluation outcome.
+after a time-dependent evaluation, of the whole band or of a sub-band. Descriptors from
+`describe_components` populate selection metadata without inventing an evaluation outcome.
+
+| `physical_outcome` | `physical_zero_reason` | Meaning |
+|---|---|---|
+| `evaluated` | none | The model gives the radiance |
+| `physical-zero` | `target-below-horizon` | No airglow reaches the observer from there |
+| `outside-model-domain` | `outside-astronomical-night` | NSB adds nothing. The sky is not dark |
+
+Everything else that cannot be evaluated is an error. The
+[airglow guide](../nsb_components/airglow/README.md#what-a-result-or-an-error-says)
+lists the cases.
 
 This identity is not the geometry model, site profile/maturity, F10.7 source, or
 repository-wide `MODEL_VERSION`. Implementation/data provenance remains pinned

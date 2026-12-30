@@ -5,3 +5,5 @@ crates/nsb/examples/airglow-calibration/** -text
 python/tests/fixtures/airglow-calibration.toml -text
 # Preserve exact cross-interface fixture bytes across platform checkouts.
 crates/nsb/tests/data/interfaces/** -text
+# The bundled F10.7 store records the checksum of these downloads.
+crates/nsb-data-tools/tests/fixtures/f107-history/** -text

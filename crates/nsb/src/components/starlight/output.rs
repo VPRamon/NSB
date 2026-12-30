@@ -53,6 +53,22 @@ impl StarlightOutputs {
         self
     }
 
+    /// The parts of a weighted sum of pixels that are the same sum of these numbers: the
+    /// radiance, B, V, the systematic error and what the total error has besides the
+    /// statistical one. A missing error counts as zero.
+    pub(super) fn linear_parts(self) -> [f64; 5] {
+        let error = |part: Option<BandPhotonRadiance>| part.map_or(0.0, |error| error.value());
+        let [statistical, total] =
+            [self.statistical_uncertainty, self.total_uncertainty].map(error);
+        [
+            self.integrated.value(),
+            self.b_flux_s10.value(),
+            self.v_flux_s10.value(),
+            error(self.systematic_uncertainty),
+            rest(total, statistical),
+        ]
+    }
+
     /// Attach the uncertainties of a sum, given its terms as weights and map values.
     ///
     /// Statistical errors add in quadrature: every source is in one pixel, so
@@ -71,12 +87,8 @@ impl StarlightOutputs {
             let statistical = part(term.statistical_uncertainty);
             variance = add(variance, statistical.map(|sigma| sigma * sigma));
             systematic = add(systematic, part(term.systematic_uncertainty));
-            // Maps may count more in their total than the systematic part.
-            let rest = |(total, sigma): (f64, f64)| (total * total - sigma * sigma).max(0.0).sqrt();
-            shared = add(
-                shared,
-                part(term.total_uncertainty).zip(statistical).map(rest),
-            );
+            let total = part(term.total_uncertainty).zip(statistical);
+            shared = add(shared, total.map(|(total, sigma)| rest(total, sigma)));
         }
         let statistical = variance.map(f64::sqrt);
         let total = statistical
@@ -116,6 +128,12 @@ impl StarlightOutputs {
                 self.total_uncertainty,
             )
     }
+}
+
+/// What a total error has besides its statistical part. Maps may count more in it than the
+/// systematic part.
+fn rest(total: f64, statistical: f64) -> f64 {
+    (total * total - statistical * statistical).max(0.0).sqrt()
 }
 
 /// Supported states are absent, statistical-only, or a complete triplet.

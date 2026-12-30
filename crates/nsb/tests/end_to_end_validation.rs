@@ -106,7 +106,8 @@ fn production_all_preserves_component_composition_and_scene_contrast() {
     let cases = [
         CompositionCase {
             name: "dark-time high Galactic latitude",
-            time: "2023-09-04T01:48:00Z",
+            // New Moon, with the pole at its highest: 38° above the horizon.
+            time: "2023-04-20T04:00:00Z",
             target: north_galactic_pole(),
             components: ComponentMask::ALL,
             expected_components: expected_all_components(),
@@ -207,10 +208,11 @@ fn explicit_starlight_with_fixture_preserves_galactic_contrast() {
         ));
     let evaluator = NsbEvaluator::with_config(config).expect("evaluator");
 
+    // The pole is 28° above the horizon and the Galactic centre 55°.
     let evaluate = |target| {
         evaluator
             .evaluate(
-                &PointQuery::new(ctao_s(), parse("2023-09-04T01:48:00Z"), target)
+                &PointQuery::new(ctao_s(), parse("2023-04-20T06:00:00Z"), target)
                     .with_components(ComponentMask::ALL | ComponentMask::STARLIGHT),
             )
             .expect("all-supported point query")
@@ -231,6 +233,7 @@ fn explicit_starlight_with_fixture_preserves_galactic_contrast() {
 
     let plane_starlight = starlight(&plane);
     let pole_starlight = starlight(&pole);
+    assert!(pole_starlight > 0.0);
     assert!(
         plane_starlight > 1.5 * pole_starlight,
         "fixture map should keep the Galactic plane brighter than the pole: {plane_starlight} <= {pole_starlight}"

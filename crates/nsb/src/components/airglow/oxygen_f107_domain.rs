@@ -34,6 +34,8 @@ impl OxygenF107NumericalRange {
 /// actual centred-27-day solar conditions, or site calibration. Oxygen remains
 /// experimental. See the accompanying `NsbComponentMetadata::solar_activity`
 /// for explicit/observed/forecast/climatology provenance and temporal convention.
+///
+/// This is a record for reports. Its numbers are in the unit that each field names.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct OxygenF107DomainDiagnostic {
@@ -53,11 +55,11 @@ impl OxygenF107DomainDiagnostic {
         solar: &ResolvedSolarActivity,
         continuum: &AirglowContinuum,
     ) -> Self {
-        let (low, high) = continuum.solar_flux_evidence_range_sfu();
+        let [low, high] = continuum.solar_flux_evidence_range();
         Self {
             applied_sfu: solar.value.value(),
-            training_range_low_sfu: low,
-            training_range_high_sfu: high,
+            training_range_low_sfu: low.value(),
+            training_range_high_sfu: high.value(),
         }
     }
 

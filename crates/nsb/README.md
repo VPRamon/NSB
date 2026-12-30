@@ -98,11 +98,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Construct an evaluator once and reuse it. Immutable model data and runtime
-assets are prepared during evaluator construction.
+assets are prepared during evaluator construction. For many directions at one place and
+time, ask `NsbEvaluator::sky` once and then the `Sky` that it returns: each direction
+takes microseconds instead of a complete evaluation, with the same result.
 
 The [examples](https://github.com/VPRamon/NSB/tree/main/crates/nsb/examples) answer the
-next questions: when it is dark enough, how much each source of light adds, how to
-describe your own observatory, and which models and data are behind a number.
+next questions: when it is dark enough, which part of the sky is the darkest, how much
+each source of light adds, how to describe your own observatory, and which models and
+data are behind a number.
 
 ## Scientific interpretation
 
@@ -111,6 +114,9 @@ production-safe composition for the current model contract. Starlight enters
 that composition only when a validated production map is embedded. The
 frozen candidate remains repository evidence; packages contain the approved
 compact binary and sidecar, with all scientific f64 values preserved.
+
+`ComponentMask::TWILIGHT` is opt-in. Add it to observe while the Sun is between 11° and 18°
+below the horizon, or to let the brightness of the sky decide when the night starts.
 
 Observatory coordinates and scientific site assumptions are separate. The core
 crate exposes generic typed site profiles; CTAO North/South planning presets
@@ -169,7 +175,7 @@ Airglow, Moonlight and Zodiacal Light. The exact bundled product is subject to t
 scientific evidence and source-specific noncommercial data restrictions.
 
 See the [source terms, attribution, public contact directory and concern procedure](https://github.com/VPRamon/NSB/blob/main/docs/nsb_components/starlight/licensing/README.md)
-and the distributed `THIRD_PARTY_NOTICES.md`. Cite the original scientific
+and the distributed [`STARLIGHT_DATA_NOTICES.md`](STARLIGHT_DATA_NOTICES.md). Cite the original scientific
 sources, preserve their notices and assess the data terms for your actual use.
 
 ### Experimental single scattering

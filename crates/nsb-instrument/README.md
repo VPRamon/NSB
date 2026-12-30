@@ -28,7 +28,7 @@ cargo run --release -p nsb-instrument --example synthetic_telescope
   `NsbModelConfig::with_starlight_spectrum`. With the efficiency of the example,
   light with the colour of a 4500 K or 10000 K blackbody would change the detected
   starlight by −7 % or +5 %. A narrow filter can be wrong by
-  [a factor of two](../../docs/nsb_components/starlight/README.md#sub-bands).
+  [a factor of three](../../docs/nsb_components/starlight/README.md#sub-bands).
 - **Bright stars:** the map spreads each star over about 0.46°. Pixels around a
   bright star share light that one or two of them should receive.
 - **Sky directions:** every pixel must be completely above the horizon, and the
@@ -56,7 +56,9 @@ cargo run --release -p nsb-instrument --example synthetic_telescope
 Efficiency points are always bin edges, and `nsb` integrates the airglow lines
 inside each bin. Radiance is interpolated between directions, so the cost
 depends on the field of view and not on the number of pixels. Starlight is the
-exception: the map is read at every ray of the optics.
+exception: the map is read at every ray of the optics. With 1801 pixels
+over 5° an image takes 18 ms on eight cores. The first one of a program takes 0.1 s,
+because it also prepares the scattering of starlight in its air.
 
 Measured with a smooth efficiency curve, the default bins are wrong by up to
 0.3 % for airglow, because its lines do not fall at the centre of a bin, and by

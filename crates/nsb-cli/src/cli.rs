@@ -111,7 +111,11 @@ pub enum AirglowModelArg {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ZodiacalExtinctionArg {
+    /// Noll et al. (2012) effective extinction of diffuse light.
     Noll2012,
+    /// Direct transmission through the site atmosphere, without scattered light.
+    DirectRayleighMie,
+    /// Brightness above the atmosphere.
     None,
 }
 
@@ -166,7 +170,8 @@ impl SiteProfileArg {
 
 #[derive(Debug, Args)]
 pub struct ModelArgs {
-    /// Components: comma-separated zodiacal, starlight, airglow, moon, or all.
+    /// Components: comma-separated zodiacal, starlight, airglow, moon, twilight, or all.
+    /// `all` leaves out `twilight`, which needs the Sun 11° below the horizon or lower.
     /// `starlight` uses the bundled production map; `--starlight-map` and
     /// `--starlight-manifest` provide a validated external override.
     #[arg(long, default_value = "all")]
@@ -206,7 +211,8 @@ pub struct ModelArgs {
     pub airglow_vertical_profile: Option<PathBuf>,
 
     /// Portable registered continuum calibration TOML (experimental; strict site/domain).
-    #[arg(long)]
+    /// It brings the atmosphere of its site.
+    #[arg(long, conflicts_with = "site_profile")]
     pub airglow_calibration: Option<PathBuf>,
 
     /// Zodiacal atmospheric extinction model.

@@ -292,10 +292,11 @@ fn f107_rejects_invalid_time_checksum_and_store_without_importing() -> anyhow::R
     let dest = dir.path().join("imported.json");
     let dest_path = dest.to_str().expect("UTF-8 temporary path");
 
-    let (_, time_error) = fails(&[
-        "solar", "f107", "resolve", "--time", "bad-date", "--store", valid,
-    ]);
-    assert!(time_error.contains("invalid --time"), "{time_error}");
+    for time in ["bad-date", "1955-06-01T00:00:00Z"] {
+        let (_, time_error) =
+            fails(&["solar", "f107", "resolve", "--time", time, "--store", valid]);
+        assert!(time_error.contains("invalid --time"), "{time_error}");
+    }
 
     let (_, mismatch) = fails(&[
         "solar",

@@ -53,7 +53,10 @@ forbids unsafe code in the principal library crates.
 ## Core design rules
 
 1. Keep scientific quantities typed. Avoid raw unitless values at public and
-   cross-module boundaries when an existing quantity type is available.
+   cross-module boundaries when an existing quantity type is available. Plain numbers
+   stay in records that are read from a file or written to a report, where the name of
+   the field gives the unit; in the arrays of a numerical kernel, where the type
+   documents it; and in relative weights, whose scale has no meaning.
 2. Preserve component separation. Totals must remain traceable to individual
    contributions and their metadata.
 3. Keep executable adapters thin. Reusable behaviour belongs in library modules

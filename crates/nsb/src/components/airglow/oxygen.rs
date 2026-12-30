@@ -1,67 +1,97 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Opt-in PALACE oxygen subset. Integrated delta-line fluxes in vacuum wavelength.
-use super::calibration::solar_scale;
-use super::extinction::{
-    noll_airglow_scattering_geometry, spectral_airglow_scattering_transmission_with_geometry,
-};
+use super::climatology::{Climatology, ClimatologyCell, Variability};
+use super::extinction::scattering_path;
 use super::geometry::{ValidatedZenithDomain, VanRhijnConfig};
-use super::temporal::palace_climatology_coordinates;
-use crate::site::AtmosphericConditions;
+use crate::site::{air_column::attenuation, AtmosphericConditions};
+use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
+use crate::units::{Quantity, Rayleighs, SolarFluxUnits};
 use crate::{NsbError, Result};
-use serde::Deserialize;
-use siderust::coordinates::{centers::Geodetic, frames::ECEF};
+use serde::{Deserialize, Deserializer};
 use siderust::qtty::{Degrees, Kilometers, Nanometers};
-use std::sync::OnceLock;
-use tempoch::{Time, UTC};
 
 const RAW: &str = include_str!("../../../data/airglow_palace_oxygen_v1.json");
+const FILE: &str = "airglow_palace_oxygen_v1.json";
 /// F10.7 at which PALACE v1.0 gives the line intensities.
-const REFERENCE_SFU: f64 = 100.0;
-#[derive(Deserialize)]
+const REFERENCE: SolarFluxUnits = SolarFluxUnits::new(100.0);
+
+/// An emission line without width.
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Line {
-    wavelength_nm: f64,
-    intensity_r: f64,
-    height_km: f64,
+    #[serde(rename = "wavelength_nm", deserialize_with = "quantity")]
+    wavelength: Nanometers,
+    #[serde(rename = "intensity_r", deserialize_with = "quantity")]
+    intensity: Rayleighs,
+    #[serde(rename = "height_km", deserialize_with = "quantity")]
+    height: Kilometers,
+    /// Lines of a family change together.
     family: usize,
 }
+
+/// A number of the file, in the unit that its field names.
+fn quantity<'de, D: Deserializer<'de>, U: crate::units::Unit>(
+    number: D,
+) -> std::result::Result<Quantity<U>, D::Error> {
+    f64::deserialize(number).map(Quantity::new)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Oxygen {
+struct File {
     schema_version: u32,
     wavelength_convention: String,
     radiance_unit: String,
     lines: [Line; 4],
-    climatology: Vec<[[f64; 3]; 2]>,
+    climatology: Vec<[Variability; 2]>,
 }
-fn data() -> &'static Oxygen {
-    static DATA: OnceLock<Oxygen> = OnceLock::new();
-    DATA.get_or_init(|| {
-        // Bytes are checksum verified at build time; no runtime file access.
-        let d: Oxygen = serde_json::from_str(RAW).expect("build-verified oxygen asset");
-        assert_eq!(d.schema_version, 1);
-        assert_eq!(d.wavelength_convention, "vacuum_nm");
-        assert_eq!(d.radiance_unit, "R");
-        assert_eq!(d.climatology.len(), 144);
-        assert!(d.lines.iter().all(|l| l.family < 2
-            && l.wavelength_nm.is_finite()
-            && l.intensity_r > 0.
-            && l.height_km > 0.));
-        assert!(d
-            .climatology
-            .iter()
-            .flatten()
-            .flatten()
-            .all(|x| x.is_finite()));
-        d
-    })
+
+/// The lines, and how each family changes with the month and the hour of the night.
+#[derive(Debug, Clone)]
+pub(super) struct Oxygen {
+    lines: [Line; 4],
+    climatology: Climatology<2>,
 }
+
+impl std::str::FromStr for Oxygen {
+    type Err = NsbError;
+
+    fn from_str(source: &str) -> Result<Self> {
+        let error = |message| NsbError::DataParse {
+            file: FILE,
+            message,
+        };
+        let file: File = serde_json::from_str(source).map_err(|e| error(e.to_string()))?;
+        if file.schema_version != 1
+            || file.wavelength_convention != "vacuum_nm"
+            || file.radiance_unit != "R"
+        {
+            return Err(error(
+                "unknown schema, wavelength convention or unit".into(),
+            ));
+        }
+        let positive = |value: f64| value.is_finite() && value > 0.0;
+        if !file.lines.iter().all(|line| {
+            line.family < 2
+                && positive(line.wavelength.value())
+                && positive(line.intensity.value())
+                && positive(line.height.value())
+        }) {
+            return Err(error("invalid oxygen line".into()));
+        }
+        Ok(Self {
+            lines: file.lines,
+            climatology: Climatology::new(REFERENCE, file.climatology)
+                .ok_or_else(|| error("invalid oxygen climatology".into()))?,
+        })
+    }
+}
+
 const ZENITH_DOMAIN: ValidatedZenithDomain =
     ValidatedZenithDomain::new(Degrees::new(0.0), Degrees::new(60.0));
 
-/// Enforce the Oxygen zenith-distance domain, including outside astronomical night.
-/// Daytime physical zero is only valid for geometrically supported queries.
+/// Enforce the Oxygen zenith-distance domain, also by day and below the horizon.
 pub(crate) fn validated_zenith_distance(altitude: Degrees) -> Result<Degrees> {
     ZENITH_DOMAIN
         .admit(Degrees::new(90.0) - altitude)
@@ -72,46 +102,43 @@ pub(crate) fn validated_zenith_distance(altitude: Degrees) -> Result<Degrees> {
         })
 }
 
-/// Conservative sum of family residual sigma; no independence assumed.
-pub(crate) fn integrate(
-    time: Time<UTC>,
-    location: Geodetic<ECEF>,
-    altitude: Degrees,
-    atmosphere: AtmosphericConditions,
-    solar_sfu: f64,
-    lower: f64,
-    upper: f64,
-) -> Result<(f64, f64)> {
-    let zenith = validated_zenith_distance(altitude)?;
-    let (month, bin) = palace_climatology_coordinates(time, location)
-        .ok_or_else(|| NsbError::Unsupported("time outside PALACE domain".into()))?;
-    let d = data();
-    let cell = d.climatology[(month as usize - 1) * 12 + bin - 1];
-    let scattering = noll_airglow_scattering_geometry(zenith);
-    let mut mean = 0.;
-    let mut sigma = 0.;
-    for l in &d.lines {
-        // Half-open bins conserve flux on adjacent intervals. All lines lie
-        // strictly inside the supported 300..650 nm outer interval.
-        if l.wavelength_nm < lower || l.wavelength_nm >= upper {
-            continue;
-        }
-        let [relative, slope, residual] = cell[l.family];
-        let factor = solar_scale("oxygen line", relative, slope, solar_sfu - REFERENCE_SFU)?;
-        let geometry = VanRhijnConfig::from_continuum_height(Kilometers::new(l.height_km))
-            .geometry_factor(zenith)?
-            .value();
-        let transmission = spectral_airglow_scattering_transmission_with_geometry(
-            Nanometers::new(l.wavelength_nm),
-            atmosphere,
-            &scattering,
-        )
-        .value();
-        let scale = l.intensity_r * geometry * transmission * 1.0e-3 / (4. * std::f64::consts::PI);
-        mean += scale * factor;
-        sigma += scale * relative * residual;
+impl Oxygen {
+    /// The bundled lines. The checksum of the file was verified when NSB was compiled.
+    pub(super) fn bundled() -> Result<Self> {
+        RAW.parse()
     }
-    Ok((mean, sigma))
+
+    /// Lines between two wavelengths in a cell of the climatology: their mean radiance, and
+    /// the sum of the standard deviations of the lines; no independence assumed.
+    pub(super) fn integrate(
+        &self,
+        cell: ClimatologyCell,
+        zenith: Degrees,
+        atmosphere: AtmosphericConditions,
+        solar_flux: SolarFluxUnits,
+        [lower, upper]: [Nanometers; 2],
+    ) -> Result<[BandPhotonRadiance; 2]> {
+        let factors = self.climatology.at(cell, solar_flux)?;
+        let path = scattering_path(zenith);
+        let mut light = [BandPhotonRadiance::new(0.0); 2];
+        // Half-open bins conserve flux on adjacent intervals. All lines lie strictly inside
+        // the supported 300..650 nm outer interval.
+        for line in &self.lines {
+            if line.wavelength < lower || line.wavelength >= upper {
+                continue;
+            }
+            let geometry = VanRhijnConfig::from_continuum_height(line.height)
+                .geometry_factor(zenith)?
+                .value();
+            let transmission = attenuation(atmosphere.vertical_depths(line.wavelength), path);
+            let emitted: BandPhotonRadiance = line.intensity.to();
+            let radiance = emitted * (geometry * transmission);
+            for (sum, factor) in light.iter_mut().zip(factors) {
+                *sum += radiance * factor[line.family];
+            }
+        }
+        Ok(light)
+    }
 }
 
 #[cfg(test)]
@@ -119,57 +146,39 @@ mod tests {
     use super::*;
     #[test]
     fn source_units_families_and_flux_are_pinned() {
-        let d = data();
-        assert_eq!(d.lines[0].height_km, 97.);
-        assert_eq!(d.lines[1].height_km, 250.);
-        let total: f64 = d.lines.iter().map(|l| l.intensity_r).sum();
-        assert!((total - 326.40829679742455).abs() < 1.0e-8);
-        // 1 R = 10^6/(4 pi) photons cm^-2 s^-1 sr^-1.
-        assert!((total * 1.0e-3 / (4. * std::f64::consts::PI) - 0.025974).abs() < 1.0e-6);
+        let d = Oxygen::bundled().unwrap();
+        assert_eq!(d.lines[0].height, Kilometers::new(97.));
+        assert_eq!(d.lines[1].height, Kilometers::new(250.));
+        let total = Rayleighs::new(d.lines.iter().map(|l| l.intensity.value()).sum());
+        assert!((total.value() - 326.40829679742455).abs() < 1.0e-8);
+        let total: BandPhotonRadiance = total.to();
+        assert!((total.value() - 0.025974).abs() < 1.0e-6);
     }
 
     /// Every month and hour answers at any solar flux, as the published line of
     /// each family or zero where that line is negative.
     #[test]
     fn every_cell_follows_the_linear_fit_until_it_reaches_zero() {
-        let site = Geodetic::<ECEF>::new_raw(
-            Degrees::new(-70.4),
-            Degrees::new(-24.6),
-            siderust::qtty::Meters::new(2_635.0),
-        );
+        let oxygen = Oxygen::bundled().unwrap();
         let mut floored = 0;
-        for (index, cell) in data().climatology.iter().enumerate() {
-            let (month, bin) = (index / 12 + 1, index % 12 + 1);
-            // The middle of each bin, from local mean solar time to UTC.
-            let hours = 17.5 + bin as f64 + 70.4 / 15.0;
-            let time = format!("2023-{month:02}-10T00:00:00Z")
-                .parse::<chrono::DateTime<chrono::Utc>>()
-                .unwrap();
-            let time =
-                Time::<UTC>::from_chrono(time) + siderust::qtty::Seconds::new(hours * 3600.0);
-            assert_eq!(
-                palace_climatology_coordinates(time, site),
-                Some((month as u32, bin))
-            );
+        for (cell, families) in oxygen.climatology.cells() {
             // Only the green line lies below 600 nm and only the red ones above.
             for (family, lower, upper) in [(0, 500.0, 600.0), (1, 600.0, 650.0)] {
                 let at = |sfu: f64| {
-                    integrate(
-                        time,
-                        site,
+                    let light = oxygen.integrate(
+                        cell,
                         Degrees::new(60.0),
                         AtmosphericConditions::paranal_average(),
-                        sfu,
-                        lower,
-                        upper,
-                    )
-                    .unwrap()
+                        SolarFluxUnits::new(sfu),
+                        [lower, upper].map(Nanometers::new),
+                    );
+                    light.unwrap().map(|radiance| radiance.value())
                 };
-                let (reference, sigma) = at(100.0);
+                let [reference, sigma] = at(100.0);
                 for sfu in 60..=300 {
                     let sfu = f64::from(sfu);
-                    let line = 1.0 + 0.01 * cell[family][1] * (sfu - 100.0);
-                    let (mean, spread) = at(sfu);
+                    let line = 1.0 + 0.01 * families[family].solar_slope * (sfu - 100.0);
+                    let [mean, spread] = at(sfu);
                     assert!((mean - reference * line.max(0.0)).abs() <= 1.0e-14);
                     assert_eq!(spread, sigma, "the spread has no solar term");
                     floored += usize::from(line < 0.0);
@@ -177,5 +186,24 @@ mod tests {
             }
         }
         assert!(floored > 0);
+    }
+
+    #[test]
+    fn a_file_that_does_not_follow_the_schema_is_an_error() {
+        for (field, changed) in [
+            ("\"schema_version\": 1", "\"schema_version\": 2"),
+            ("vacuum_nm", "air_nm"),
+            ("\"R\"", "\"W\""),
+            ("\"family\": 1", "\"family\": 2"),
+            ("\"height_km\": 97", "\"height_km\": -97"),
+            ("\"lines\"", "\"line\""),
+        ] {
+            assert!(RAW.contains(field), "{field}");
+            let error = RAW.replacen(field, changed, 1).parse::<Oxygen>();
+            assert!(
+                matches!(error, Err(NsbError::DataParse { file: FILE, .. })),
+                "{field}"
+            );
+        }
     }
 }

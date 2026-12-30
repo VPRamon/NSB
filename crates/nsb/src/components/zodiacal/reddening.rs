@@ -15,8 +15,7 @@
 //! - 500–2500 nm
 //!
 //! The relation is linear in `log10(lambda / 500 nm)`. At exactly 500 nm both
-//! branches evaluate to 1.0. Outside the published 220–2500 nm domain this
-//! implementation returns 1.0 rather than extrapolating the empirical fit.
+//! branches evaluate to 1.0.
 //!
 //! The elongation interpolation is linear between 30° (inner zodiacal cloud,
 //! steeper reddening) and 90° (outer/ecliptic-pole direction, shallower).
@@ -24,49 +23,51 @@
 //! # Reference
 //! Leinert et al. (1998), *A&AS* 127, 1–99, §8.4.2, Eq. (22).
 
+use crate::spectra::{wavelength, Samples, SAMPLES};
 use crate::units::angular::{Degree, Degrees, Radians};
 use crate::units::length::Nanometers;
 use crate::units::ScaleFactors;
+use std::sync::OnceLock;
 
-/// Wavelength-dependent reddening factor `f(lambda, epsilon)` where `epsilon` is the
-/// elongation angle (angular distance from the Sun).
-///
-/// The elongation is derived from `beta` (ecliptic latitude) and
-/// `delta_lambda` (target ecliptic longitude minus solar longitude, folded
-/// to `[0, pi]`).
-///
-/// # Arguments
-///
-/// - `beta`: ecliptic latitude in radians.
-/// - `delta_lambda`: `|lambda_target - lambda_sun|` folded to `[0, pi]` in radians.
-/// - `wavelength`: wavelength in nanometres.
-///
-/// # Returns
-///
-/// A multiplicative colour-correction factor to be applied to the solar-spectrum
-/// scaled zodiacal radiance at wavelength `wavelength`.
-pub(super) fn reddening_factor(
-    beta: Radians,
-    delta_lambda: Radians,
-    wavelength: Nanometers,
-) -> ScaleFactors {
-    let cos_elong = (delta_lambda.cos() * beta.cos()).clamp(-1.0, 1.0);
-    let elongation = ScaleFactors::new(cos_elong).acos_angle().to::<Degree>();
+/// Colour of zodiacal light in one direction, relative to sunlight.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Reddening {
+    /// Slopes against `log10(lambda / 500 nm)`, up to 500 nm and beyond.
+    slopes: [f64; 2],
+}
 
-    let (slope_30, slope_90) =
-        if (Nanometers::new(220.0)..=Nanometers::new(500.0)).contains(&wavelength) {
-            (1.2, 0.9)
-        } else if (Nanometers::new(500.0)..=Nanometers::new(2500.0)).contains(&wavelength) {
-            (0.8, 0.6)
-        } else {
-            return ScaleFactors::new(1.0);
-        };
+impl Reddening {
+    /// The colour towards an ecliptic latitude `beta` and a longitude `delta_lambda`
+    /// from the Sun.
+    pub(super) fn towards(beta: Radians, delta_lambda: Radians) -> Self {
+        let cos_elong = (delta_lambda.cos() * beta.cos()).clamp(-1.0, 1.0);
+        let elongation = ScaleFactors::new(cos_elong).acos_angle().to::<Degree>();
+        let elong_fraction =
+            ((elongation - Degrees::new(30.0)) / Degrees::new(60.0)).clamp(0.0, 1.0);
+        let slope = |at_30: f64, at_90: f64| at_30 + (at_90 - at_30) * elong_fraction;
+        Self {
+            slopes: [slope(1.2, 0.9), slope(0.8, 0.6)],
+        }
+    }
 
-    let elong_fraction = ((elongation - Degrees::new(30.0)) / Degrees::new(60.0)).clamp(0.0, 1.0);
-    let slope = slope_30 + (slope_90 - slope_30) * elong_fraction;
+    /// Factor for the solar spectrum at every nanometre of the band.
+    pub(super) fn in_band(self) -> Samples {
+        static LOGARITHMS: OnceLock<[[f64; 2]; SAMPLES]> = OnceLock::new();
+        let logarithms =
+            LOGARITHMS.get_or_init(|| std::array::from_fn(|i| logarithms(wavelength(i))));
+        logarithms.map(|logarithms| self.factor(logarithms))
+    }
+
+    fn factor(self, logarithms: [f64; 2]) -> f64 {
+        1.0 + self.slopes[0] * logarithms[0] + self.slopes[1] * logarithms[1]
+    }
+}
+
+/// `log10(lambda / 500 nm)` on the side of 500 nm where the wavelength is, and zero on
+/// the other.
+fn logarithms(wavelength: Nanometers) -> [f64; 2] {
     let log_ratio = (wavelength / Nanometers::new(500.0)).log10();
-
-    ScaleFactors::new(1.0 + slope * log_ratio)
+    [log_ratio.min(0.0), log_ratio.max(0.0)]
 }
 
 #[cfg(test)]
@@ -75,7 +76,7 @@ mod tests {
 
     // Published scalar reference tuples are kept unchanged at this test adapter.
     fn reddening_factor(beta: Radians, delta_lambda: Radians, wavelength_nm: f64) -> f64 {
-        super::reddening_factor(beta, delta_lambda, Nanometers::new(wavelength_nm)).value()
+        Reddening::towards(beta, delta_lambda).factor(logarithms(Nanometers::new(wavelength_nm)))
     }
 
     const ABS_TOL: f64 = 1.0e-12;
@@ -121,6 +122,23 @@ mod tests {
             reddening_factor(beta, elong_90, 600.0),
             1.047_508_747_628_575,
         );
+    }
+
+    /// Leinert et al. (1998), Table 19: the brightness at 90° from the Sun in S10.
+    #[test]
+    fn reddening_gives_the_published_brightness_at_every_wavelength() {
+        let ninety_degrees = Radians::new(std::f64::consts::FRAC_PI_2);
+        for (wavelength_nm, published) in [
+            (300.0, 162.0),
+            (400.0, 184.0),
+            (500.0, 202.0),
+            (700.0, 220.0),
+            (900.0, 233.0),
+            (1000.0, 238.0),
+        ] {
+            let factor = reddening_factor(Radians::new(0.0), ninety_degrees, wavelength_nm);
+            assert_eq!((202.0 * factor).round(), published, "{wavelength_nm} nm");
+        }
     }
 
     #[test]
@@ -170,23 +188,12 @@ mod tests {
     }
 
     #[test]
-    fn reddening_factor_is_finite_and_positive_in_release_band() {
-        let beta = Radians::new(0.3);
-        let dl = Radians::new(1.5);
-        for &wl in &[300.0_f64, 445.0, 499.0, 500.0, 501.0, 551.0, 650.0] {
-            let f = reddening_factor(beta, dl, wl);
-            assert!(
-                f.is_finite() && f > 0.0,
-                "reddening factor must be finite and positive at {wl} nm: {f}"
-            );
+    fn the_band_has_the_factor_of_each_wavelength() {
+        let (beta, dl) = (Radians::new(0.3), Radians::new(1.5));
+        let band = Reddening::towards(beta, dl).in_band();
+        for (i, factor) in band.into_iter().enumerate() {
+            assert!(factor.is_finite() && factor > 0.0);
+            assert_eq!(factor, reddening_factor(beta, dl, wavelength(i).value()));
         }
-    }
-
-    #[test]
-    fn reddening_factor_outside_published_range_is_one() {
-        let beta = Radians::new(0.3);
-        let dl = Radians::new(1.5);
-        assert_eq!(reddening_factor(beta, dl, 100.0), 1.0);
-        assert_eq!(reddening_factor(beta, dl, 3000.0), 1.0);
     }
 }

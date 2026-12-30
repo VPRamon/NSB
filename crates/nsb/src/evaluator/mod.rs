@@ -8,9 +8,11 @@
 
 mod core;
 mod metadata;
-mod point;
+mod orientation;
+mod sky;
 mod spectral_starlight;
 mod target;
+pub use spectral_starlight::SpectralStarlightErrors;
 pub use spectral_starlight::SpectralStarlightMode;
 pub use spectral_starlight::SpectralStarlightResult;
 pub use spectral_starlight::StarlightDirect;
@@ -18,12 +20,11 @@ pub use spectral_starlight::StarlightIncident;
 mod types;
 
 pub use core::NsbEvaluator;
-pub(crate) use metadata::starlight_band_metadata;
-pub(crate) use metadata::{airglow_selection_metadata, moonlight_metadata, zodiacal_metadata};
 pub use metadata::{
     BandDiagnostic, ComponentCalibrationStatus as CalibrationStatus, NsbComponentMetadata,
 };
-pub(crate) use target::{horizontal_direction, resolve_target_direction};
+pub(crate) use orientation::{Orientation, Sight};
+pub use sky::Sky;
 pub use target::{HorizontalTarget, TargetDirection};
 pub(crate) use types::validate_geometry;
 pub use types::{

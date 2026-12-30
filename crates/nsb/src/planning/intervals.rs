@@ -1,45 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 use crate::error::Result;
-use siderust::time::{Interval as TimePeriod, ModifiedJulianDate, TT};
-use tempoch::{Period, Time, MJD, UTC};
-
-pub(crate) fn utc_time_to_tt_mjd(time: Time<UTC>) -> ModifiedJulianDate {
-    ModifiedJulianDate::from(time.to::<TT>().to::<MJD>())
-}
-
-pub(crate) fn tt_mjd_to_utc_time(time: ModifiedJulianDate) -> Time<UTC> {
-    tempoch::Time::<TT>::from(time).to::<UTC>()
-}
+pub(crate) use crate::time_range::{tt_mjd_to_utc_time, utc_time_to_tt_mjd};
+use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
+use tempoch::{Period, Time, UTC};
 
 pub(crate) fn utc_period_to_tt_mjd(window: Period<UTC>) -> TimePeriod<ModifiedJulianDate> {
     TimePeriod::new(
         utc_time_to_tt_mjd(window.start),
         utc_time_to_tt_mjd(window.end),
     )
-}
-
-pub(crate) fn coalesce_periods(periods: &mut Vec<TimePeriod<ModifiedJulianDate>>) {
-    if periods.len() <= 1 {
-        return;
-    }
-
-    periods.sort_by(|lhs, rhs| {
-        lhs.start
-            .partial_cmp(&rhs.start)
-            .expect("finite TT instants")
-    });
-    let mut out: Vec<TimePeriod<ModifiedJulianDate>> = Vec::with_capacity(periods.len());
-    for period in periods.drain(..) {
-        if let Some(last) = out.last_mut() {
-            if period.start <= last.end {
-                last.end = last.end.max(period.end);
-                continue;
-            }
-        }
-        out.push(period);
-    }
-    *periods = out;
 }
 
 pub(crate) fn tt_mjd_period_to_utc(

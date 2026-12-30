@@ -2,16 +2,18 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Physical regime partitions and eligibility edges for numerical discovery.
 
+use super::ephemeris::WindowEphemeris;
 use super::types::{PreparedStarlight, PreparedThresholdQuery};
 use crate::components::airglow;
 use crate::components::zodiacal::extinction::noll_branch_limits;
-use crate::components::zodiacal::geometry::SunPosition;
 use crate::components::zodiacal::leinert::Leinert1998Grid;
-use crate::evaluator::{resolve_target_direction, ComponentMask, TargetDirection};
-use crate::units::angular::Radians;
+use crate::evaluator::{ComponentMask, TargetDirection};
+use crate::time_range::civil_time;
+use crate::units::angular::{Degrees, Radians};
 use crate::NsbEvaluator;
 use siderust::qtty::{AstronomicalUnits, Days, Radian};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
+use tempoch::{Time, UTC};
 
 /// Additional regimes used by practical discovery only. The independent reference scanner
 /// retains the original windows and therefore the original grid phase.
@@ -20,9 +22,7 @@ pub(crate) fn adaptive_threshold_windows(
     prepared: &PreparedThresholdQuery,
 ) -> crate::Result<Vec<TimePeriod<ModifiedJulianDate>>> {
     use super::intervals::{tt_mjd_to_utc_time, utc_time_to_tt_mjd};
-    use siderust::coordinates::{spherical::direction, transform::TransformFrame};
-    use siderust::event::altitude::{above_threshold, SearchOpts};
-    let mut windows = threshold_windows(prepared);
+    let mut windows = threshold_windows(prepared)?;
     if windows.is_empty() {
         return Ok(windows);
     }
@@ -35,7 +35,7 @@ pub(crate) fn adaptive_threshold_windows(
         .is_empty()
         && !matches!(
             prepared.starlight,
-            PreparedStarlight::Propagated(_) | PreparedStarlight::Dynamic
+            PreparedStarlight::Propagated { .. } | PreparedStarlight::Dynamic { .. }
         )
     {
         return Ok(windows);
@@ -48,42 +48,22 @@ pub(crate) fn adaptive_threshold_windows(
     // always below the geometric horizon — no time-varying horizon cuts.
     match prepared.target {
         TargetDirection::Equatorial(target) => {
-            let target_icrs: direction::ICRS = target.to_frame();
-            let horizon = above_threshold(
-                &target_icrs,
-                &prepared.observer,
-                prepared.tt_window,
-                crate::units::angular::Degrees::new(0.0),
-                SearchOpts::default(),
-            );
-            cuts.extend(horizon.iter().flat_map(|p| [p.start, p.end]));
+            let up = prepared.ephemeris.target_above(target, Degrees::new(0.0));
+            cuts.extend(up.iter().flat_map(|p| [p.start, p.end]));
         }
         TargetDirection::Horizontal(_) => {}
     }
 
-    let start = tt_mjd_to_utc_time(prepared.tt_window.start)
-        .to_chrono()
-        .ok_or_else(|| {
-            crate::NsbError::Unsupported("adaptive calendar partition is not representable".into())
-        })?;
-    let end = tt_mjd_to_utc_time(prepared.tt_window.end)
-        .to_chrono()
-        .ok_or_else(|| {
-            crate::NsbError::Unsupported("adaptive calendar partition is not representable".into())
-        })?;
-    let mut day = start
-        .date_naive()
-        .and_time(chrono::NaiveTime::MIN)
-        .and_utc();
-    while day < end {
-        cuts.push(utc_time_to_tt_mjd(
-            tempoch::Time::<tempoch::UTC>::from_chrono(day),
-        ));
-        day = day
-            .checked_add_signed(chrono::Duration::days(1))
-            .ok_or_else(|| {
-                crate::NsbError::Unsupported("adaptive calendar partition overflow".into())
-            })?;
+    let start = civil_time(tt_mjd_to_utc_time(prepared.tt_window.start))?;
+    let end = civil_time(tt_mjd_to_utc_time(prepared.tt_window.end))?;
+    for day in start.date().iter_days() {
+        let midnight = day.and_time(chrono::NaiveTime::MIN);
+        if midnight >= end {
+            break;
+        }
+        cuts.push(utc_time_to_tt_mjd(Time::<UTC>::from_chrono(
+            midnight.and_utc(),
+        )));
         if cuts.len() > 25_000 {
             return Err(crate::NsbError::Unsupported(
                 "adaptive physical partition budget".into(),
@@ -96,12 +76,12 @@ pub(crate) fn adaptive_threshold_windows(
     if prepared.components.contains(ComponentMask::ZODIACAL) {
         cuts.extend(zodiacal_boundaries(evaluator, prepared, &windows)?);
     }
-    if matches!(prepared.starlight, PreparedStarlight::Dynamic) {
+    if matches!(prepared.starlight, PreparedStarlight::Dynamic { .. }) {
         cuts.extend(super::healpix_partition::starlight_healpix_transitions(
             evaluator,
-            prepared.observer,
             prepared.target,
             &windows,
+            |mjd| prepared.ephemeris.orientation(mjd),
         )?);
     }
     cuts.sort_by(|a, b| a.partial_cmp(b).expect("finite TT instants"));
@@ -131,9 +111,12 @@ fn zodiacal_boundaries(
     let noll =
         evaluator.config().zodiacal_extinction() == crate::ZodiacalExtinction::Noll2012Approx;
     match prepared.target {
-        TargetDirection::Equatorial(target) => {
-            zodiacal_boundaries_fixed_ecliptic(prepared.tt_window, target, noll)
-        }
+        TargetDirection::Equatorial(target) => zodiacal_boundaries_fixed_ecliptic(
+            &prepared.ephemeris,
+            prepared.tt_window,
+            target,
+            noll,
+        ),
         TargetDirection::Horizontal(_) => {
             zodiacal_boundaries_moving_target(prepared, windows, noll)
         }
@@ -141,6 +124,7 @@ fn zodiacal_boundaries(
 }
 
 fn zodiacal_boundaries_fixed_ecliptic(
+    ephemeris: &WindowEphemeris,
     window: TimePeriod<ModifiedJulianDate>,
     target: crate::Target,
     noll: bool,
@@ -151,8 +135,8 @@ fn zodiacal_boundaries_fixed_ecliptic(
     let ecl: Direction<EclipticMeanJ2000> = target.to_frame();
     let lon = ecl.lon().value();
     let beta = ecl.lat().value().to_radians();
-    // All 5-degree Leinert cells, folding points, and constant-fill corner
-    // edges. Latitude is fixed. Reddening changes slope at elongation 30/90.
+    // All 5-degree cells of the brightness table and its folding points. Latitude is
+    // fixed. Reddening changes slope at elongation 30/90.
     let mut edges: Vec<_> = (0..72)
         .map(|i| (lon + i as f64 * 5.0).rem_euclid(360.0))
         .collect();
@@ -168,7 +152,8 @@ fn zodiacal_boundaries_fixed_ecliptic(
     // Root coordinates are elapsed TT days, never a flattened absolute MJD.
     let origin = window.start;
     let solar = |offset_days: f64| {
-        SunPosition::at((origin + Days::new(offset_days)).to::<tempoch::JD>())
+        ephemeris
+            .sun(origin + Days::new(offset_days))
             .longitude
             .value()
             .to_degrees()
@@ -212,7 +197,7 @@ fn zodiacal_boundaries_fixed_ecliptic(
         // Inside a cell the brightness is linear in longitude, and the distance to the
         // Sun changes it by less than 0.07 % per day: one probe per half day is enough.
         out.extend(super::transitions::discover(&pieces, 1.0, |mjd| {
-            let sun = SunPosition::at(mjd.to::<tempoch::JD>());
+            let sun = ephemeris.sun(mjd);
             noll_branches(beta, lon.abs_separation(sun.longitude), sun.distance)
         })?);
     }
@@ -247,8 +232,7 @@ fn noll_branches(
 }
 
 /// Partition the model's actual variables. Signed latitude and relative
-/// longitude retain the |beta| and 0/180-degree folding cusps. All rectangular
-/// corner-fill edges are already on the 5-degree grid. Reddening depends on
+/// longitude retain the |beta| and 0/180-degree folding cusps. Reddening depends on
 /// true elongation, and Noll extinction on the 500 nm brightness.
 /// This is sampled discovery; sub-probe grazing excursions are not certified.
 fn zodiacal_boundaries_moving_target(
@@ -256,15 +240,13 @@ fn zodiacal_boundaries_moving_target(
     windows: &[TimePeriod<ModifiedJulianDate>],
     noll: bool,
 ) -> crate::Result<Vec<ModifiedJulianDate>> {
-    use super::intervals::tt_mjd_to_utc_time;
     use siderust::coordinates::{
         frames::EclipticMeanJ2000, spherical::Direction, transform::TransformFrame,
     };
     super::transitions::discover(windows, 30.0 / 86400.0, |mjd| {
-        let time = tt_mjd_to_utc_time(mjd);
-        let target = resolve_target_direction(prepared.target, prepared.observer, time)?;
-        let ecl: Direction<EclipticMeanJ2000> = target.to_frame();
-        let sun = prepared.astronomy.solar(time);
+        let sight = prepared.ephemeris.orientation(mjd).sight(prepared.target);
+        let ecl: Direction<EclipticMeanJ2000> = sight.target.to_frame();
+        let sun = prepared.ephemeris.sun(mjd);
         let (beta, lon) = (ecl.lat().to::<Radian>(), ecl.lon().to::<Radian>());
         let branches = if noll {
             noll_branches(beta, lon.abs_separation(sun.longitude), sun.distance)?
@@ -299,24 +281,16 @@ fn zodiacal_regime(beta: f64, relative: f64, noll: [bool; 2]) -> ([i32; 3], [boo
     (cell, noll)
 }
 
-pub(crate) fn contains_time(
-    periods: &[TimePeriod<ModifiedJulianDate>],
-    time: ModifiedJulianDate,
-) -> bool {
-    periods
-        .iter()
-        .any(|period| period.start <= time && time <= period.end)
-}
-
 pub(super) fn threshold_windows(
     prepared: &PreparedThresholdQuery,
-) -> Vec<TimePeriod<ModifiedJulianDate>> {
+) -> crate::Result<Vec<TimePeriod<ModifiedJulianDate>>> {
     let mut out = Vec::new();
     for candidate in &prepared.candidate_windows {
         let mut boundaries = vec![candidate.start, candidate.end];
         if prepared.components.contains(ComponentMask::AIRGLOW) {
             // Airglow jumps at the edges of a night and of a PALACE hour.
-            for night in prepared.night_periods.iter() {
+            let always = [*candidate];
+            for night in prepared.night_periods.as_deref().unwrap_or(&always) {
                 collect_internal_boundaries(&mut boundaries, *night, *candidate);
                 let start = candidate.start.max(night.start);
                 let end = candidate.end.min(night.end);
@@ -324,7 +298,7 @@ pub(super) fn threshold_windows(
                     boundaries.extend(airglow::temporal::palace_climatology_boundaries_for_window(
                         TimePeriod::new(start, end),
                         prepared.observer,
-                    ));
+                    )?);
                 }
             }
         }
@@ -344,7 +318,7 @@ pub(super) fn threshold_windows(
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn collect_internal_boundaries(
@@ -357,17 +331,6 @@ fn collect_internal_boundaries(
             boundaries.push(boundary);
         }
     }
-}
-
-/// Whether airglow is evaluated at an instant of the search.
-///
-/// The edges of a night are outside it, as in
-/// [`airglow::temporal::is_astronomical_night`].
-pub(crate) fn is_night(prepared: &PreparedThresholdQuery, time: ModifiedJulianDate) -> bool {
-    prepared
-        .night_periods
-        .iter()
-        .any(|night| night.start < time && time < night.end)
 }
 
 #[cfg(test)]
@@ -455,10 +418,13 @@ mod zodiacal_partition_tests {
                         .transform(t.to::<tempoch::JD>());
                 let [x, y] = [sun.x().value(), sun.y().value()];
                 let offset = (lon - y.atan2(x)).cos().acos();
-                let s10 = reference_lookup_s10(lat, offset).unwrap() * x.hypot(y).powf(-2.3);
+                let s10 = reference_lookup_s10(lat, offset) * x.hypot(y).powf(-2.3);
                 (s10 * 1.28).log10()
             };
-            let mut cuts = zodiacal_boundaries_fixed_ecliptic(window, target, true).unwrap();
+            let observer = siderust::catalogs::observatories::EL_PARANAL.geodetic();
+            let ephemeris = WindowEphemeris::new(window, observer, ComponentMask::ZODIACAL);
+            let mut cuts =
+                zodiacal_boundaries_fixed_ecliptic(&ephemeris, window, target, true).unwrap();
             cuts.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let mut last = None;
             for piece in between_cuts(window, &cuts) {
@@ -490,11 +456,11 @@ mod zodiacal_partition_tests {
     }
 
     #[test]
-    fn model_regimes_cover_folds_corner_edges_reddening_and_extinction() {
+    fn model_regimes_cover_folds_table_cells_reddening_and_extinction() {
         use crate::components::zodiacal::leinert::test_support::reference_lookup_s10;
-        // Independent scalar historical lookup provides the extinction reference.
-        // Positive/negative latitude, signed longitude wrap/folds, corner edges,
-        // and true (rather than longitude-only) elongation transitions.
+        // A lookup in plain arithmetic provides the extinction reference. The cases
+        // cover both signs of latitude, wraps and folds of longitude, cells next to
+        // the Sun and transitions of the true elongation.
         for (beta_a, beta_b, lon_a, lon_b) in [
             (22.0, 22.0, 1.0, 35.0),
             (-12.0, -28.0, 18.0, 18.0),
@@ -524,7 +490,7 @@ mod zodiacal_partition_tests {
             .unwrap();
             let reference = |t| {
                 let (beta, lon) = coords(t);
-                let s10 = reference_lookup_s10(beta.to_radians(), lon.abs().to_radians()).unwrap();
+                let s10 = reference_lookup_s10(beta.to_radians(), lon.abs().to_radians());
                 let dex = (s10 * 0.9833_f64.powf(-2.3) * 1.28).log10();
                 let elongation = (beta.to_radians().cos() * lon.to_radians().cos())
                     .acos()

@@ -2,13 +2,13 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 use super::map::parse_header_metadata;
 use super::{
-    StarlightBrightStarInputProvenance, StarlightBrightStarSupplementProvenance, StarlightMap,
-    StarlightProvenance,
+    compact, StarlightBrightStarInputProvenance, StarlightBrightStarSupplementProvenance,
+    StarlightMap, StarlightProvenance,
 };
+use crate::checksum::sha256_hex;
 use crate::error::{NsbError, Result};
 use chrono::DateTime;
 use serde::Deserialize;
-use siderust::checksum::{sha256, to_hex};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -130,7 +130,7 @@ impl ValidatedStarlightMap {
             .map_err(|err| invalid(format!("invalid external starlight manifest: {err}")))?;
         manifest.validate_contract()?;
 
-        let actual_checksum = format!("sha256:{}", to_hex(&sha256(map_bytes)));
+        let actual_checksum = format!("sha256:{}", sha256_hex(map_bytes));
         if !normalize_checksum(&manifest.map_sha256)
             .eq_ignore_ascii_case(normalize_checksum(&actual_checksum))
         {
@@ -140,19 +140,18 @@ impl ValidatedStarlightMap {
             )));
         }
 
-        let compact = map_bytes.starts_with(super::compact::MAGIC);
-        let raw = if compact {
-            super::compact::parts(map_bytes)?.0
-        } else {
-            std::str::from_utf8(map_bytes)
-                .map_err(|err| invalid(format!("starlight map is not UTF-8: {err}")))?
+        let compact = map_bytes.starts_with(compact::MAGIC);
+        let compact = compact.then(|| compact::parts(map_bytes)).transpose()?;
+        let raw = match compact {
+            Some((header, _)) => header,
+            None => std::str::from_utf8(map_bytes)
+                .map_err(|err| invalid(format!("starlight map is not UTF-8: {err}")))?,
         };
         manifest.validate_headers(&parse_header_metadata(raw))?;
         let provenance = manifest.provenance(actual_checksum);
-        let map = if compact {
-            StarlightMap::from_compact_bytes(map_bytes, provenance)?
-        } else {
-            StarlightMap::from_csv_str(raw, provenance)?
+        let map = match compact {
+            Some((header, pixels)) => StarlightMap::from_compact_parts(header, pixels, provenance)?,
+            None => StarlightMap::from_csv_str(raw, provenance)?,
         };
         let diagnostics = map.validate_production_diagnostics(
             manifest.input_integrated_flux_sum,
@@ -673,7 +672,7 @@ mod tests {
                 value * 0.25
             ));
         }
-        let checksum = format!("sha256:{}", to_hex(&sha256(raw.as_bytes())));
+        let checksum = format!("sha256:{}", sha256_hex(raw.as_bytes()));
         let manifest = format!(
             r#"schema_version = 1
 calibration_status = "production"
@@ -741,7 +740,7 @@ independent_comparison = "synthetic trusted reference fixture"
             ),
             1,
         );
-        let checksum = format!("sha256:{}", to_hex(&sha256(injected.as_bytes())));
+        let checksum = format!("sha256:{}", sha256_hex(injected.as_bytes()));
         let mut rewritten = String::new();
         for line in manifest.lines() {
             if line.starts_with("map_sha256") {

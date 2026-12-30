@@ -2,9 +2,10 @@
 
 Status: Current redistribution policy for Starlight data products.
 
-The maintainer has approved the exact compact Starlight product with conditions
-and accepted the XHIP calculated-output and independent embedded-data findings.
-Production promotion enables the offline four-component configuration. Raw
+The [redistribution decision](../release-candidate/redistribution-review-decision-v1.json)
+states whether the exact compact Starlight product is approved, and its conditions.
+The maintainer accepted the XHIP calculated-output and independent embedded-data
+findings in October 2026. Production promotion enables the offline four-component configuration. Raw
 Gaia, Hipparcos, Tycho, CALSPEC, CK04, and other upstream catalogue/reference
 bytes are not bundled by the runtime package.
 
@@ -76,11 +77,10 @@ files and checksum pins are preserved.
 The exact derived candidate and report are already tracked in the Git
 repository; their `git_repository` distribution status must be considered
 separately from the non-distributed crates.io/PyPI production assets.
-The active issue #103 decision is now `approved_with_conditions` for the exact
-regenerated v1 checksums, based on the maintainer's renewed approval of the
-unchanged scientific content. The old approval, distinct hashes and supporting
-evidence remain preserved in the pre-reset approval archive. This is not a
-new grant of rights from any upstream catalogue owner.
+The issue #103 decision applies to the exact checksums that it lists. The earlier
+approvals, with their hashes and evidence, are
+[archived](../release-candidate/schema-reset-v1.md#earlier-approvals). None of them is
+a new grant of rights from any upstream catalogue owner.
 
 ## Derived-map rights analysis
 
@@ -106,8 +106,8 @@ and retains this data-rights boundary.
 The maintainer has explicitly authorized the noncommercial publication scope;
 [the authorization record](derived-map-rights-assessment-v1.md#13-explicit-project-authorization-and-accepted-findings)
 identifies the direct instruction and authenticated account. The source restrictions and findings remain recorded, but the regenerated
-product hashes were separately approved for the v1 reset; the archived
-previous approval does not itself authorize replacement bytes. The maintainer also explicitly accepted the specific
+product hashes need a separate approval each time; an archived
+approval does not itself authorize replacement bytes. The maintainer also explicitly accepted the specific
 XHIP output/database-right and AGPL/independent embedded-data interpretations.
 This is a project decision, not a third-party permission or qualified opinion.
 See [the measured audit and proposed decision](derived-map-rights-assessment-v1.md#8-actual-noncommercial-publication-scope-and-public-grants).
@@ -130,10 +130,7 @@ not newly sent communication.
 | Tycho-2 I/259 | Høg et al. catalogue authors; CDS publishes the source-specific licence; sole ownership not independently established | [CDS contact](https://cds.unistra.fr/about/contact/) / [catalogue record](https://cdsarc.cds.unistra.fr/viz-bin/cat/I/259) | Route source-specific holder questions to CDS; source BY-NC grant and actual diagnostic-only use do not justify a new commercial-permission gate |
 | SVO Hp_bes | SVO/CAB service provider; original Bessell passband authorship does not prove sole service ownership | `svo-support@cab.inta-csic.es`, linked on the [FPS home page](https://svo2.cab.inta-csic.es/theory/fps/) | Service/passband provenance; calculation acknowledgement reply reported 2026-10-08 is retained privately; no new permission sought for results already covered by that reply; original-curve publication is outside scope |
 | CK04 / CALSPEC reference products | STScI/MAST publisher/custodian; Castelli, Kurucz and CALSPEC contributors credited; no sole-owner inference | `archive@stsci.edu` and [MAST helpdesk](https://stsci.service-now.com/mast), both linked from [REFERENCE-ATLASES](https://archive.stsci.edu/hlsp/reference-atlases) | Exact release/provenance questions; verified CC BY 4.0 grants need no additional permission for covered reuse |
-| PALACE v1.0 | Noll, Schmidt, Hannawald, Kausch and Kimeswenger are creators; institutional rights allocation not independently verified | [Published paper's correspondence contact](https://gmd.copernicus.org/articles/18/4353/2025/) and [Zenodo release](https://zenodo.org/records/14064023) | Stefan Noll is the publicly designated corresponding author; data CC BY 4.0, no extra permission needed for the table derivative; code GPL is a separate work |
 | Cantat-Gaudin M10 v1 | Tristan Cantat-Gaudin is record creator, affiliated with MPIA; complete institutional assignment not established | [Creator/ORCID on the source record](https://zenodo.org/records/8063930), [corresponding paper](https://doi.org/10.1051/0004-6361/202244784) | Dataset identity/scientific questions; CC BY 4.0 covers the intended attributed use; no fresh licence request needed |
-| NOAA/NWS SWPC F10.7 | NOAA/NWS publishes the products; DRAO/Penticton observational lineage credited; federal-work status does not assign all third-party rights to NOAA | [SWPC official contact form](https://www.spaceweather.gov/content/contact-us) | Product provenance/third-party markings; no routine permission needed for NOAA federal works; ask only about an actually identified excluded third-party right |
-| NSB solar/Moonlight calculations and atmospheric/zodiacal implementation | NSB contributors own their code/output expression where protected; published equations/facts are cited, not copied datasets | [NSB issue tracker](https://github.com/VPRamon/NSB/issues) | Implementation, attribution and corrections; no new source dataset licence introduced |
 | AGPL interpretation | FSF Compliance Lab offers guidance; it is **not** ESA/CDS's rights holder | `licensing@fsf.org`, linked in the [GNU licensing FAQ](https://www.gnu.org/licenses/gpl-faq.en.html) | Optional bounded independent-data/compiled-container question; professional review may instead resolve it without waiting for FSF |
 
 ## Targeted enquiry drafts (not sent)

@@ -17,7 +17,7 @@ use crate::Observer;
 use siderust::coordinates::cartesian::Direction;
 use siderust::coordinates::frames::{Galactic, ICRS};
 use siderust::coordinates::transform::{DirectionAstroExt, FromHorizontal};
-use siderust::healpix::HealpixGrid;
+use siderust::healpix::{HealpixGrid, HealpixIndex};
 use tempoch::{JulianDate, TT, UT1};
 
 /// Explicit local geometry. TT controls precession/nutation; UT1 Earth rotation.
@@ -48,6 +48,10 @@ pub enum WithinBinSpectrum {
 #[derive(Debug)]
 pub struct StarlightSky<'a> {
     pub(in crate::transport) map: &'a StarlightMap,
+    /// What each pixel has in each stored bin, pixel by pixel.
+    values: &'a [f64],
+    /// Place of the band among the stored bins.
+    bin: usize,
     pub(in crate::transport) geometry: StarlightGeometry,
     pub(in crate::transport) band: [Nanometers; 2],
     pub(in crate::transport) assumption: WithinBinSpectrum,
@@ -65,21 +69,17 @@ impl<'a> StarlightSky<'a> {
         band: [Nanometers; 2],
         assumption: WithinBinSpectrum,
     ) -> Result<Self> {
-        let checksum = map.sha256().filter(|_| map.is_spectral()).ok_or_else(|| {
+        let (checksum, (values, _)) = map.sha256().zip(map.spectral_bins()).ok_or_else(|| {
             invalid("Starlight transport requires a checksum-validated spectral TOA map")
         })?;
-        if !band.iter().all(|w| w.is_finite())
-            || band[0].value() < 360.0
-            || band[1].value() > 570.0
-            || !map
-                .bin_edges_nm()
-                .windows(2)
-                .any(|e| band[0].value() == f64::from(e[0]) && band[1].value() == f64::from(e[1]))
-        {
-            return Err(invalid(
-                "Starlight transport requires one complete stored bin within 360–570 nm",
-            ));
-        }
+        let bin = map
+            .bin_edges_nm()
+            .windows(2)
+            .position(|e| band[0].value() == f64::from(e[0]) && band[1].value() == f64::from(e[1]))
+            .filter(|_| band[0].value() >= 360.0 && band[1].value() <= 570.0)
+            .ok_or_else(|| {
+                invalid("Starlight transport requires one complete stored bin within 360–570 nm")
+            })?;
         let site = geometry.observer;
         if !site.lon.is_finite()
             || !site.lat.is_finite()
@@ -112,9 +112,34 @@ impl<'a> StarlightSky<'a> {
             }
         }
         Ok(Self {
-            map, geometry, band, assumption, basis,
+            map, values, bin, geometry, band, assumption, basis,
             identity: format!("{}; sha256={}; {geometry:?}; flat-photon-density; bin={band:?}; containing-pixel average", map.provenance().dataset_name, checksum),
         })
+    }
+
+    /// This sky with the statistical 1σ of each pixel in place of its radiance.
+    ///
+    /// Transport adds up pixels with factors that are not negative. What it makes of these
+    /// errors is therefore the largest 1σ that they can give, whatever their correlation.
+    pub(crate) fn statistical_errors(&self) -> Result<Self> {
+        let errors = self.map.spectral_bins().and_then(|(_, errors)| errors);
+        Ok(Self {
+            values: errors.ok_or_else(|| {
+                NsbError::Unsupported("the Starlight map has no statistical errors per bin".into())
+            })?,
+            identity: format!("statistical 1σ of {}", self.identity),
+            ..*self
+        })
+    }
+
+    /// Radiance of one pixel of the map, integrated over the band.
+    pub(in crate::transport) fn pixel(&self, index: HealpixIndex) -> Result<BandRadiance> {
+        let bins = self.map.bin_edges_nm().len() - 1;
+        usize::try_from(index.get())
+            .ok()
+            .and_then(|pixel| self.values.get(pixel.checked_mul(bins)? + self.bin))
+            .map(|&value| BandRadiance::new(value))
+            .ok_or_else(|| invalid("Starlight pixel index out of range"))
     }
 
     fn galactic(&self, direction: Horizontal) -> Result<Direction<Galactic>> {
@@ -134,9 +159,13 @@ impl<'a> StarlightSky<'a> {
     }
 
     pub(crate) fn toa(&self, direction: Horizontal) -> Result<BandRadiance> {
-        self.map
-            .integrate_band(self.galactic(direction)?, self.band[0], self.band[1])
-            .map(|v| v.0)
+        let direction = self.galactic(direction)?;
+        self.pixel(
+            self.map
+                .grid()
+                .direction_to_pixel(direction)
+                .map_err(upstream)?,
+        )
     }
 }
 impl IncidentSky for StarlightSky<'_> {

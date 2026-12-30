@@ -6,10 +6,10 @@
 //! tenfold. Interpolating a coarser grid would smear every star into a streak
 //! that is not in the model, so starlight is looked up pixel by pixel instead.
 
-use super::evaluate::{contribution, evaluate_all, resolve, Stop};
-use crate::model::{Component, Pointing, Site};
+use super::evaluate::{evaluate_all, ComponentSky, Stop};
+use crate::model::{Component, Site};
 use chrono::{DateTime, Utc};
-use nsb::{NsbEvaluator, StarlightExtinction, Target, DEG};
+use nsb::NsbEvaluator;
 
 /// Square picture of the sky: zenith at the centre, horizon touching the edges,
 /// North up and East left. Distance to the centre is proportional to the zenith
@@ -75,25 +75,15 @@ impl StarImage {
         superseded: &(impl Fn() -> bool + Sync),
     ) -> Result<Self, Stop> {
         const SIZE: usize = SkyRaster::SIZE;
-        let axes = HorizontalAxes::new(site, time)?;
-        // Reading the map and applying the air apart spares the library from
-        // working out the altitude of every pixel, which takes 20 times longer.
-        let above = evaluator
-            .config()
-            .clone()
-            .with_starlight_extinction(StarlightExtinction::None);
-        let above = NsbEvaluator::with_config(above).map_err(|e| e.to_string())?;
+        let sky = ComponentSky::new(evaluator, Component::Starlight, site, time)?;
         let look_up = |row: usize, column: usize| -> Result<f32, String> {
             let Some((alt, az)) = SkyRaster::direction(row, column) else {
                 return Ok(0.0);
             };
-            let target = axes.target(alt, az);
-            let source = contribution(&above, Component::Starlight, site, time, target)?
+            let radiance = sky
+                .radiance(alt, az)?
                 .ok_or_else(|| "Starlight is not defined over the whole sky".to_owned())?;
-            let air = evaluator
-                .starlight_propagation(site.observer(), alt * DEG)
-                .map_err(|e| e.to_string())?;
-            Ok((air.direct.value() * source.radiance + air.scattered.value()) as f32)
+            Ok(radiance as f32)
         };
         let rows = evaluate_all(SIZE.div_ceil(step), superseded, |row| {
             (0..SIZE.div_ceil(step))
@@ -104,34 +94,5 @@ impl StarImage {
             .map(|index| rows[index / SIZE / step][index % SIZE / step])
             .collect();
         Ok(Self { radiance, step })
-    }
-}
-
-/// Equatorial directions of the local North, East and zenith.
-///
-/// At one instant the horizontal and equatorial frames differ by a rotation, so
-/// three transformed axes replace one costly transformation per pixel.
-pub(super) struct HorizontalAxes([[f64; 3]; 3]);
-
-impl HorizontalAxes {
-    pub(super) fn new(site: &Site, time: DateTime<Utc>) -> Result<Self, String> {
-        let axis = |alt, az| -> Result<[f64; 3], String> {
-            let target = resolve(Pointing::Horizontal { alt, az }.direction(), site, time)?;
-            let (ra_sin, ra_cos) = target.ra().value().to_radians().sin_cos();
-            let (dec_sin, dec_cos) = target.dec().value().to_radians().sin_cos();
-            Ok([dec_cos * ra_cos, dec_cos * ra_sin, dec_sin])
-        };
-        Ok(Self([axis(0.0, 0.0)?, axis(0.0, 90.0)?, axis(90.0, 0.0)?]))
-    }
-
-    pub(super) fn target(&self, alt: f64, az: f64) -> Target {
-        let (alt_sin, alt_cos) = alt.to_radians().sin_cos();
-        let (az_sin, az_cos) = az.to_radians().sin_cos();
-        let local = [alt_cos * az_cos, alt_cos * az_sin, alt_sin];
-        let [x, y, z]: [f64; 3] =
-            std::array::from_fn(|i| (0..3).map(|axis| local[axis] * self.0[axis][i]).sum());
-        let ra = y.atan2(x).to_degrees().rem_euclid(360.0);
-        let dec = z.atan2(x.hypot(y)).to_degrees();
-        Target::new(ra * DEG, dec * DEG)
     }
 }

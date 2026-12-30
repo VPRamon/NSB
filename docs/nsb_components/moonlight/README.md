@@ -34,7 +34,7 @@ time + site + target
 `Jones2013Spectral` variant is the deterministic default wavelength-resolved
 model used by integrated NSB evaluation. It combines the Jones et al. (2013)
 lunar formulation supplied by Siderust with NSB's solar spectrum, Mie phase
-grid, and multiple-scattering correction grid. The
+grid, and a scattering calculation for the selected atmosphere. The
 `KrisciunasSchaefer1991` variant remains a deliberately supported published
 analytic V-band reference and comparison model.
 
@@ -45,6 +45,18 @@ not part of the supported contract.
 
 For non-observable geometries, including a Moon or target below the horizon,
 the component returns zero.
+
+### Where the Moon is
+
+The Moon goes through the same rotation to the horizon of the observer as every target,
+and then the place of the observer is subtracted. The light time and the refraction of
+the air are left out. In 144 positions of JPL Horizons at six observatories, the largest
+error is 0.0006° from 1990 to 2028. The rotation of the Earth is only predicted after
+that, and the error reaches 0.008° in 2033.
+
+NSB does not use the horizontal position of the Moon of Siderust 0.15.1. It subtracts the
+place of the observer with the wrong sign of the Earth's rotation, which moves the Moon by
+up to 1.8°.
 
 ## Atmospheric inputs and site profiles
 
@@ -67,25 +79,40 @@ Named CTAO profiles remain planning assumptions rather than site-calibrated
 aerosol models. Site-profile selection and `MoonlightModel` scientific identity
 are independent configuration concepts.
 
-The implementation includes `JONES_MIE_WEIGHT = 0.05`, an empirical correction
-for its simplified scattering path and bundled phase grid. It is not a physical
-constant and must be revalidated if changed.
+## Scattering in the spectral model
 
-## Scientific boundaries
+At each of ten wavelengths between 300 and 650 nm, NSB integrates the light
+scattered once along the path through the atmosphere. The pressure sets the
+molecular column. The aerosol column follows the profile's optical depth and
+Ångström exponent. The aerosol scale height is 1.2 km and its single-scattering
+albedo is 0.97 (Jones et al. 2013, section 2.4.1). The [Mie grid](mie-phase-validation.md)
+describes the angular distribution. The former empirical weight of 0.05 is gone.
 
-The documented validation domain is 300–650 nm under clear-sky conditions with
-the Moon and target above the horizon and positive separation. Existing
-regression-fixture tolerances are capped at 20%; they do not demonstrate
-independent SkyCalc agreement or dedicated CTAO aerosol calibration.
+For subsequent scattering NSB doubles and adds layers with boundaries at
+0, 0.9, 2.5 and 6 km above the observer, with the last layer extending to
+infinity. The ground is black. NSB interpolates a table for the selected air
+column in the directions of the Moon and the observer's line of sight.
+The directional air masses follow Young (1994). This replaces the fixed
+multiple-scattering multiplier. A change of site can now change both the
+first and higher orders of scattering.
 
-## Related documentation
+## Numerical validation
 
-- [Jones 2013 spectral moonlight validation](jones2013-validation.md)
-- [NSB multiple-scattering correction v1](multiple-scattering-validation.md)
-- [NSB Mie phase-grid reconstruction and validation](mie-phase-validation.md)
-- [CTAO site profiles](../../specifications/ctao-site-profiles.md)
-- [Validation matrix](../../specifications/validation.md)
+Run `cargo test --locked -p nsb --lib components::moonlight::`. To reproduce the
+reference with NumPy and PythonicDISORT 2.0.4, run
+`python scripts/generate-moonlight-scattering-reference.py > reference.json`
+from the repository root and compare the result with
+`crates/nsb/tests/data/moonlight-scattering-reference.json`.
 
-The [scattering-column correction](scattering-column-correction.md) documents
-the midpoint approximation, physical thin limit, local-pressure convention,
-and remaining fixed-atmosphere multiple-scattering limitation.
+The reference solves 56 plane-parallel layers by discrete ordinates. It shares
+the Mie grid and uses a separate integration of the first scattering order.
+At 305, 385, 475 and 640 nm the flat-atmosphere solver must agree within
+0.2%. With a black ground, the spectral model integrated over 1 nm and divided
+by lunar irradiance must agree within 0.6%. These are numerical tolerances for
+the sampled directions up to 60° from zenith. They do not bound errors near
+the horizon or validate the lunar irradiance against observations.
+
+The model assumes clear air and omits ozone absorption and polarization.
+Treat the [CTAO profiles](../../specifications/ctao-site-profiles.md) as
+planning presets. Independent measurements are still needed to quantify
+site-specific errors. See the [validation matrix](../../specifications/validation.md).

@@ -43,8 +43,9 @@ manifest and build-time checks.
 | `transport` | Generic atmospheric propagation of spectral radiance (identity and direct paths) |
 
 Internal `spectra` and `units` modules support the public surface
-without becoming independent operational APIs. Threshold-search orchestration
-lives under `planning`.
+without becoming independent operational APIs. `spectra` has the wavelengths at which
+every component is summed, and `site::air_column` the optical depths of the air at
+those wavelengths. Threshold-search orchestration lives under `planning`.
 
 ### Atmospheric transport
 
@@ -64,8 +65,8 @@ those primitives into typed identity and direct-transmission models with
 model-only scientific metadata. Single in-scattering remains an architectural
 goal and is **not** part of the frozen public API.
 
-Component integration with generic transport is intentionally incremental: Zodiacal still uses
-`ZodiacalExtinction`, Airglow retains Noll in-atmosphere scattering, Moonlight
+Component integration with generic transport is intentionally incremental: Zodiacal uses it
+when `ZodiacalExtinction::DirectRayleighMie` is selected, Airglow retains Noll in-atmosphere scattering, Moonlight
 retains Jones/KS91 embedded scattering, and Starlight applies `StarlightExtinction` to a TOA map product.
 See [Atmospheric transport](../specifications/atmospheric-transport.md).
 
@@ -87,7 +88,8 @@ metadata.
 | --- | --- |
 | `evaluator::types` | Point query/result types, component masks, and immutable model configuration |
 | `evaluator::core` | Evaluator construction and the public point-evaluation facade |
-| `evaluator::point` | Per-component evaluation and composition for one observing instant |
+| `evaluator::sky` | The sky over one place at one instant: what every direction shares, and the evaluation and composition of the components in any of them |
+| `evaluator::orientation` | The horizon of an observer among the stars at one instant; the one direction that every component reads, and the places of the Sun and the Moon |
 | `evaluator::metadata` | Maturity, provenance, uncertainty, and diagnostic-band metadata |
 
 ### Planning modules
@@ -95,6 +97,7 @@ metadata.
 | Module | Responsibility |
 | --- | --- |
 | `planning::types` | Threshold queries/results and reusable `SiteWindowContext` |
+| `planning::ephemeris` | Polynomials of the Sun, the Moon and the observer over a window, and when a body rises and sets |
 | `planning::prepare` | Site/window and target-specific preparation |
 | `planning::filters` | Candidate-window smoothing and airglow phase helpers |
 | `planning::intervals` | Interval coalescing and inward UTC/TT conversion |
@@ -102,7 +105,8 @@ metadata.
 | `planning::threshold` | Search orchestration and thin evaluator convenience wrappers |
 
 `NsbModelConfig` selects immutable model choices when the evaluator is created.
-`PointQuery` carries per-query geometry, time, and component inputs. `ThresholdQuery`
+`PointQuery` carries per-query geometry, time, and component inputs. Its evaluation is one
+direction of a `Sky`, so maps, cameras and single points share one path. `ThresholdQuery`
 carries window, threshold and observing constraints.
 
 ### Window-search flow
@@ -185,8 +189,10 @@ reviewed release explicitly admits the required runtime artifact and metadata.
 
 ## Dependency and ownership rules
 
-- Siderust owns general astronomy, time, coordinates, events, atmosphere,
+- Siderust owns general astronomy, time, coordinates, atmosphere,
   ephemerides, passbands, and HEALPix primitives.
+- The planner finds rises and sets itself, because the event search of Siderust 0.15 can
+  lose some of them.
 - NSB owns night-sky component composition, NSB-specific empirical data,
   atmospheric-transport orchestration (`transport`), observing-window planning,
   and maturity-bearing metadata.

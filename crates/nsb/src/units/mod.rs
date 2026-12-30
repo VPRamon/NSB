@@ -17,6 +17,8 @@ mod conventions;
 
 pub(crate) use calibration::S10_TO_W_M2_SR_UM;
 pub(crate) use calibration::{s10_for_spectral_photon_radiance, S10_TO_W_M2_SR_NM};
+pub(crate) use conventions::PerSteradian;
+pub(crate) use conventions::Rayleighs;
 pub(crate) use conventions::SolarSpectralIrradiance;
 pub(crate) use conventions::SolarSpectralIrradianceUnit;
 pub(crate) use conventions::WattPerSquareMeterSteradianMicrometer;

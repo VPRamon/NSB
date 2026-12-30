@@ -9,6 +9,7 @@ use nsb::components::starlight::StarlightProvenance;
 use nsb::site::{AtmosphericConditions, SiteProfile, SiteProfileTag};
 use nsb::units::length::Nanometers;
 use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
+use nsb::HorizontalTarget;
 use nsb::{
     AirglowModel, ComponentMask, NsbEvaluator, NsbModelConfig, PointQuery, StarlightProduct,
     StarlightSpectrum, Target, ThresholdQuery, DEG,
@@ -140,6 +141,7 @@ fn bench_point_components(c: &mut Criterion) {
         ("zodiacal", ComponentMask::ZODIACAL),
         ("airglow", ComponentMask::AIRGLOW),
         ("moonlight", ComponentMask::MOON),
+        ("twilight", ComponentMask::TWILIGHT),
         ("full_default", ComponentMask::ALL),
     ];
 
@@ -177,6 +179,42 @@ fn bench_band_integration(c: &mut Criterion) {
             });
         });
     }
+    group.finish();
+}
+
+/// A hundred directions at one instant, as a map or a camera asks for them.
+fn bench_sky_directions(c: &mut Criterion) {
+    let evaluator = NsbEvaluator::with_config(
+        NsbModelConfig::generic_clear_sky().with_starlight_spectrum(StarlightSpectrum::SolarShape),
+    )
+    .expect("evaluator");
+    let time = parse("2023-09-04T01:48:00Z");
+    let prepare = || evaluator.sky(paranal(), time, ComponentMask::ALL);
+    let sky = prepare().expect("sky");
+    // The default airglow has no value below 30 degrees.
+    let directions: Vec<HorizontalTarget> = (0..100)
+        .map(f64::from)
+        .map(|i| HorizontalTarget::new((31.0 + 0.58 * i) * DEG, 137.5 * i * DEG))
+        .collect();
+
+    let mut group = c.benchmark_group("sky");
+    group.bench_function("preparation", |b| b.iter(|| prepare().expect("sky")));
+    group.throughput(Throughput::Elements(directions.len() as u64));
+    let mut bench = |name: &str, look: &dyn Fn(HorizontalTarget)| {
+        group.bench_function(BenchmarkId::new(name, directions.len()), |b| {
+            b.iter(|| directions.iter().copied().for_each(look));
+        });
+    };
+    bench("radiance", &|direction| {
+        black_box(sky.radiance(direction).expect("radiance"));
+    });
+    bench("evaluate", &|direction| {
+        black_box(sky.evaluate(direction).expect("evaluation"));
+    });
+    bench("integrate_band", &|direction| {
+        let band = [360.0, 570.0].map(Nanometers::new);
+        black_box(sky.integrate_band(direction, band[0], band[1])).expect("band");
+    });
     group.finish();
 }
 
@@ -412,6 +450,51 @@ fn bench_site_context_and_multi_target(c: &mut Criterion) {
     group.finish();
 }
 
+/// A year with and without twilight, for one target with its own preparation and for ten
+/// that share it. Both search for as long as the Sun is below −11°.
+fn bench_twilight(c: &mut Criterion) {
+    let evaluator = NsbEvaluator::with_config(ctao_south_planning_config()).expect("evaluator");
+    let mut group = c.benchmark_group("twilight_year");
+    group.sample_size(10);
+    for (name, components) in [
+        ("without", ComponentMask::ALL),
+        ("with", ComponentMask::ALL | ComponentMask::TWILIGHT),
+    ] {
+        let mut query = window_case(
+            name,
+            "2026-01-01T00:00:00Z",
+            365,
+            cta_south(),
+            Target::new(83.6331 * DEG, 22.0145 * DEG),
+            components,
+            0.3,
+        )
+        .query;
+        query.sun_altitude_ceiling = Some(siderust::qtty::Degrees::new(-11.0));
+        query.target_altitude_floor = Some(siderust::qtty::Degrees::new(30.5));
+        group.bench_with_input(BenchmarkId::new("one_target", name), &query, |b, query| {
+            b.iter(|| evaluator.periods_below_threshold(query).expect("window"));
+        });
+
+        let context = evaluator
+            .prepare_site_window_context(&query)
+            .expect("context");
+        let targets: Vec<_> = (0..10)
+            .map(|index| Target::new(36.0 * f64::from(index) * DEG, -24.7 * DEG))
+            .collect();
+        group.bench_with_input(BenchmarkId::new("ten_targets", name), &targets, |b, all| {
+            b.iter(|| {
+                for &target in all {
+                    query.target = target.into();
+                    let result = evaluator.periods_below_threshold_with_context(&context, &query);
+                    black_box(result.expect("window"));
+                }
+            });
+        });
+    }
+    group.finish();
+}
+
 struct WindowBenchCase {
     label: &'static str,
     days: i64,
@@ -479,8 +562,10 @@ criterion_group!(
     benches,
     bench_point_components,
     bench_band_integration,
+    bench_sky_directions,
     bench_window_duration_components,
     bench_physical_regimes,
     bench_regression_workloads,
-    bench_site_context_and_multi_target
+    bench_site_context_and_multi_target,
+    bench_twilight
 );

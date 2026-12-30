@@ -153,7 +153,7 @@ fn automatic_airglow_fallback_is_machine_visible() {
 
 #[test]
 fn first_release_airglow_model_contains_only_supported_variants() {
-    // Speculative unimplemented variants must not be frozen; #157 adds models later.
+    // A variant without a model behind it must not be frozen.
     assert_eq!(AirglowModel::ParanalPalaceV1.as_str(), "paranal-palace-v1");
     assert_eq!(
         AirglowModel::ParanalPalaceOxygenV1.as_str(),
@@ -214,7 +214,7 @@ fn describe_components_does_not_fabricate_evaluation_outcome() {
 }
 
 #[test]
-fn daytime_physical_zero_is_typed_and_distinct_from_evaluation() {
+fn the_day_is_outside_the_model_and_its_zero_says_so() {
     // At 16:00 UTC, RA=150°, Dec=-24.6275° is near Paranal zenith.
     // Oxygen domain checks still apply in daylight.
     let result = NsbEvaluator::new()
@@ -233,8 +233,9 @@ fn daytime_physical_zero_is_typed_and_distinct_from_evaluation() {
     let evaluation = airglow.metadata.airglow_evaluation.as_ref().unwrap();
     assert_eq!(
         evaluation.physical_outcome,
-        AirglowPhysicalOutcome::PhysicalZero
+        AirglowPhysicalOutcome::OutsideModelDomain
     );
+    assert_eq!(evaluation.physical_outcome.as_str(), "outside-model-domain");
     assert_eq!(
         evaluation.physical_zero_reason,
         Some(AirglowPhysicalZeroReason::OutsideAstronomicalNight)

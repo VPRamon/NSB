@@ -594,14 +594,6 @@ fn sync_moonlight_manifest_metadata(
             "scattering_angle_grid_deg",
             "radius_quadrature",
         ],
-        crate::dataset::moonlight_multiscatter::OUTPUT => &[
-            "schema",
-            "definition",
-            "solver",
-            "aerosol_model_sha256",
-            "mie_artifact_sha256",
-            "seed_namespace",
-        ],
         _ => return Ok(()),
     };
 
@@ -1034,16 +1026,13 @@ root = \"workspace\"\n\n\
 executor = \"local\"\n\
 concurrency = 1\n\n\
 [[sources]]\n\
-name = \"solar-planck-v1.toml\"\n\
+name = \"sun_reference_stis_002.fits\"\n\
 path = \"dummy.dat\"\n\
 sha256 = \"{}\"\n\
-product_id = \"nsb-planck-solar-reference\"\n\
-release = \"NSB analytic solar reference v1\"\n\
-metadata_url = \"https://github.com/VPRamon/NSB/blob/main/LICENSE\"\n\
-retrieved_at = \"test fixture\"\n\
-license = \"AGPL-3.0-only\"\n\
-units = \"W m^-2 nm^-1\"\n\
-reference_distance = \"1 AU\"\n",
+release = \"test fixture\"\n\
+metadata_url = \"https://example.org\"\n\
+license = \"test fixture\"\n\
+units = \"test fixture\"\n",
                 "0".repeat(64)
             ),
         )
@@ -1230,7 +1219,7 @@ reference_distance = \"1 AU\"\n",
         let tmp = tempfile::tempdir().unwrap();
         let config_source =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("config/solar-spectrum.toml");
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/solar-planck-v1.toml");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/sun_reference_stis_002.fits");
         let workspace = tmp.path().join("workspace");
         let repository = tmp.path().join("isolated-repository");
         let data_root = repository.join("crates/nsb/data");
@@ -1639,119 +1628,5 @@ schema = "nsb-moonlight-mie-phase-v1"
             asset["source_model_sha256"].as_str(),
             Some(source_sha.as_str())
         );
-    }
-    #[test]
-    fn moonlight_publish_synchronizes_multiscatter_generated_header() {
-        let mut document = r#"schema_version = 1
-
-[[assets]]
-path = "moonlight_multiscatter_nsb_v1.dat"
-schema = "nsb-moonlight-multiscatter-v1"
-
-[assets.header]
-solver = "stale"
-"#
-        .parse::<toml_edit::DocumentMut>()
-        .unwrap();
-        let artifact = tempfile::NamedTempFile::new().unwrap();
-        fs::write(
-            artifact.path(),
-            "# schema = nsb-moonlight-multiscatter-v1\n\
-# definition = f = I_total/I_SS = 1/(1-min(I_DS/I_SS,0.9))\n\
-# solver = nsb-forced-collision-plane-parallel-mc-v1\n\
-# aerosol_model_sha256 = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\
-# mie_artifact_sha256 = bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\
-# seed_namespace = nsb-moonlight-multiscatter-v1\n",
-        )
-        .unwrap();
-        let config = RunConfig {
-            schema_version: 1,
-            dataset: DatasetName::MoonlightScattering,
-            workspace: super::super::config::WorkspaceConfig {
-                root: PathBuf::from("/tmp/moonlight"),
-            },
-            execution: super::super::config::ExecutionConfig::default(),
-            sources: Vec::new(),
-            publish: None,
-            starlight: None,
-        };
-
-        sync_moonlight_manifest_metadata(
-            &mut document,
-            &config,
-            crate::dataset::moonlight_multiscatter::OUTPUT,
-            artifact.path(),
-        )
-        .unwrap();
-
-        let asset = document["assets"]
-            .as_array_of_tables()
-            .unwrap()
-            .iter()
-            .next()
-            .unwrap();
-        assert_eq!(
-            asset["header"]["solver"].as_str(),
-            Some("nsb-forced-collision-plane-parallel-mc-v1")
-        );
-        assert_eq!(
-            asset["header"]["mie_artifact_sha256"].as_str(),
-            Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-        );
-
-        fs::write(
-            artifact.path(),
-            "# schema = nsb-moonlight-multiscatter-v1\n",
-        )
-        .unwrap();
-        assert!(sync_moonlight_manifest_metadata(
-            &mut document,
-            &config,
-            crate::dataset::moonlight_multiscatter::OUTPUT,
-            artifact.path(),
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn moonlight_partition_selection_accepts_known_and_rejects_unknown() {
-        let config = RunConfig {
-            schema_version: 1,
-            dataset: DatasetName::MoonlightScattering,
-            workspace: super::super::config::WorkspaceConfig {
-                root: PathBuf::from("/tmp/moonlight-partitions"),
-            },
-            execution: super::super::config::ExecutionConfig::default(),
-            sources: vec![super::super::SourceConfig {
-                name: "moonlight-multiscatter-nsb-v1.toml".into(),
-                path: Some(
-                    Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("config/moonlight-multiscatter-nsb-v1.toml"),
-                ),
-                url: None,
-                sha256: "0".repeat(64),
-                product_id: None,
-                release: None,
-                metadata_url: None,
-                retrieved_at: None,
-                license: None,
-                units: None,
-                reference_distance: None,
-                partition: None,
-            }],
-            publish: None,
-            starlight: None,
-        };
-
-        let chosen = selected_partitions(&config, Operation::Build, &["w0300".into()]).unwrap();
-        assert_eq!(chosen, vec!["w0300".to_string()]);
-
-        let all = selected_partitions(&config, Operation::Build, &[]).unwrap();
-        assert_eq!(all.len(), 36);
-        assert_eq!(all.first().map(String::as_str), Some("w0300"));
-        assert_eq!(all.last().map(String::as_str), Some("w0650"));
-
-        let error = selected_partitions(&config, Operation::Build, &["w0290".into()]).unwrap_err();
-        assert!(error.to_string().contains("unknown partition"));
     }
 }

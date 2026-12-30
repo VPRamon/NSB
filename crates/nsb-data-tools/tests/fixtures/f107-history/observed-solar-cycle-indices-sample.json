@@ -1,0 +1,569 @@
+[
+  {
+    "time-tag": "2018-05",
+    "ssn": 13.1,
+    "smoothed_ssn": 7.5,
+    "observed_swpc_ssn": 13.1,
+    "smoothed_swpc_ssn": 6.8,
+    "f10.7": 70.95,
+    "smoothed_f10.7": 70.2
+  },
+  {
+    "time-tag": "2018-06",
+    "ssn": 15.6,
+    "smoothed_ssn": 7.2,
+    "observed_swpc_ssn": 14.5,
+    "smoothed_swpc_ssn": 6.6,
+    "f10.7": 72.66,
+    "smoothed_f10.7": 70.0
+  },
+  {
+    "time-tag": "2018-07",
+    "ssn": 1.6,
+    "smoothed_ssn": 7.0,
+    "observed_swpc_ssn": 0.35,
+    "smoothed_swpc_ssn": 6.6,
+    "f10.7": 69.61,
+    "smoothed_f10.7": 70.0
+  },
+  {
+    "time-tag": "2018-08",
+    "ssn": 8.7,
+    "smoothed_ssn": 6.7,
+    "observed_swpc_ssn": 8.42,
+    "smoothed_swpc_ssn": 6.2,
+    "f10.7": 69.05,
+    "smoothed_f10.7": 70.0
+  },
+  {
+    "time-tag": "2018-09",
+    "ssn": 3.3,
+    "smoothed_ssn": 6.5,
+    "observed_swpc_ssn": 2.67,
+    "smoothed_swpc_ssn": 6.0,
+    "f10.7": 68.17,
+    "smoothed_f10.7": 70.1
+  },
+  {
+    "time-tag": "2018-10",
+    "ssn": 4.9,
+    "smoothed_ssn": 6.8,
+    "observed_swpc_ssn": 4.48,
+    "smoothed_swpc_ssn": 6.4,
+    "f10.7": 69.56,
+    "smoothed_f10.7": 70.4
+  },
+  {
+    "time-tag": "2018-11",
+    "ssn": 4.9,
+    "smoothed_ssn": 6.7,
+    "observed_swpc_ssn": 3.9,
+    "smoothed_swpc_ssn": 6.3,
+    "f10.7": 69.02,
+    "smoothed_f10.7": 70.5
+  },
+  {
+    "time-tag": "2018-12",
+    "ssn": 3.1,
+    "smoothed_ssn": 6.0,
+    "observed_swpc_ssn": 3.48,
+    "smoothed_swpc_ssn": 5.7,
+    "f10.7": 70.05,
+    "smoothed_f10.7": 70.3
+  },
+  {
+    "time-tag": "2019-01",
+    "ssn": 7.7,
+    "smoothed_ssn": 5.4,
+    "observed_swpc_ssn": 8.29,
+    "smoothed_swpc_ssn": 5.2,
+    "f10.7": 71.58,
+    "smoothed_f10.7": 70.0
+  },
+  {
+    "time-tag": "2019-02",
+    "ssn": 0.8,
+    "smoothed_ssn": 5.0,
+    "observed_swpc_ssn": 0.0,
+    "smoothed_swpc_ssn": 4.9,
+    "f10.7": 70.59,
+    "smoothed_f10.7": 69.9
+  },
+  {
+    "time-tag": "2019-03",
+    "ssn": 9.4,
+    "smoothed_ssn": 4.6,
+    "observed_swpc_ssn": 9.1,
+    "smoothed_swpc_ssn": 4.5,
+    "f10.7": 71.52,
+    "smoothed_f10.7": 69.8
+  },
+  {
+    "time-tag": "2019-04",
+    "ssn": 9.1,
+    "smoothed_ssn": 4.3,
+    "observed_swpc_ssn": 8.5,
+    "smoothed_swpc_ssn": 4.2,
+    "f10.7": 72.47,
+    "smoothed_f10.7": 69.7
+  },
+  {
+    "time-tag": "2019-05",
+    "ssn": 9.9,
+    "smoothed_ssn": 3.9,
+    "observed_swpc_ssn": 9.97,
+    "smoothed_swpc_ssn": 3.9,
+    "f10.7": 71.32,
+    "smoothed_f10.7": 69.6
+  },
+  {
+    "time-tag": "2019-06",
+    "ssn": 1.2,
+    "smoothed_ssn": 3.7,
+    "observed_swpc_ssn": 1.93,
+    "smoothed_swpc_ssn": 3.7,
+    "f10.7": 68.13,
+    "smoothed_f10.7": 69.7
+  },
+  {
+    "time-tag": "2019-07",
+    "ssn": 0.9,
+    "smoothed_ssn": 3.5,
+    "observed_swpc_ssn": 0.74,
+    "smoothed_swpc_ssn": 3.6,
+    "f10.7": 67.25,
+    "smoothed_f10.7": 69.8
+  },
+  {
+    "time-tag": "2019-08",
+    "ssn": 0.5,
+    "smoothed_ssn": 3.4,
+    "observed_swpc_ssn": 0.74,
+    "smoothed_swpc_ssn": 3.5,
+    "f10.7": 67.05,
+    "smoothed_f10.7": 69.8
+  },
+  {
+    "time-tag": "2019-09",
+    "ssn": 1.1,
+    "smoothed_ssn": 3.1,
+    "observed_swpc_ssn": 0.8,
+    "smoothed_swpc_ssn": 3.2,
+    "f10.7": 68.0,
+    "smoothed_f10.7": 69.8
+  },
+  {
+    "time-tag": "2019-10",
+    "ssn": 0.4,
+    "smoothed_ssn": 2.6,
+    "observed_swpc_ssn": 0.71,
+    "smoothed_swpc_ssn": 2.7,
+    "f10.7": 67.46,
+    "smoothed_f10.7": 69.6
+  },
+  {
+    "time-tag": "2019-11",
+    "ssn": 0.5,
+    "smoothed_ssn": 2.0,
+    "observed_swpc_ssn": 0.8,
+    "smoothed_swpc_ssn": 2.1,
+    "f10.7": 70.18,
+    "smoothed_f10.7": 69.4
+  },
+  {
+    "time-tag": "2019-12",
+    "ssn": 1.5,
+    "smoothed_ssn": 1.8,
+    "observed_swpc_ssn": 1.87,
+    "smoothed_swpc_ssn": 1.9,
+    "f10.7": 70.93,
+    "smoothed_f10.7": 69.4
+  },
+  {
+    "time-tag": "2020-01",
+    "ssn": 6.2,
+    "smoothed_ssn": 2.2,
+    "observed_swpc_ssn": 5.94,
+    "smoothed_swpc_ssn": 2.3,
+    "f10.7": 72.32,
+    "smoothed_f10.7": 69.5
+  },
+  {
+    "time-tag": "2020-02",
+    "ssn": 0.2,
+    "smoothed_ssn": 2.7,
+    "observed_swpc_ssn": 0.38,
+    "smoothed_swpc_ssn": 2.8,
+    "f10.7": 70.9,
+    "smoothed_f10.7": 69.8
+  },
+  {
+    "time-tag": "2020-03",
+    "ssn": 1.5,
+    "smoothed_ssn": 3.0,
+    "observed_swpc_ssn": 1.19,
+    "smoothed_swpc_ssn": 3.1,
+    "f10.7": 70.19,
+    "smoothed_f10.7": 70.1
+  },
+  {
+    "time-tag": "2020-04",
+    "ssn": 5.2,
+    "smoothed_ssn": 3.6,
+    "observed_swpc_ssn": 4.83,
+    "smoothed_swpc_ssn": 3.6,
+    "f10.7": 69.56,
+    "smoothed_f10.7": 70.5
+  },
+  {
+    "time-tag": "2020-05",
+    "ssn": 0.2,
+    "smoothed_ssn": 5.6,
+    "observed_swpc_ssn": 0.0,
+    "smoothed_swpc_ssn": 5.3,
+    "f10.7": 69.21,
+    "smoothed_f10.7": 71.7
+  },
+  {
+    "time-tag": "2020-06",
+    "ssn": 5.8,
+    "smoothed_ssn": 7.9,
+    "observed_swpc_ssn": 5.87,
+    "smoothed_swpc_ssn": 7.4,
+    "f10.7": 69.7,
+    "smoothed_f10.7": 73.2
+  },
+  {
+    "time-tag": "2020-07",
+    "ssn": 6.1,
+    "smoothed_ssn": 9.0,
+    "observed_swpc_ssn": 6.48,
+    "smoothed_swpc_ssn": 8.4,
+    "f10.7": 69.47,
+    "smoothed_f10.7": 74.0
+  },
+  {
+    "time-tag": "2020-08",
+    "ssn": 7.5,
+    "smoothed_ssn": 9.5,
+    "observed_swpc_ssn": 7.84,
+    "smoothed_swpc_ssn": 9.0,
+    "f10.7": 71.66,
+    "smoothed_f10.7": 74.3
+  },
+  {
+    "time-tag": "2020-09",
+    "ssn": 0.6,
+    "smoothed_ssn": 10.5,
+    "observed_swpc_ssn": 0.8,
+    "smoothed_swpc_ssn": 10.0,
+    "f10.7": 70.56,
+    "smoothed_f10.7": 74.6
+  },
+  {
+    "time-tag": "2020-10",
+    "ssn": 14.6,
+    "smoothed_ssn": 11.9,
+    "observed_swpc_ssn": 13.19,
+    "smoothed_swpc_ssn": 11.5,
+    "f10.7": 74.59,
+    "smoothed_f10.7": 75.0
+  },
+  {
+    "time-tag": "2020-11",
+    "ssn": 34.5,
+    "smoothed_ssn": 13.6,
+    "observed_swpc_ssn": 28.97,
+    "smoothed_swpc_ssn": 13.1,
+    "f10.7": 90.11,
+    "smoothed_f10.7": 75.5
+  },
+  {
+    "time-tag": "2020-12",
+    "ssn": 23.1,
+    "smoothed_ssn": 15.3,
+    "observed_swpc_ssn": 22.52,
+    "smoothed_swpc_ssn": 14.7,
+    "f10.7": 87.28,
+    "smoothed_f10.7": 76.2
+  },
+  {
+    "time-tag": "2021-01",
+    "ssn": 10.4,
+    "smoothed_ssn": 17.3,
+    "observed_swpc_ssn": 11.13,
+    "smoothed_swpc_ssn": 16.7,
+    "f10.7": 76.07,
+    "smoothed_f10.7": 77.1
+  },
+  {
+    "time-tag": "2021-02",
+    "ssn": 8.2,
+    "smoothed_ssn": 19.0,
+    "observed_swpc_ssn": 8.36,
+    "smoothed_swpc_ssn": 18.6,
+    "f10.7": 73.63,
+    "smoothed_f10.7": 77.8
+  },
+  {
+    "time-tag": "2021-03",
+    "ssn": 17.2,
+    "smoothed_ssn": 21.7,
+    "observed_swpc_ssn": 17.03,
+    "smoothed_swpc_ssn": 21.3,
+    "f10.7": 75.15,
+    "smoothed_f10.7": 78.8
+  },
+  {
+    "time-tag": "2021-04",
+    "ssn": 24.5,
+    "smoothed_ssn": 24.8,
+    "observed_swpc_ssn": 24.83,
+    "smoothed_swpc_ssn": 24.4,
+    "f10.7": 74.74,
+    "smoothed_f10.7": 80.1
+  },
+  {
+    "time-tag": "2021-05",
+    "ssn": 21.2,
+    "smoothed_ssn": 25.8,
+    "observed_swpc_ssn": 20.03,
+    "smoothed_swpc_ssn": 25.7,
+    "f10.7": 75.64,
+    "smoothed_f10.7": 80.7
+  },
+  {
+    "time-tag": "2021-06",
+    "ssn": 25.0,
+    "smoothed_ssn": 27.6,
+    "observed_swpc_ssn": 24.4,
+    "smoothed_swpc_ssn": 28.0,
+    "f10.7": 79.81,
+    "smoothed_f10.7": 81.2
+  },
+  {
+    "time-tag": "2021-07",
+    "ssn": 34.3,
+    "smoothed_ssn": 31.4,
+    "observed_swpc_ssn": 35.87,
+    "smoothed_swpc_ssn": 31.8,
+    "f10.7": 80.97,
+    "smoothed_f10.7": 83.0
+  },
+  {
+    "time-tag": "2021-08",
+    "ssn": 22.0,
+    "smoothed_ssn": 35.4,
+    "observed_swpc_ssn": 22.77,
+    "smoothed_swpc_ssn": 36.1,
+    "f10.7": 77.93,
+    "smoothed_f10.7": 85.7
+  },
+  {
+    "time-tag": "2021-09",
+    "ssn": 51.3,
+    "smoothed_ssn": 40.2,
+    "observed_swpc_ssn": 51.93,
+    "smoothed_swpc_ssn": 40.7,
+    "f10.7": 87.4,
+    "smoothed_f10.7": 88.9
+  },
+  {
+    "time-tag": "2021-10",
+    "ssn": 37.4,
+    "smoothed_ssn": 45.2,
+    "observed_swpc_ssn": 36.61,
+    "smoothed_swpc_ssn": 45.0,
+    "f10.7": 90.3,
+    "smoothed_f10.7": 93.0
+  },
+  {
+    "time-tag": "2021-11",
+    "ssn": 34.8,
+    "smoothed_ssn": 50.8,
+    "observed_swpc_ssn": 36.03,
+    "smoothed_swpc_ssn": 50.2,
+    "f10.7": 86.92,
+    "smoothed_f10.7": 97.8
+  },
+  {
+    "time-tag": "2021-12",
+    "ssn": 67.5,
+    "smoothed_ssn": 55.9,
+    "observed_swpc_ssn": 69.42,
+    "smoothed_swpc_ssn": 55.1,
+    "f10.7": 102.94,
+    "smoothed_f10.7": 101.7
+  },
+  {
+    "time-tag": "2022-01",
+    "ssn": 55.3,
+    "smoothed_ssn": 60.1,
+    "observed_swpc_ssn": 56.97,
+    "smoothed_swpc_ssn": 59.5,
+    "f10.7": 104.05,
+    "smoothed_f10.7": 105.1
+  },
+  {
+    "time-tag": "2022-02",
+    "ssn": 60.9,
+    "smoothed_ssn": 64.7,
+    "observed_swpc_ssn": 65.61,
+    "smoothed_swpc_ssn": 63.8,
+    "f10.7": 109.15,
+    "smoothed_f10.7": 108.6
+  },
+  {
+    "time-tag": "2022-03",
+    "ssn": 78.6,
+    "smoothed_ssn": 68.7,
+    "observed_swpc_ssn": 69.06,
+    "smoothed_swpc_ssn": 67.0,
+    "f10.7": 117.79,
+    "smoothed_f10.7": 112.2
+  },
+  {
+    "time-tag": "2022-04",
+    "ssn": 84.0,
+    "smoothed_ssn": 73.0,
+    "observed_swpc_ssn": 76.43,
+    "smoothed_swpc_ssn": 70.3,
+    "f10.7": 130.63,
+    "smoothed_f10.7": 116.0
+  },
+  {
+    "time-tag": "2022-05",
+    "ssn": 96.5,
+    "smoothed_ssn": 77.4,
+    "observed_swpc_ssn": 92.45,
+    "smoothed_swpc_ssn": 73.6,
+    "f10.7": 133.98,
+    "smoothed_f10.7": 119.3
+  },
+  {
+    "time-tag": "2022-06",
+    "ssn": 70.3,
+    "smoothed_ssn": 81.1,
+    "observed_swpc_ssn": 71.53,
+    "smoothed_swpc_ssn": 76.5,
+    "f10.7": 115.81,
+    "smoothed_f10.7": 122.7
+  },
+  {
+    "time-tag": "2022-07",
+    "ssn": 91.4,
+    "smoothed_ssn": 86.7,
+    "observed_swpc_ssn": 93.03,
+    "smoothed_swpc_ssn": 81.4,
+    "f10.7": 125.62,
+    "smoothed_f10.7": 127.9
+  },
+  {
+    "time-tag": "2022-08",
+    "ssn": 74.6,
+    "smoothed_ssn": 92.6,
+    "observed_swpc_ssn": 69.74,
+    "smoothed_swpc_ssn": 87.1,
+    "f10.7": 118.13,
+    "smoothed_f10.7": 133.8
+  },
+  {
+    "time-tag": "2022-09",
+    "ssn": 96.0,
+    "smoothed_ssn": 96.5,
+    "observed_swpc_ssn": 82.23,
+    "smoothed_swpc_ssn": 91.3,
+    "f10.7": 134.69,
+    "smoothed_f10.7": 138.0
+  },
+  {
+    "time-tag": "2022-10",
+    "ssn": 95.5,
+    "smoothed_ssn": 98.9,
+    "observed_swpc_ssn": 85.29,
+    "smoothed_swpc_ssn": 93.6,
+    "f10.7": 132.84,
+    "smoothed_f10.7": 140.3
+  },
+  {
+    "time-tag": "2022-11",
+    "ssn": 80.5,
+    "smoothed_ssn": 101.2,
+    "observed_swpc_ssn": 65.1,
+    "smoothed_swpc_ssn": 95.7,
+    "f10.7": 123.56,
+    "smoothed_f10.7": 141.9
+  },
+  {
+    "time-tag": "2022-12",
+    "ssn": 112.8,
+    "smoothed_ssn": 106.7,
+    "observed_swpc_ssn": 110.03,
+    "smoothed_swpc_ssn": 100.0,
+    "f10.7": 148.46,
+    "smoothed_f10.7": 144.7
+  },
+  {
+    "time-tag": "2023-01",
+    "ssn": 144.4,
+    "smoothed_ssn": 113.3,
+    "observed_swpc_ssn": 133.35,
+    "smoothed_swpc_ssn": 105.0,
+    "f10.7": 182.47,
+    "smoothed_f10.7": 148.9
+  },
+  {
+    "time-tag": "2023-02",
+    "ssn": 111.3,
+    "smoothed_ssn": 117.8,
+    "observed_swpc_ssn": 126.75,
+    "smoothed_swpc_ssn": 108.4,
+    "f10.7": 172.09,
+    "smoothed_f10.7": 152.5
+  },
+  {
+    "time-tag": "2023-03",
+    "ssn": 123.3,
+    "smoothed_ssn": 121.1,
+    "observed_swpc_ssn": 108.55,
+    "smoothed_swpc_ssn": 111.6,
+    "f10.7": 157.53,
+    "smoothed_f10.7": 154.9
+  },
+  {
+    "time-tag": "2023-04",
+    "ssn": 97.6,
+    "smoothed_ssn": 122.9,
+    "observed_swpc_ssn": 93.67,
+    "smoothed_swpc_ssn": 114.0,
+    "f10.7": 145.86,
+    "smoothed_f10.7": 156.1
+  },
+  {
+    "time-tag": "2023-05",
+    "ssn": 137.4,
+    "smoothed_ssn": 124.2,
+    "observed_swpc_ssn": 125.77,
+    "smoothed_swpc_ssn": 116.1,
+    "f10.7": 156.04,
+    "smoothed_f10.7": 157.8
+  },
+  {
+    "time-tag": "2023-06",
+    "ssn": 160.5,
+    "smoothed_ssn": 125.3,
+    "observed_swpc_ssn": 140.57,
+    "smoothed_swpc_ssn": 117.9,
+    "f10.7": 162.39,
+    "smoothed_f10.7": 159.5
+  },
+  {
+    "time-tag": "2023-07",
+    "ssn": 160.0,
+    "smoothed_ssn": 124.6,
+    "observed_swpc_ssn": 143.65,
+    "smoothed_swpc_ssn": 117.6,
+    "f10.7": 177.53,
+    "smoothed_f10.7": 159.2
+  }
+]

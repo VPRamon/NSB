@@ -8,75 +8,72 @@ use super::types::{
     PreparedStarlight, PreparedThresholdQuery, SiteWindowContext, ThresholdQuery,
     ThresholdQueryResult,
 };
+use crate::components::airglow::{temporal::is_airglow_night, AirglowMoment};
+use crate::components::moonlight::Moon;
+use crate::components::twilight::TwilightSky;
 use crate::error::Result;
-use crate::evaluator::{resolve_target_direction, ComponentMask, NsbEvaluator, Target};
+use crate::evaluator::{ComponentMask, NsbEvaluator};
+use crate::spectra::BAND;
+use crate::time_range::civil_time;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use siderust::time::ModifiedJulianDate;
-
-pub(crate) fn resolve_prepared_target(
-    prepared: &PreparedThresholdQuery,
-    mjd_tt: ModifiedJulianDate,
-) -> Result<Target> {
-    let time = tt_mjd_to_utc_time(mjd_tt);
-    resolve_target_direction(prepared.target, prepared.observer, time)
-}
+use std::cell::LazyCell;
 
 pub(crate) fn evaluate_integrated(
     evaluator: &NsbEvaluator,
     prepared: &PreparedThresholdQuery,
     mjd_tt: ModifiedJulianDate,
 ) -> Result<BandPhotonRadiance> {
-    let time = tt_mjd_to_utc_time(mjd_tt);
-    let target = resolve_prepared_target(prepared, mjd_tt)?;
+    let orientation = prepared.ephemeris.orientation(mjd_tt);
+    let sight = orientation.sight(prepared.target);
     let mut total = BandPhotonRadiance::new(0.0);
+    let sun = LazyCell::new(|| prepared.ephemeris.sun(mjd_tt));
 
     if prepared.components.contains(ComponentMask::ZODIACAL) {
-        let out = evaluator.zodiacal().compute_with_sun(
-            time,
-            prepared.observer,
-            target,
-            prepared.astronomy.solar(time),
-        )?;
-        total += out.integrated;
+        let light = evaluator.zodiacal().spectrum(sight, *sun, &prepared.air)?;
+        total += light.integrated();
     }
-    match prepared.starlight {
+    let at_ground = |source, place| {
+        evaluator.integrated_starlight(source, place, &orientation, sight.direction)
+    };
+    match &prepared.starlight {
         PreparedStarlight::Disabled => {}
-        PreparedStarlight::Constant(value) => total += value,
-        PreparedStarlight::Propagated(source) => {
-            total += evaluator
-                .starlight_at_ground(source, prepared.observer, time, target)?
-                .integrated;
-        }
-        PreparedStarlight::Dynamic => {
-            total += evaluator
-                .evaluate_starlight(prepared.observer, time, target)?
-                .integrated;
+        PreparedStarlight::Constant(value) => total += *value,
+        PreparedStarlight::Propagated { source, place } => total += at_ground(*source, place)?,
+        PreparedStarlight::Dynamic { place } => {
+            let source = evaluator.starlight_source(sight.target)?.integrated;
+            total += match place {
+                None => source,
+                Some(place) => at_ground(source, place)?,
+            };
         }
     }
     if prepared.components.contains(ComponentMask::AIRGLOW) {
-        let solar = prepared
+        let civil = civil_time(tt_mjd_to_utc_time(mjd_tt))?;
+        let solar_radio_flux = prepared
             .solar_activity_cache
             .as_ref()
             .expect("solar activity cache is prepared with airglow")
-            .value_at(time)?;
+            .value_at(civil)?;
         let airglow = prepared
             .airglow_model
             .as_ref()
             .expect("airglow model is prepared when airglow is selected");
-        let night = super::filters::is_night(prepared, mjd_tt);
-        total += airglow.compute_integrated(time, target, solar, night)?;
+        let now = AirglowMoment {
+            civil,
+            solar_radio_flux,
+            night: is_airglow_night(sun.seen_from(&orientation)),
+        };
+        total += airglow.compute_band(now, sight.direction.alt(), BAND)?;
     }
-    if prepared.components.contains(ComponentMask::MOON) {
-        let moon_visible = prepared
-            .moon_visible_periods
-            .as_ref()
-            .is_none_or(|periods| super::filters::contains_time(periods, mjd_tt));
-        if moon_visible {
-            let sky = prepared.astronomy.moon(time);
-            let out =
-                evaluator.evaluate_moonlight_with_sky(prepared.observer, time, target, &sky)?;
-            total += out.integrated;
-        }
+    if let Some(moonlight) = &prepared.moonlight {
+        let moon = Moon::from_positions(&orientation, prepared.ephemeris.moon(mjd_tt), *sun);
+        total += moonlight.sky(moon)?.light(sight.direction)?.integrated;
+    }
+    if prepared.components.contains(ComponentMask::TWILIGHT) {
+        let pressure = prepared.air.conditions.surface_pressure;
+        let sky = TwilightSky::new(sun.seen_from(&orientation), pressure)?;
+        total += sky.between(sight.direction, BAND)?;
     }
 
     Ok(total)
@@ -223,8 +220,8 @@ impl NsbEvaluator {
     ///
     /// This method never uses a scan fallback for discovery.
     /// Currently certificates cover Starlight without atmospheric propagation
-    /// ([`crate::StarlightExtinction::None`]), the empty sum, and Moon skipped
-    /// outside the prepared visibility set (conditional on Siderust's events).
+    /// ([`crate::StarlightExtinction::None`]), the empty sum, and intervals with
+    /// the Moon below the horizon.
     /// Propagated Starlight, active Zodiacal, Airglow and either active
     /// Moonlight model lack validated temporal envelopes and return
     /// [`crate::NsbError::Unsupported`].

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 //! Internal, versioned spectral Starlight parser; public entry point is StarlightMap.
+use crate::checksum::sha256_hex;
 use crate::site::AtmosphericConditions;
 use crate::transport::{DirectPathGeometry, DirectTransmission};
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as Radiance;
 use crate::{NsbError, Result};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use siderust::coordinates::cartesian::Direction;
 use siderust::coordinates::frames::Galactic;
 use siderust::healpix::{HealpixGrid, HealpixOrdering, Nside};
@@ -174,10 +174,7 @@ impl SpectralMap {
         if !is_sha256(expected_sha256) {
             return Err(invalid("expected SHA-256 must be lowercase hexadecimal"));
         }
-        let sha256 = Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
+        let sha256 = sha256_hex(bytes);
         if sha256 != expected_sha256 {
             return Err(invalid("starlight map checksum mismatch"));
         }
@@ -660,10 +657,7 @@ mod tests {
     }
     fn load(v: serde_json::Value) -> Result<SpectralMap> {
         let b = serde_json::to_vec(&v).unwrap();
-        let sha = Sha256::digest(&b)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
+        let sha = sha256_hex(&b);
         SpectralMap::from_json_bytes(&b, &sha)
     }
     fn direction() -> Direction<Galactic> {
@@ -1069,10 +1063,7 @@ mod tests {
                     continue;
                 }
                 let bytes = serde_json::to_vec(&value).unwrap();
-                let sha = Sha256::digest(&bytes)
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<String>();
+                let sha = sha256_hex(&bytes);
                 let map = StarlightMap::from_json_bytes(&bytes, &sha).unwrap();
                 let native = map.top_of_atmosphere_pixel(direction()).unwrap();
                 assert_eq!(native.1.map(|s| s.value()), expected);
@@ -1192,10 +1183,7 @@ mod tests {
         let raw = serde_json::to_string(&value).unwrap();
         for token in ["NaN", "Infinity", "1e400", "-0.125"] {
             let bytes = raw.replace("0.125", token).into_bytes();
-            let sha = Sha256::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>();
+            let sha = sha256_hex(&bytes);
             assert!(SpectralMap::from_json_bytes(&bytes, &sha).is_err());
         }
     }

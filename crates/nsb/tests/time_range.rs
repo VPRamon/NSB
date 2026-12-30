@@ -11,8 +11,8 @@ use nsb::{
     ComponentMask, HorizontalTarget, NsbError, NsbEvaluator, NsbModelConfig, Observer, PointQuery,
     StarlightProduct, TargetDirection, ThresholdQuery, DEG,
 };
-use siderust::catalogs::observatories::EL_PARANAL;
-use siderust::qtty::Meters;
+use siderust::catalogs::observatories::{EL_PARANAL, ROQUE_DE_LOS_MUCHACHOS};
+use siderust::qtty::{Meters, Seconds};
 use tempoch::{Period, Time, TimeContext, DELTA_T_PREDICTION_HORIZON_MJD, UTC};
 
 mod common;
@@ -124,6 +124,22 @@ fn both_ends_of_the_supported_range_can_be_evaluated() {
     let query = nights(noon - Duration::days(7), 7);
     let found = evaluator.periods_below_threshold(&query).unwrap().periods;
     assert_eq!(found.len(), 7, "one dark period per night");
+}
+
+/// Until 1972 UTC took steps at some midnights. No instant inside one has a calendar date.
+#[test]
+fn a_night_with_a_step_of_early_utc_can_be_evaluated() {
+    let evaluator = evaluator();
+    let site = ROQUE_DE_LOS_MUCHACHOS.geodetic();
+    for midnight in [civil(1965, 3, 1, 0), civil(1972, 1, 1, 0)] {
+        let inside = instant(midnight) - Seconds::new(0.05);
+        let query = PointQuery::new(site, inside, near_zenith());
+        assert!(evaluator.evaluate(&query).is_ok(), "{midnight}");
+        let mut night = nights(midnight - Duration::hours(12), 1);
+        night.observer = site;
+        let found = evaluator.periods_below_threshold(&night).unwrap();
+        assert!(!found.periods.is_empty(), "{midnight}");
+    }
 }
 
 fn nights(start: DateTime<Utc>, days: i64) -> ThresholdQuery {

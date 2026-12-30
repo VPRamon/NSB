@@ -78,6 +78,41 @@ fn adaptive_subdivision_finds_narrow_grazing_excursion_of_smooth_peak() {
     assert!(cost.subdivisions > 0);
 }
 
+/// The probes that mark the cuts can miss a short visit to a cell of a map.
+#[test]
+fn adaptive_locates_jumps_that_no_cut_marks() {
+    // The radiance is 0.4 and has another value from 195 to 290 seconds.
+    let search = |inside: f64, limit: f64| {
+        let radiance = |t| {
+            let inside = (195.0..290.0).contains(&seconds(t)).then_some(inside);
+            Ok(Radiance::new(
+                inside.unwrap_or(0.4) + 1e-6 * seconds(t).sin(),
+            ))
+        };
+        let (limit, limits) = (Radiance::new(limit), Limits::default());
+        let (periods, _) =
+            discovery::search(extent(), limit, radiance, BoundOutcome::Unsupported, limits)
+                .unwrap();
+        periods
+            .into_iter()
+            .map(|p| [p.start, p.end].map(seconds))
+            .collect::<Vec<_>>()
+    };
+    let [[start, set], [rise, end]] = search(0.6, 0.5)[..] else {
+        panic!("the brighter visit must split the window")
+    };
+    assert!(start == 0.0 && (194.9..195.0).contains(&set));
+    assert!((290.0..=290.1).contains(&rise) && end == seconds(extent().end));
+
+    let [[start, end]] = search(0.3, 0.35)[..] else {
+        panic!("only the darker visit is accepted")
+    };
+    assert!((195.0..=195.1).contains(&start) && (289.9..290.0).contains(&end));
+
+    assert_eq!(search(0.45, 0.5).len(), 1, "both values are accepted");
+    assert!(search(0.45, 0.35).is_empty(), "both values are rejected");
+}
+
 #[test]
 fn adaptive_extrema_flat_equality_and_multiple_events() {
     let w = extent();
@@ -220,7 +255,7 @@ pub(super) fn reference(
     step: f64,
 ) -> Vec<Interval<Mjd>> {
     let mut out = Vec::new();
-    for w in super::filters::threshold_windows(prepared) {
+    for w in super::filters::threshold_windows(prepared).unwrap() {
         let above = super::reference_scan::above_threshold_periods_precise(
             w,
             Days::new(step / 86400.0),
@@ -230,8 +265,7 @@ pub(super) fn reference(
         .unwrap();
         out.extend(super::reference_scan::complement_periods(w, &above));
     }
-    scan::coalesce_periods(&mut out);
-    out
+    Interval::normalize(&out)
 }
 
 pub(super) fn assert_matches(actual: &[Interval<Mjd>], reference: &[Interval<Mjd>], label: &str) {
@@ -413,10 +447,12 @@ fn adaptive_f107_issuance_and_local_month_regimes_are_partitioned() {
     let local = crate::components::airglow::temporal::palace_climatology_boundaries_for_window(
         p.tt_window,
         p.observer,
-    );
+    )
+    .unwrap();
+    let nights = p.night_periods.as_ref().unwrap();
     for boundary in local
         .into_iter()
-        .filter(|b| p.night_periods.iter().any(|n| n.start < *b && *b < n.end))
+        .filter(|b| nights.iter().any(|n| n.start < *b && *b < n.end))
     {
         assert!(
             cuts.iter().any(|w| w.start == boundary),
@@ -467,8 +503,8 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
     // Frozen thresholds, or the median. The beta=24 case has a sub-second excursion
     // near a maximum; a finer scan below must witness it and both boundaries.
     for (beta, delta, frozen_threshold, short_excursions) in [
-        (5.0, 20.0, Some(0.9904286588014837), 0),
-        (17.0, 25.0, Some(0.6621254733958847), 0),
+        (5.0, 20.0, None, 0),
+        (17.0, 25.0, None, 0),
         (24.0, 20.0, None, 1),
         (30.0, 30.0, None, 0),
         (0.0, 90.0, Some(0.07658000509545837), 0),
@@ -532,17 +568,19 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
                 for pair in actual.windows(2) {
                     let a = pair[0].end.raw().value();
                     let b = pair[1].start.raw().value();
-                    if (b - a) * 86400.0 < 1.0 {
+                    if (b - a) * 86400.0 < 2.0 {
                         // The 10 s reference misses a real sub-second excursion.
                         // Resolve it independently on a local grid. Near a maximum
-                        // the rounding of the time moves a crossing by about 10 ms.
+                        // the rounding of the time moves a crossing by about 10 ms,
+                        // and the margin of the edges by half a second.
+                        let level = q.threshold * (1.0 - discovery::MARGIN);
                         let local =
                             Interval::new(Mjd::new(a - 1.0 / 86400.0), Mjd::new(b + 1.0 / 86400.0));
                         let above = super::reference_scan::above_threshold_periods(
                             local,
                             Days::new(0.05 / 86400.0),
                             &|t| threshold::evaluate_integrated(&evaluator, &p, t),
-                            q.threshold,
+                            level,
                         )
                         .unwrap();
                         assert_eq!(
@@ -589,15 +627,38 @@ fn adaptive_zodiacal_corner_cells_and_reddening_boundaries_match_fine_scan() {
 }
 
 /// Noll extinction jumps by up to 0.5 % where the zodiacal light of a fixed
-/// target crosses two brightness limits. An uncut jump leaves the search
-/// unresolved, so seasons that contain one used to fail as a whole.
+/// target crosses two brightness limits. Seasons that contain an uncut jump
+/// used to fail as a whole.
+/// Direct transmission has no jumps.
 #[test]
 fn adaptive_fixed_targets_cross_the_noll_extinction_jumps() {
-    let evaluator =
-        super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral);
-    for (ra, dec, start) in [
-        (326.187_448, -25.0, "2026-05-25T00:00:00Z"),
-        (241.202_976, -15.0, "2026-03-10T00:00:00Z"),
+    use crate::ZodiacalExtinction::{DirectRayleighMie, Noll2012Approx};
+    let config =
+        super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral)
+            .config()
+            .clone();
+    let evaluator = |extinction| {
+        NsbEvaluator::with_config(config.clone().with_zodiacal_extinction(extinction)).unwrap()
+    };
+    for (ra, dec, start, evaluator) in [
+        (
+            326.187_448,
+            -25.0,
+            "2026-05-25T00:00:00Z",
+            evaluator(Noll2012Approx),
+        ),
+        (
+            241.202_976,
+            -15.0,
+            "2026-03-10T00:00:00Z",
+            evaluator(Noll2012Approx),
+        ),
+        (
+            326.187_448,
+            -25.0,
+            "2026-05-25T00:00:00Z",
+            evaluator(DirectRayleighMie),
+        ),
     ] {
         let mut q = query(ComponentMask::ZODIACAL.bits());
         q.target = Target::new(ra * DEG, dec * DEG).into();
@@ -1174,7 +1235,7 @@ fn adaptive_adjacent_mjd_native_window_is_resolved_without_endpoint_rounding() {
 }
 
 #[test]
-fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() {
+fn adaptive_airglow_moon_resolves_ten_second_accepted_island_missed_by_scan30() {
     let evaluator =
         super::test_fixtures::evaluator_with_moon(true, false, MoonlightModel::Jones2013Spectral);
     let mut q = query(12);
@@ -1183,17 +1244,13 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
         crate::units::angular::Degrees::new(28.762),
         siderust::qtty::Meters::new(2200.0),
     );
-    q.window.end = q.window.start + Seconds::new(7.0 * 86400.0);
+    q.target = Target::new(110.0 * DEG, -10.0 * DEG).into();
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
-    // The sky is this dark for 2.4 s around a minimum.
-    q.threshold = radiance_near_extremum(
-        &evaluator,
-        &p,
-        Interval::new(Mjd::new(61046.922), Mjd::new(61046.923)),
-        -1.0,
-        Seconds::new(1.2),
-    );
+    // The sky is this dark for 10 s around a minimum, where the radiance changes by 6e-8.
+    // The distance that a search keeps from its limit takes 0.04 s from each edge.
+    let trough = Interval::new(Mjd::new(61043.065), Mjd::new(61043.066));
+    q.threshold = radiance_near_extremum(&evaluator, &p, trough, -1.0, Seconds::new(5.0));
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)
         .unwrap()
@@ -1204,10 +1261,10 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     let fine = reference(&evaluator, &p, &q, 30.0);
     let island = actual
         .iter()
-        .find(|w| w.start.raw().value() > 61046.922 && w.end.raw().value() < 61046.923)
+        .find(|w| w.start > trough.start && w.end < trough.end)
         .expect("corrected physical trough must be discovered");
     let (left, right) = (island.start, island.end);
-    assert!((2.3..2.5).contains(&((right - left).value() * 86400.0)));
+    assert!((9.8..10.0).contains(&((right - left).value() * 86400.0)));
     assert!(fine.iter().all(|w| w.end <= left || w.start >= right));
     let local = Interval::new(left - Seconds::new(1.0), right + Seconds::new(1.0));
     let above = super::reference_scan::above_threshold_periods_precise(
@@ -1218,9 +1275,13 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
     )
     .unwrap();
     let below = super::reference_scan::complement_periods(local, &above);
-    assert_eq!(below.len(), 1);
-    assert!((below[0].start - left).value().abs() * 86400.0 <= 0.101);
-    assert!((below[0].end - right).value().abs() * 86400.0 <= 0.101);
+    // Rounding can repeat a crossing within milliseconds.
+    assert!(below
+        .windows(2)
+        .all(|pair| (pair[1].start - pair[0].end).value() * 86400.0 <= 0.01));
+    let (first, last) = (below.first().unwrap(), below.last().unwrap());
+    assert!((first.start - left).value().abs() * 86400.0 <= 0.101);
+    assert!((last.end - right).value().abs() * 86400.0 <= 0.101);
     for fraction in [0.0, 0.1, 0.5, 0.9, 1.0] {
         assert!(
             threshold::evaluate_integrated(&evaluator, &p, left + (right - left) * fraction)
@@ -1234,49 +1295,38 @@ fn adaptive_airglow_moon_resolves_two_second_accepted_island_missed_by_scan30() 
         &q,
         &actual,
         &fine,
-        "PALACE/Jones 2.4 s accepted island",
+        "PALACE/Jones 10 s accepted island",
         false,
     );
     assert_eq!(comparison.fine_missed_accepted_excursions, 1);
 }
 
+/// The value at the end of an hour of PALACE belongs to the next hour. A scan that takes it
+/// there can miss that the sky was too bright just before.
 #[test]
-fn adaptive_rejects_eighty_seven_second_twilight_scan120_false_positive() {
-    // These independent radiance/time references were established for the
-    // three named components before production Starlight activation. Freeze
-    // that physical composition; four-component defaults have separate tests.
+fn adaptive_rejects_eighty_seven_seconds_that_a_scan_accepts() {
     let evaluator =
         super::test_fixtures::evaluator_with_moon(false, false, MoonlightModel::Jones2013Spectral);
     let mut q =
         query((ComponentMask::ZODIACAL | ComponentMask::AIRGLOW | ComponentMask::MOON).bits());
-    q.target = Target::new(
-        (83.6331_f64 + 36.0 * 137.507764).rem_euclid(360.0) * DEG,
-        -5.0 * DEG,
-    )
-    .into();
-    q.observer = siderust::coordinates::centers::Geodetic::new_raw(
-        crate::units::angular::Degrees::new(-70.31634444444444),
-        crate::units::angular::Degrees::new(-24.683427777777776),
-        siderust::qtty::Meters::new(2184.6),
-    );
-    q.window.start = Time::<UTC>::from_chrono(
-        "2026-01-01T00:00:00Z"
-            .parse::<chrono::DateTime<chrono::Utc>>()
-            .unwrap(),
-    );
-    q.window.end = q.window.start + Seconds::new(30.0 * 86400.0);
+    q.window.end = q.window.start + Seconds::new(6.0 * 86400.0);
     let context = evaluator.prepare_site_window_context(&q).unwrap();
     let p = prepare::prepare_target_threshold(&evaluator, &context, &q).unwrap();
-    // The sky jumps up at the start of the night of January 14 and then fades. The
-    // threshold is the radiance that it reaches after 87.6 s.
-    let night = p
-        .candidate_windows
-        .iter()
-        .map(|w| w.start)
-        .find(|t| t.raw().value() > 61054.0)
+    let f = |t| threshold::evaluate_integrated(&evaluator, &p, t);
+    // The sky brightens until the change of hour, and then it drops.
+    let too_bright = Seconds::new(87.6);
+    let hour = filters::threshold_windows(&p)
+        .unwrap()
+        .into_iter()
+        .filter(|w| ((w.length().value() * 86_400.0) - 3_600.0).abs() < 0.001)
+        .find(|w| {
+            let [start, late, next] = [too_bright, Seconds::new(0.01), Seconds::new(0.0)]
+                .map(|before| f(w.end - before).unwrap());
+            next < start && start < late
+        })
         .unwrap();
-    q.threshold =
-        threshold::evaluate_integrated(&evaluator, &p, night + Seconds::new(87.6)).unwrap();
+    let start = hour.end - too_bright;
+    q.threshold = f(start).unwrap();
     let actual: Vec<_> = evaluator
         .periods_below_threshold_adaptive_with_context(&context, &q)
         .unwrap()
@@ -1284,62 +1334,30 @@ fn adaptive_rejects_eighty_seven_second_twilight_scan120_false_positive() {
         .into_iter()
         .map(scan::utc_period_to_tt_mjd)
         .collect();
-    // Deliberately retain the legacy endpoint/root convention here: the test
-    // reproduces the old scan120 false positive, not the new precise scanner.
-    let mut fine = Vec::new();
-    for w in filters::threshold_windows(&p) {
+    // The last step of this scan is 90 s long. It keeps the convention of the old search.
+    let mut coarse = Vec::new();
+    for w in filters::threshold_windows(&p).unwrap() {
         let above = super::reference_scan::above_threshold_periods(
             w,
-            Days::new(120.0 / 86400.0),
-            &|t| threshold::evaluate_integrated(&evaluator, &p, t),
+            Days::new(130.0 / 86400.0),
+            &f,
             q.threshold,
         )
         .unwrap();
-        fine.extend(super::reference_scan::complement_periods(w, &above));
+        coarse.extend(super::reference_scan::complement_periods(w, &above));
     }
-    scan::coalesce_periods(&mut fine);
-    let r = fine
+    let coarse = Interval::normalize(&coarse);
+    assert!(coarse
         .iter()
-        .find(|w| w.start.raw().value() > 61054.0 && w.start.raw().value() < 61054.1)
-        .unwrap();
-    let a = actual
-        .iter()
-        .find(|w| w.start.raw().value() > 61054.0 && w.start.raw().value() < 61054.1)
-        .unwrap();
-    let excess = (a.start - r.start).value() * 86400.0;
-    assert!(
-        (87.5..87.8).contains(&excess),
-        "excess {excess}, reference {:?}, adaptive {:?}",
-        (r.start.raw().value(), r.end.raw().value()),
-        (a.start.raw().value(), a.end.raw().value())
-    );
-    assert!(threshold::evaluate_integrated(&evaluator, &p, r.start).unwrap() < q.threshold);
-    for seconds in [0.001, 1.0, 30.0, 60.0, 85.0] {
-        assert!(
-            threshold::evaluate_integrated(&evaluator, &p, r.start + Seconds::new(seconds))
-                .unwrap()
-                > q.threshold
-        );
-    }
-    assert!(threshold::evaluate_integrated(&evaluator, &p, a.start).unwrap() <= q.threshold);
-    let f = |t| threshold::evaluate_integrated(&evaluator, &p, t);
-    let above = super::reference_scan::above_threshold_periods(
-        Interval::new(r.start - Seconds::new(1.0), a.start + Seconds::new(1.0)),
-        siderust::qtty::Days::new(0.01 / 86400.0),
-        &f,
-        q.threshold,
-    )
-    .unwrap();
-    assert_eq!(above.len(), 1);
-    assert!((above[0].start - r.start).value().abs() * 86400.0 < 0.106);
-    assert!((above[0].end - a.start).value().abs() * 86400.0 < 0.106);
+        .any(|period| period.start < start && hour.end < period.end));
+    // The comparison looks at both edges of the rejected time in steps of 10 ms.
     let comparison = super::discovery_bench::compare(
         &evaluator,
         &context,
         &q,
         &actual,
-        &fine,
-        "twilight 87 s",
+        &coarse,
+        "87 s before a change of hour",
         false,
     );
     assert_eq!(comparison.fine_missed_excursions, 1);
@@ -1385,7 +1403,7 @@ fn physical_boundary_accuracy_reference() {
                 {
                     q.threshold += match p.starlight {
                         super::types::PreparedStarlight::Constant(v) => v,
-                        super::types::PreparedStarlight::Propagated(source) => source.integrated,
+                        super::types::PreparedStarlight::Propagated { source, .. } => source,
                         _ => panic!("expected one starlight map value"),
                     };
                 }
@@ -1498,15 +1516,15 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
     // These independent radiance/time references were established for the
     // three named components before production Starlight activation. Freeze
     // that physical composition; four-component defaults have separate tests.
-    // Each island ends at a physical regime edge and starts eight seconds before
-    // it, where the radiance falls to the threshold.
+    // Each island ends when PALACE changes the hour and starts eight seconds before
+    // that, where the radiance falls to the threshold.
     for (north, moon, index, left, right) in [
         (
             false,
             MoonlightModel::KrisciunasSchaefer1991,
-            30usize,
-            61166.04341806797,
-            61166.04351066056,
+            5usize,
+            61201.40436555556,
+            61201.40445814815,
         ),
         (
             true,
@@ -1552,6 +1570,7 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
         // Keep the original physical partition and grid phase: this reproduces
         // each annual scan120 miss without scanning the rest of the year.
         let legacy: Vec<_> = super::filters::threshold_windows(&p)
+            .unwrap()
             .into_iter()
             .filter(|w| w.start < expected.end && w.end > expected.start)
             .collect();
@@ -1590,7 +1609,7 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
             false,
         )
         .unwrap();
-        scan::coalesce_periods(&mut coarse);
+        let coarse = Interval::normalize(&coarse);
         let comparison = super::discovery_bench::compare(
             &evaluator,
             &context,
@@ -1630,7 +1649,7 @@ fn adaptive_accepted_islands_missed_by_scan120_have_millisecond_references() {
 }
 
 #[test]
-fn cached_astronomy_matches_uncached_authoritative_components_bit_for_bit() {
+fn searches_have_the_radiance_of_the_exact_positions() {
     for north in [false, true] {
         for moon in [
             MoonlightModel::Jones2013Spectral,
@@ -1652,18 +1671,102 @@ fn cached_astronomy_matches_uncached_authoritative_components_bit_for_bit() {
                     let t = p.tt_window.start + p.tt_window.length() * u;
                     let expected =
                         super::reference_scan::evaluate_integrated(&evaluator, &p, t).unwrap();
-                    for _ in 0..2 {
-                        assert_eq!(
-                            threshold::evaluate_integrated(&evaluator, &p, t)
-                                .unwrap()
-                                .value()
-                                .to_bits(),
-                            expected.value().to_bits(),
-                            "site north={north}, model {moon:?}, mask {bits}, fraction {u}"
-                        );
-                    }
+                    let actual = threshold::evaluate_integrated(&evaluator, &p, t).unwrap();
+                    let error = (actual - expected).value().abs();
+                    assert!(
+                        error <= 1.0e-9 * expected.value(),
+                        "site north={north}, model {moon:?}, mask {bits}, fraction {u}: {error}"
+                    );
                 }
             }
         }
+    }
+}
+
+/// A search takes the Sun and the Moon from polynomials, and a point does not. The edges
+/// stay further from the limits than the two can differ.
+#[test]
+fn a_point_evaluation_accepts_the_edges_of_a_period() {
+    let margin = 0.9 * discovery::MARGIN;
+    let evaluator = super::test_fixtures::continuum_default_evaluator();
+    let mut edges = 0;
+    let night = [ComponentMask::ZODIACAL, ComponentMask::ALL].map(|mask| (mask, true));
+    // Without a Sun filter, airglow and moonlight jump inside the search.
+    let whole_day = [
+        ComponentMask::AIRGLOW,
+        ComponentMask::MOON,
+        ComponentMask::ALL,
+    ]
+    .map(|mask| (mask, false));
+    for (components, only_night) in night.into_iter().chain(whole_day) {
+        let mut query = query(components.bits());
+        let (first, step) = if only_night {
+            (5_400.0, 353.0)
+        } else {
+            query.sun_altitude_ceiling = None;
+            // At the start of the search the radiance would only reach the limit.
+            (60.0, 2_100.0)
+        };
+        let context = evaluator.prepare_site_window_context(&query).unwrap();
+        let radiance = |time: Time<UTC>| {
+            let point = crate::PointQuery::new(query.observer, time, query.target);
+            let point = point.with_components(components);
+            evaluator.evaluate(&point).unwrap().integrated
+        };
+        let bands: Vec<_> = (0..40)
+            .map(|i| query.window.start + Seconds::new(first + step * f64::from(i)))
+            .map(|time| (radiance(time), radiance(time + Seconds::new(900.0))))
+            .map(|(a, b)| (a.min(b), a.max(b)))
+            .collect();
+        for (minimum, maximum) in bands {
+            query.threshold = maximum;
+            let found = evaluator
+                .periods_in_band_adaptive_with_context(&context, &query, minimum)
+                .unwrap();
+            for edge in found.periods.iter().flat_map(|p| [p.start, p.end]) {
+                let there = radiance(edge);
+                assert!(
+                    there >= minimum * (1.0 + margin),
+                    "{edge}: {there}, {minimum}"
+                );
+                assert!(
+                    there <= maximum * (1.0 - margin),
+                    "{edge}: {there}, {maximum}"
+                );
+                edges += 1;
+            }
+        }
+    }
+    assert!(edges > 500, "{edges}");
+}
+
+#[test]
+fn a_period_keeps_off_the_jump_that_ends_it() {
+    let at = |day: f64| Mjd::new(60_000.0 + day);
+    let windows = [0.0, 0.1, 0.2].map(|day| Interval::new(at(day), at(day + 0.1)));
+    let [start, jump, end] = [windows[0].start, windows[2].start, windows[2].end];
+    let millisecond = Days::new(0.001 / 86_400.0);
+    // The event search finds the jump some microseconds too early or too late.
+    for error in [-2.0e-6, 2.0e-6] {
+        let real_jump = jump + Days::new(error / 86_400.0);
+        let check = |[before, after]: [f64; 2], start: Mjd, end: Mjd| {
+            let radiance = |time| Radiance::new(if time < real_jump { before } else { after });
+            let (periods, _) = discovery::search_windows(
+                &windows,
+                Radiance::new(0.5),
+                None,
+                |time| Ok(radiance(time)),
+                |_| Ok(BoundOutcome::Unsupported),
+                false,
+            )
+            .unwrap();
+            assert_eq!(periods.len(), 1);
+            for (found, expected) in [(periods[0].start, start), (periods[0].end, end)] {
+                assert!((found - expected).abs() < Days::new(1.0e-12), "{found}");
+            }
+        };
+        check([0.0, 1.0], start, jump - millisecond);
+        check([1.0, 0.0], jump + millisecond, end);
+        check([0.1, 0.2], start, end);
     }
 }

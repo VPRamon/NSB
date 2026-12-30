@@ -11,7 +11,8 @@ use crate::units::ScaleFactors;
 use siderust::atmosphere::{van_rhijn_factor, ScatteringFactor};
 use siderust::qtty::{unit::Radian, Degrees, Kilometers, Quantity};
 
-/// Implementation identifier for the preserved Siderust Van Rhijn baseline.
+/// Identifier of the formula and of its Earth radius. It names the Siderust release in which
+/// NSB adopted them, and changes when they do.
 pub(crate) const VAN_RHIJN_IMPLEMENTATION_VERSION: &str = "siderust-0.11.0-mean-earth-radius";
 /// PALACE representative effective emitting-shell height.
 ///

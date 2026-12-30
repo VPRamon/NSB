@@ -172,7 +172,7 @@ fn starlight_map_without_manifest_is_rejected() {
 }
 
 #[test]
-fn point_json_exposes_daytime_physical_zero() {
+fn point_json_says_that_the_day_is_outside_the_model() {
     // Use a target inside Oxygen's ZD <= 60 domain even during daylight.
     let output = Command::cargo_bin("nsb")
         .unwrap()
@@ -198,7 +198,7 @@ fn point_json_exposes_daytime_physical_zero() {
         .clone();
     let value: serde_json::Value = serde_json::from_slice(&output).unwrap();
     let selection = &value["model"]["airglow_selection"];
-    assert_eq!(selection["physical_outcome"], "physical-zero");
+    assert_eq!(selection["physical_outcome"], "outside-model-domain");
     assert_eq!(
         selection["physical_zero_reason"],
         "outside-astronomical-night"
@@ -321,6 +321,38 @@ fn registered_calibration_cli_matches_the_rust_fixture() {
         .as_f64()
         .unwrap();
     assert!((actual - expected).abs() < 1e-14);
+}
+
+#[test]
+fn a_calibration_is_used_as_it_was_selected_or_the_command_fails() {
+    let folder = tempfile::tempdir().unwrap();
+    let damaged = folder.path().join("damaged.toml");
+    std::fs::write(&damaged, "scale = 1.0").unwrap();
+    let missing = folder.path().join("missing.toml");
+    for (file, more, message) in [
+        (&missing, [].as_slice(), "missing.toml"),
+        (&damaged, &[], "damaged.toml"),
+        // Both bring an atmosphere, and one of them would be left out.
+        (&damaged, &["--site-profile", "cta-south"], "cannot be used"),
+    ] {
+        let output = Command::cargo_bin("nsb")
+            .unwrap()
+            .args([
+                "point",
+                "--time",
+                "2023-09-04T01:48:00Z",
+                "--site",
+                "PARANAL",
+            ])
+            .args(["--ra", "266.41683", "--dec", "-29.00781"])
+            .arg("--airglow-calibration")
+            .arg(file)
+            .args(more)
+            .assert()
+            .failure();
+        let error = String::from_utf8(output.get_output().stderr.clone()).unwrap();
+        assert!(error.contains(message), "{error}");
+    }
 }
 
 #[test]

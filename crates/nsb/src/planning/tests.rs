@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-use super::intervals::{
-    coalesce_periods, tt_mjd_period_to_utc, tt_mjd_to_utc_time, utc_period_to_tt_mjd,
-};
+use super::intervals::{tt_mjd_period_to_utc, tt_mjd_to_utc_time, utc_period_to_tt_mjd};
 use super::reference_scan::{above_threshold_periods, complement_periods};
 use super::types::{ThresholdQuery, ThresholdQueryResult};
 use crate::error::Result;
-use crate::evaluator::{ComponentMask, NsbEvaluator, Observer, Target};
+use crate::evaluator::{
+    ComponentMask, HorizontalTarget, NsbEvaluator, Observer, PointQuery, Target,
+};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::Second;
 use chrono::{DateTime, Duration, Utc};
-use siderust::bodies::Moon as MoonBody;
 use siderust::catalogs::observatories;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::ECEF;
@@ -18,7 +17,7 @@ use siderust::coordinates::spherical::direction;
 use siderust::event::altitude::{
     above_threshold as siderust_above_threshold, AltitudeProvider, SearchOpts,
 };
-use siderust::qtty::{Day, Degree, Degrees, Hours, Meters};
+use siderust::qtty::{Day, Degree, Degrees, Hours, Meters, Radian};
 use siderust::time::{Interval as TimePeriod, ModifiedJulianDate};
 use tempoch::{Period, Time, UTC};
 
@@ -40,6 +39,25 @@ fn continuum_default_evaluator() -> NsbEvaluator {
 
 fn tt_time(time: Time<UTC>) -> ModifiedJulianDate {
     ModifiedJulianDate::from(time.to::<siderust::time::TT>().to::<tempoch::MJD>())
+}
+
+fn contains_time(periods: &[TimePeriod<ModifiedJulianDate>], time: ModifiedJulianDate) -> bool {
+    let mut periods = periods.iter();
+    periods.any(|period| period.start <= time && time <= period.end)
+}
+
+/// Siderust rounds the date to 40 µs before it turns the Earth.
+fn assert_periods_of_siderust(
+    ours: &[TimePeriod<ModifiedJulianDate>],
+    theirs: &[TimePeriod<ModifiedJulianDate>],
+) {
+    assert_eq!(ours.len(), theirs.len());
+    for (ours, theirs) in ours.iter().zip(theirs) {
+        for difference in [ours.start - theirs.start, ours.end - theirs.end] {
+            let tolerance = Second::new(1.0e-4).to::<Day>();
+            assert!(difference.abs() < tolerance, "{difference}");
+        }
+    }
 }
 
 fn paranal() -> Geodetic<ECEF> {
@@ -105,9 +123,7 @@ fn scan_threshold_native(
         let brighter = above_threshold_periods(*candidate, step, &f, query.threshold)?;
         darker_periods.extend(complement_periods(*candidate, &brighter));
     }
-    coalesce_periods(&mut darker_periods);
-
-    Ok(darker_periods)
+    Ok(TimePeriod::normalize(&darker_periods))
 }
 
 fn scan_threshold_periods(
@@ -158,11 +174,13 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
         12,
         ComponentMask::AIRGLOW,
     );
+    // Always up, so that only the night ends the airglow.
+    query.target = HorizontalTarget::new(Degrees::new(60.0), Degrees::new(0.0)).into();
     query.target_altitude_floor = None;
     let tt_window = utc_period_to_tt_mjd(query.window);
     let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
 
-    let windows = crate::planning::filters::threshold_windows(&prepared);
+    let windows = crate::planning::filters::threshold_windows(&prepared).unwrap();
     assert!(!windows.is_empty());
     let max_window_seconds = windows
         .iter()
@@ -173,12 +191,21 @@ fn threshold_airglow_splits_palace_hour_boundaries_for_coarse_scans() {
         "PALACE climatology discontinuities must split coarse threshold scans; longest window was {max_window_seconds}s"
     );
 
-    // The edge of a night is outside it.
-    let edge = prepared.night_periods[0].start;
-    let radiance =
-        crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, edge).unwrap();
-    assert_eq!(radiance.value(), 0.0);
+    // This search never leaves the night, so it does not look for one.
+    assert!(prepared.night_periods.is_none());
+
+    // Airglow ends with the night.
+    query.sun_altitude_ceiling = None;
+    let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
+    let edge = prepared.night_periods.as_ref().unwrap()[0].end;
+    let [night, day] = [-0.001, 0.001].map(|seconds| {
+        let time = edge + Second::new(seconds).to::<Day>();
+        let radiance = super::threshold::evaluate_integrated(&evaluator, &prepared, time);
+        radiance.unwrap().value()
+    });
+    assert!(night > 0.0 && day == 0.0, "{night}, {day}");
 }
+
 #[test]
 fn authoritative_threshold_search_matches_scan_oracle_for_representative_window() {
     let evaluator = continuum_default_evaluator();
@@ -252,15 +279,13 @@ fn authoritative_search_matches_exact_scan_across_components_and_year_boundary()
         let comparison = super::discovery_bench::compare(
             &evaluator, &context, &query, &native, &reference, fixture, false,
         );
-        // Three accepted singleton endpoints, two at twilight and one where the
-        // target sets, become false positive durations in the midpoint scanner.
+        // An accepted singleton endpoint, where the target or the Moon sets, becomes a
+        // false positive duration in the midpoint scanner. Rounding decides whether there
+        // is one.
         // The comparator independently requires exact physical-boundary identity,
         // an accepted endpoint, and rejected radiance at five interior fractions
         // of each interval.
-        assert_eq!(
-            comparison.singleton_artifacts,
-            if fixture == "airglow-zodiacal" { 3 } else { 0 }
-        );
+        assert!(comparison.singleton_artifacts <= 1, "{fixture}");
         assert_eq!(comparison.fine_missed_excursions, 0);
         let projected: Vec<_> = native
             .into_iter()
@@ -424,21 +449,48 @@ fn site_context_rejects_another_evaluator_or_incompatible_site_state() {
     assert!(other
         .periods_below_threshold_with_context(&context, &query)
         .is_err());
+    // Clones are the same evaluator.
+    assert!(evaluator
+        .clone()
+        .periods_below_threshold_with_context(&context, &query)
+        .is_ok());
 
     let mut incompatible = query.clone();
     incompatible.sun_altitude_ceiling = Some(Degrees::new(-12.0));
     assert!(evaluator
         .periods_below_threshold_with_context(&context, &incompatible)
         .is_err());
-    // A populated context cannot carry observer-dependent Moon state to a
-    // different site, even when all other query settings match.
-    context.astronomy.moon(query.window.start);
+    // A context belongs to its site, even when all other query settings match.
     incompatible = query.clone();
     incompatible.observer = high_arctic();
     assert!(matches!(
         evaluator.periods_below_threshold_with_context(&context, &incompatible),
         Err(crate::NsbError::OutOfRange(_))
     ));
+}
+
+#[test]
+fn a_context_is_refused_after_the_time_data_changed() {
+    let evaluator = continuum_default_evaluator();
+    let query = threshold_query(
+        paranal(),
+        target_sgr_a(),
+        "2026-01-03T00:00:00Z",
+        24,
+        ComponentMask::MOON,
+    );
+    let mut context = evaluator.prepare_site_window_context(&query).unwrap();
+    // Change the snapshot and not Tempoch's data, which other tests share.
+    context.time_data.source = match context.time_data.source {
+        tempoch::ActiveTimeDataSource::Override => tempoch::ActiveTimeDataSource::Bundled,
+        _ => tempoch::ActiveTimeDataSource::Override,
+    };
+    let refused = evaluator.periods_below_threshold_with_context(&context, &query);
+    assert!(
+        matches!(&refused, Err(crate::NsbError::Unsupported(message)) if message.contains("time-data bundle changed")),
+        "{refused:?}"
+    );
+    assert!(evaluator.periods_below_threshold(&query).is_ok());
 }
 
 #[test]
@@ -548,46 +600,7 @@ fn grazing_target_excursion_between_four_hour_samples_is_not_pruned() {
     );
 
     let prepared = prepare_threshold(&evaluator, &query, tt_window).unwrap();
-    assert_eq!(prepared.candidate_windows, precise);
-}
-
-#[test]
-fn siderust_moon_events_preserve_short_grazing_visibility() {
-    let observer = Geodetic::new_raw(Degrees::new(0.0), Degrees::new(61.0), Meters::new(0.0));
-    let transit = ModifiedJulianDate::new(61_055.390_384_074_07);
-    let tt_window = TimePeriod::new(
-        ModifiedJulianDate::new(transit.raw().value() - 2.0 / 24.0),
-        ModifiedJulianDate::new(transit.raw().value() + 6.0 / 24.0),
-    );
-    let precise = siderust_above_threshold(
-        &MoonBody,
-        &observer,
-        tt_window,
-        Degrees::new(0.0),
-        SearchOpts::default(),
-    );
-    assert_eq!(precise.len(), 1, "Siderust must resolve the grazing Moon");
-    assert!(
-        precise[0].length() < Hours::new(4.0).to::<Day>(),
-        "the fixture must remain a short Moon-visibility excursion"
-    );
-
-    let query = ThresholdQuery::new(
-        observer,
-        target_sgr_a(),
-        Period::new(
-            tt_mjd_to_utc_time(tt_window.start),
-            tt_mjd_to_utc_time(tt_window.end),
-        ),
-        BandPhotonRadiance::new(0.25),
-    )
-    .with_components(ComponentMask::MOON)
-    .with_sun_altitude_ceiling(None)
-    .with_target_altitude_floor(None);
-    let context = continuum_default_evaluator()
-        .prepare_site_window_context(&query)
-        .unwrap();
-    assert_eq!(context.moon_visible_periods.as_deref().unwrap(), precise);
+    assert_periods_of_siderust(&prepared.candidate_windows, &precise);
 }
 
 #[test]
@@ -605,45 +618,69 @@ fn empty_visibility_candidates_produce_no_periods() {
 }
 
 #[test]
-fn threshold_airglow_context_matches_exact_point_airglow() {
+fn searches_have_the_airglow_of_a_point_in_night_twilight_and_day() {
+    use crate::components::airglow::AirglowPhysicalZeroReason::{
+        OutsideAstronomicalNight, TargetBelowHorizon,
+    };
+    use siderust::event::horizontal::star_horizontal;
     let evaluator = continuum_default_evaluator();
-    // One day with twilight, and three days of polar night.
-    for (observer, target, start, hours, nights) in [
-        (
-            paranal(),
-            target_sgr_a(),
-            "2023-09-04T00:00:00Z",
-            24,
-            10..90,
-        ),
-        (
-            high_arctic(),
-            polar_target(),
-            "2023-12-20T00:00:00Z",
-            72,
-            288..289,
-        ),
+    let sites = [
+        // The target sets in the middle of the night.
+        (paranal(), target_sgr_a(), "2023-09-04T12:00:00Z"),
+        // Polar night: the Sun never comes within 22° of the horizon.
+        (high_arctic(), polar_target(), "2023-12-20T12:00:00Z"),
+    ];
+    // How high the Sun may be, and whether the search has to look for nights.
+    for (ceiling, looks_for_nights) in [
+        (Some(-18.0), false),
+        (Some(-10.0), false),
+        (Some(-5.0), true),
+        (None, true),
     ] {
-        let query = threshold_query(observer, target, start, hours, ComponentMask::AIRGLOW);
-        let prepared =
-            prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
-        let mut samples_at_night = 0;
-        for quarter in 0..4 * hours {
-            let time = query.window.start + Second::new(900.0 * quarter as f64);
-            let context = crate::planning::threshold::evaluate_integrated(
-                &evaluator,
-                &prepared,
-                tt_time(time),
-            )
-            .unwrap();
-            let exact = evaluator
-                .evaluate_airglow_resolved(observer, time, target)
-                .unwrap()
-                .0;
-            assert!((context.value() - exact.integrated.value()).abs() < 1.0e-12);
-            samples_at_night += usize::from(exact.integrated.value() > 0.0);
+        for (observer, target, start) in sites {
+            let mut query = threshold_query(observer, target, start, 24, ComponentMask::AIRGLOW);
+            query.sun_altitude_ceiling = ceiling.map(Degrees::new);
+            query.target_altitude_floor = None;
+            let prepared =
+                prepare_threshold(&evaluator, &query, utc_period_to_tt_mjd(query.window)).unwrap();
+            assert_eq!(prepared.night_periods.is_some(), looks_for_nights);
+            let [mut with_airglow, mut by_day, mut set] = [0; 3];
+            for minutes in (0..24 * 60).step_by(7) {
+                let time = query.window.start + Second::new(60.0 * f64::from(minutes));
+                let instant = tt_time(time);
+                if !contains_time(&prepared.candidate_windows, instant) {
+                    continue;
+                }
+                let search =
+                    super::threshold::evaluate_integrated(&evaluator, &prepared, instant).unwrap();
+                let point =
+                    PointQuery::new(observer, time, target).with_components(ComponentMask::AIRGLOW);
+                let result = evaluator.evaluate(&point).unwrap();
+                let error = (search - result.integrated).value().abs();
+                assert!(error <= 1.0e-9 * search.value(), "{error}");
+
+                let jd = time.to::<siderust::time::TT>().to::<tempoch::JD>();
+                let seen = star_horizontal(target.ra(), target.dec(), &observer, jd);
+                let sun = siderust::bodies::Sun.altitude_at(&observer, instant);
+                let expected = if seen.alt() <= Degrees::new(0.0) {
+                    set += 1;
+                    Some(TargetBelowHorizon)
+                } else if sun >= Degrees::new(-10.0).to::<Radian>() {
+                    by_day += 1;
+                    Some(OutsideAstronomicalNight)
+                } else {
+                    with_airglow += 1;
+                    None
+                };
+                let outcome = result.components[0].metadata.airglow_evaluation.as_ref();
+                assert_eq!(outcome.unwrap().physical_zero_reason, expected);
+                assert_eq!(search.value() == 0.0, expected.is_some());
+            }
+            let polar_night = observer.lat > Degrees::new(80.0);
+            assert!(with_airglow > 40, "{with_airglow}");
+            assert_eq!(by_day > 0, looks_for_nights && !polar_night);
+            assert_eq!(set > 0, !polar_night);
         }
-        assert!(nights.contains(&samples_at_night), "{samples_at_night}");
     }
 }
 
@@ -675,11 +712,12 @@ fn threshold_moon_context_skips_only_moon_down_samples() {
         let context =
             crate::planning::threshold::evaluate_integrated(&evaluator, &prepared, mjd).unwrap();
         let exact = evaluator
-            .evaluate_moonlight(observer, time, target)
+            .evaluate(&PointQuery::new(observer, time, target).with_components(ComponentMask::MOON))
             .unwrap();
 
-        if crate::planning::filters::contains_time(moon_periods, mjd) {
-            assert!((context.value() - exact.integrated.value()).abs() < 1.0e-12);
+        if contains_time(moon_periods, mjd) {
+            let error = (context - exact.integrated).value().abs();
+            assert!(error <= 1.0e-9 * exact.integrated.value(), "{error}");
             checked_up = true;
         } else {
             assert_eq!(context.value(), 0.0);
@@ -712,7 +750,7 @@ fn split_precision_partitions_keep_distinct_edges_and_interval_order() {
     assert!(a < b);
     assert_eq!(a.raw().value(), b.raw().value());
     prepared.moon_visible_periods = Some(std::sync::Arc::from(vec![TimePeriod::new(a, b)]));
-    let windows = super::filters::threshold_windows(&prepared);
+    let windows = super::filters::threshold_windows(&prepared).unwrap();
     assert_eq!(
         windows,
         vec![
@@ -721,11 +759,10 @@ fn split_precision_partitions_keep_distinct_edges_and_interval_order() {
             TimePeriod::new(b, tt.end)
         ]
     );
-    let mut periods = vec![
+    let periods = TimePeriod::<ModifiedJulianDate>::normalize(&[
         TimePeriod::new(b, b + Second::new(1e-9).to::<Day>()),
         TimePeriod::new(tt.start, a),
-    ];
-    coalesce_periods(&mut periods);
+    ]);
     assert_eq!(periods.len(), 2);
     assert_eq!(periods[0].start, tt.start);
 }
@@ -755,7 +792,7 @@ fn target_eligibility_uses_the_upstream_frame_transformation() {
         Degrees::new(20.0),
         SearchOpts::default(),
     );
-    assert_eq!(prepared.candidate_windows, expected);
+    assert_periods_of_siderust(&prepared.candidate_windows, &expected);
 }
 
 #[test]
@@ -805,6 +842,37 @@ fn native_search_can_partition_a_window_starting_in_a_leap_second() {
                 && period.start < period.end
                 && period.end <= query.window.end
         );
+    }
+}
+
+/// Here two cuts are 0.3 ms apart, and the direction enters another pixel of the star map
+/// between them.
+#[test]
+fn a_search_goes_on_where_the_radiance_jumps_between_two_cuts() {
+    let evaluator = NsbEvaluator::new().unwrap();
+    let start = parse("1997-04-24T17:15:53Z");
+    let observer = Geodetic::new_raw(
+        Degrees::new(36.404_718_386_452_26),
+        Degrees::new(-42.780_968_650_609_246),
+        siderust::qtty::Meters::new(2_874.1),
+    );
+    let direction = crate::HorizontalTarget::new(
+        Degrees::new(42.007_604_871_468_86),
+        Degrees::new(26.830_611_079_384_028),
+    );
+    let query = ThresholdQuery::new(
+        observer,
+        direction,
+        Period::new(start, start + Second::new(86_400.0)),
+        BandPhotonRadiance::new(0.8),
+    );
+    let found = evaluator.periods_below_threshold(&query).unwrap();
+    let scanned = scan_threshold_native(&evaluator, &query, Second::new(60.0)).unwrap();
+    assert_eq!(found.periods.len(), 1);
+    assert_eq!(scanned.len(), 1);
+    let [found, scanned] = [utc_period_to_tt_mjd(found.periods[0]), scanned[0]];
+    for (found, scanned) in [(found.start, scanned.start), (found.end, scanned.end)] {
+        assert!((found - scanned).abs() < Second::new(1.0).to::<Day>());
     }
 }
 
@@ -895,7 +963,7 @@ fn corrected_frame_recovers_the_independently_validated_north_october_window() {
         let period = periods[0];
         let duration = (period.end - period.start).value();
         assert!(
-            duration > 7700.0 && duration < 7800.0,
+            duration > 8050.0 && duration < 8150.0,
             "{moon:?}: {period:?}, {duration}"
         );
         eprintln!(

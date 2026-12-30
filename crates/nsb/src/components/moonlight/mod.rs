@@ -13,43 +13,28 @@
 //! Site/atmospheric assumptions are selected independently with
 //! [`crate::SiteProfile`].
 
-use crate::error::Result;
-use crate::evaluator::horizontal_direction;
-use crate::site::{AtmosphericConditions, SiteProfileConfig};
-use crate::spectra::solar;
+use crate::components::sun::SunPosition;
+use crate::error::{NsbError, Result};
+use crate::evaluator::{HorizontalTarget, Orientation};
+use crate::site::AtmosphericConditions;
+use crate::spectra::BandLight;
 use crate::units::angular::{Degree, Degrees, Radian, Radians};
-use crate::units::radiometry::{
-    self, spectral_radiance_to_photon_radiance_ns_nm, PhotonsPerSquareCentimeterNanosecondSteradian,
-};
-use crate::units::MagnitudesPerAirmass;
-use crate::NSB_S10_ZP;
-use scattering::ScatterGrid;
-use siderust::atmosphere::{
-    airmass, mie_optical_depth, rayleigh_phase, AtmosphereProfile,
-    KrisciunasSchaefer1991 as KrisciunasSchaeferAirmass,
-};
+use crate::units::length::Nanometers;
+use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
+use jones_2013_spectral::SpectralMoonlight;
+use scattering::ScatteringTable;
 use siderust::coordinates::cartesian;
-use siderust::coordinates::centers::{Geocentric, Geodetic};
-use siderust::coordinates::frames::{EclipticMeanJ2000, EquatorialMeanJ2000, ECEF};
-use siderust::coordinates::spherical::Direction as SphericalDirection;
-use siderust::coordinates::transform::TransformFrame;
+use siderust::coordinates::centers::Geocentric;
+use siderust::coordinates::frames::EclipticMeanJ2000;
 use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
-use siderust::event::horizontal;
-use siderust::qtty::{
-    AstronomicalUnit, AstronomicalUnits, IlluminationFractions, Kilometer, Kilometers, Nanometers,
-};
-use siderust::{reflected_lunar_spectral_irradiance_jones2013, MoonPhaseGeometry};
-use std::sync::OnceLock;
-use tempoch::{Time, JD, TT, UTC};
+use siderust::qtty::{AstronomicalUnits, IlluminationFractions, Kilometer, Kilometers};
+use siderust::time::JulianDate;
+use siderust::MoonPhaseGeometry;
+use std::sync::Arc;
 
 mod jones_2013_spectral;
 mod krisciunas_schaefer1991;
 mod scattering;
-
-pub(crate) use jones_2013_spectral::{
-    bundled_solar_spectrum, mie_grid as mie_phase_grid, Jones2013Spectral,
-};
-pub(crate) use krisciunas_schaefer1991::KrisciunasSchaefer1991;
 
 /// Supported scattered-moonlight scientific models.
 #[cfg_attr(
@@ -79,152 +64,153 @@ impl MoonlightModel {
             Self::Jones2013Spectral => "jones-2013-spectral",
         }
     }
-}
 
-impl Jones2013Spectral {
-    pub(crate) fn for_site_profile(
-        location: Geodetic<ECEF>,
-        site_profile: &SiteProfileConfig,
-    ) -> Self {
-        let profile = site_profile.resolve(location);
-        Self::new(location, profile.atmosphere)
-    }
-}
-
-const DEFAULT_K_EXT: MagnitudesPerAirmass = MagnitudesPerAirmass::new(0.172);
-
-const S10_V_TO_INTEGRATED_PH: PhotonsPerSquareCentimeterNanosecondSteradian =
-    PhotonsPerSquareCentimeterNanosecondSteradian::new(1.242e-3);
-const WL_LOW: Nanometers = Nanometers::new(300.0);
-const WL_HIGH: Nanometers = Nanometers::new(650.0);
-const B_FILTER: Nanometers = Nanometers::new(445.0);
-const V_FILTER: Nanometers = Nanometers::new(551.0);
-
-/// Empirical aerosol-scattering weight applied to the Jones 2013 Mie phase term.
-///
-/// The coefficient is defined against a Mie table whose integral is 4π,
-/// whereas the Rayleigh helper integrates to one. Written with a unit-integral
-/// Mie phase function, the equivalent empirical weight is 4π * 0.05 ≈ 0.6283.
-/// Normalizing the phase table must preserve that product, not retune it.
-/// This is not a physical constant. It is a calibration knob that compensates
-/// for the bundled Mie phase grid and the simplified single-scattering path used
-/// by this implementation. Site-calibrated profiles should be validated against
-/// reference spectra before changing this factor.
-const JONES_MIE_WEIGHT: f64 = 0.05;
-
-#[derive(Debug, Clone, Copy)]
-struct MoonlightGeometry {
-    /// Moon-source angular separation.
-    separation: Degrees,
-    /// Moon zenith distance.
-    moon_zenith: Degrees,
-    /// Geocentric lunar phase geometry from siderust.
-    phase: MoonPhaseGeometry,
-    /// Source zenith distance.
-    source_zenith: Degrees,
-    /// Topocentric Moon distance.
-    moon_distance: Kilometers,
-}
-
-impl MoonlightGeometry {
-    fn validate(&self) -> Result<()> {
-        if !self.separation.is_finite()
-            || !self.moon_zenith.is_finite()
-            || !self.source_zenith.is_finite()
-            || !self.phase.phase_angle.is_finite()
-            || !self.moon_distance.is_finite()
-            || self.moon_distance <= Kilometers::new(0.0)
-        {
-            return Err(crate::NsbError::OutOfRange(
-                "invalid Moonlight geometry".into(),
-            ));
+    /// Moonlight over a place. A Moon below the horizon needs nothing else.
+    pub(crate) fn sky(self, moon: Moon, conditions: AtmosphericConditions) -> Result<MoonlightSky> {
+        if moon.is_up()? {
+            return self.in_air(conditions)?.sky(moon);
         }
-        Ok(())
+        Ok(MoonlightSky::Dark)
+    }
+
+    /// The model in the air of a place. Only the spectral one depends on it.
+    pub(crate) fn in_air(self, conditions: AtmosphericConditions) -> Result<Moonlight> {
+        Ok(match self {
+            Self::KrisciunasSchaefer1991 => Moonlight::KrisciunasSchaefer1991,
+            Self::Jones2013Spectral => {
+                Moonlight::Jones2013Spectral(ScatteringTable::shared(conditions)?)
+            }
+        })
     }
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct MoonOutputs {
-    pub(crate) integrated: radiometry::PhotonsPerSquareCentimeterNanosecondSteradian,
-    pub(crate) b_flux_s10: radiometry::S10s,
-    pub(crate) v_flux_s10: radiometry::S10s,
-}
+/// Geocentric position of the Moon in the mean ecliptic of J2000.0.
+pub(crate) type MoonPosition = cartesian::Position<Geocentric, EclipticMeanJ2000, Kilometer>;
 
+/// The Moon as an observer sees it.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct MoonlightSky {
-    direction: SphericalDirection<siderust::coordinates::frames::Horizontal>,
-    moon_zenith: Degrees,
+pub(crate) struct Moon {
+    direction: HorizontalTarget,
     phase: MoonPhaseGeometry,
     distance: Kilometers,
 }
-impl MoonlightSky {
-    pub(crate) fn at(time: Time<UTC>, location: Geodetic<ECEF>) -> Self {
-        let jd = time.to::<TT>().to::<JD>();
-        lunar_sky_from_position(jd, location, Vsop87Ephemeris::moon_geocentric(jd))
+
+impl Moon {
+    pub(crate) fn at(jd: JulianDate, observer: &Orientation, sun: SunPosition) -> Self {
+        Self::from_positions(observer, Vsop87Ephemeris::moon_geocentric(jd), sun)
     }
-    fn geometry(
-        &self,
-        jd: siderust::time::JulianDate,
-        location: Geodetic<ECEF>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-    ) -> MoonlightGeometry {
-        let source = horizontal_direction(target, &location, jd);
-        MoonlightGeometry {
-            source_zenith: Degrees::new(90.0) - source.alt(),
-            moon_zenith: self.moon_zenith,
-            separation: source.angular_separation(&self.direction),
-            phase: self.phase,
-            moon_distance: self.distance,
+
+    /// The Moon when both bodies are at these positions.
+    pub(crate) fn from_positions(
+        observer: &Orientation,
+        moon: MoonPosition,
+        sun: SunPosition,
+    ) -> Self {
+        let seen = observer.position_of(moon);
+        Self {
+            direction: seen.direction(),
+            phase: phase_from_positions(&moon, sun),
+            distance: seen.distance,
         }
     }
+
+    /// Whether it is above the horizon. A place that is not finite is an error.
+    pub(crate) fn is_up(&self) -> Result<bool> {
+        let finite = self.direction.alt().is_finite()
+            && self.direction.az().is_finite()
+            && self.phase.phase_angle.is_finite()
+            && self.distance.is_finite();
+        if finite && self.distance > Kilometers::new(0.0) {
+            return Ok(self.direction.alt() > Degrees::new(0.0));
+        }
+        Err(NsbError::OutOfRange("invalid Moonlight geometry".into()))
+    }
 }
-fn lunar_sky_from_position(
-    jd: siderust::time::JulianDate,
-    location: Geodetic<ECEF>,
-    moon_geo_ecliptic: cartesian::Position<Geocentric, EclipticMeanJ2000, Kilometer>,
-) -> MoonlightSky {
-    let moon_geo_equatorial: cartesian::Position<Geocentric, EquatorialMeanJ2000, Kilometer> =
-        moon_geo_ecliptic.to_frame();
-    let moon_topocentric =
-        horizontal::geocentric_j2000_to_apparent_topocentric(&moon_geo_equatorial, location, jd);
-    let moon_pos = horizontal::equatorial_to_horizontal(&moon_topocentric, location, jd);
-    let moon_dir = moon_pos.direction();
-    let moon_zenith = Degrees::new(90.0) - moon_dir.alt();
-    let phase = phase_from_position(jd, &moon_geo_ecliptic);
-    MoonlightSky {
-        direction: moon_dir,
-        moon_zenith,
-        phase,
-        distance: moon_pos.distance.to::<Kilometer>(),
+
+/// A moonlight model in the air of a place.
+#[derive(Debug, Clone)]
+pub(crate) enum Moonlight {
+    KrisciunasSchaefer1991,
+    Jones2013Spectral(Arc<ScatteringTable>),
+}
+
+impl Moonlight {
+    pub(crate) fn sky(&self, moon: Moon) -> Result<MoonlightSky> {
+        Ok(if !moon.is_up()? {
+            MoonlightSky::Dark
+        } else {
+            match self {
+                Self::KrisciunasSchaefer1991 => MoonlightSky::KrisciunasSchaefer1991(moon),
+                Self::Jones2013Spectral(table) => {
+                    MoonlightSky::Jones2013Spectral(Box::new(SpectralMoonlight::new(table, &moon)))
+                }
+            }
+        })
+    }
+}
+
+/// Moonlight over a place at one instant.
+#[derive(Debug)]
+pub(crate) enum MoonlightSky {
+    /// The Moon is below the horizon.
+    Dark,
+    KrisciunasSchaefer1991(Moon),
+    Jones2013Spectral(Box<SpectralMoonlight>),
+}
+
+impl MoonlightSky {
+    /// Moonlight toward a direction.
+    pub(crate) fn light(&self, direction: HorizontalTarget) -> Result<BandLight> {
+        match self {
+            _ if direction.alt() <= Degrees::new(0.0) => Ok(BandLight::NONE),
+            Self::Dark => Ok(BandLight::NONE),
+            Self::KrisciunasSchaefer1991(moon) => {
+                let zenith = |place: HorizontalTarget| Degrees::new(90.0) - place.alt();
+                krisciunas_schaefer1991::v_band_moonlight(
+                    moon.phase.phase_angle,
+                    direction.angular_separation(&moon.direction),
+                    zenith(moon.direction),
+                    zenith(direction),
+                )
+            }
+            Self::Jones2013Spectral(moonlight) => moonlight.light(direction),
+        }
+    }
+
+    /// Moonlight between two wavelengths.
+    pub(crate) fn between(
+        &self,
+        direction: HorizontalTarget,
+        band: [Nanometers; 2],
+    ) -> Result<BandPhotonRadiance> {
+        if let Self::Jones2013Spectral(moonlight) = self {
+            if direction.alt() > Degrees::new(0.0) {
+                return moonlight.between(direction, band);
+            }
+        }
+        // Without light there is nothing to divide among wavelengths.
+        let whole = self.light(direction)?.integrated;
+        if whole.value() == 0.0 {
+            return Ok(whole);
+        }
+        Err(NsbError::Unsupported(
+            "the Krisciunas & Schaefer moonlight model has no spectrum for a sub-band; use Jones2013Spectral".into(),
+        ))
     }
 }
 
 /// Geocentric J2000 Sun–Moon–Earth triangle, matching Siderust 0.14
 /// `moon_phase_geocentric`. Its public API cannot accept the Moon position
-/// already computed for topocentric geometry; repeating that ephemeris here
-/// would undo exact-state reuse. The Vincenty separation, law of cosines,
-/// eastward elongation and waxing convention follow that pinned implementation.
-fn phase_from_position(
-    jd: siderust::time::JulianDate,
-    moon: &cartesian::Position<Geocentric, EclipticMeanJ2000, Kilometer>,
-) -> MoonPhaseGeometry {
+/// already computed for topocentric geometry, nor the Sun shared with the other
+/// components. The Vincenty separation, law of cosines, eastward elongation and
+/// waxing convention follow that pinned implementation.
+fn phase_from_positions(moon: &MoonPosition, sun: SunPosition) -> MoonPhaseGeometry {
     let moon_spherical = moon.to_spherical();
     let moon_lon = moon_spherical.azimuth.to::<Radian>();
     let moon_lat = moon_spherical.polar.to::<Radian>();
+    let sun_distance_au = sun.distance.value();
 
-    let earth: cartesian::Position<
-        siderust::coordinates::centers::Heliocentric,
-        EclipticMeanJ2000,
-        AstronomicalUnit,
-    > = Vsop87Ephemeris::earth_heliocentric(jd);
-    let earth_spherical = earth.to_spherical();
-    let sun_lon = Radians::new(
-        (earth_spherical.azimuth.to::<Radian>().value() + std::f64::consts::PI)
-            .rem_euclid(std::f64::consts::TAU),
-    );
-    let sun_distance_au = earth_spherical.distance.value();
-
-    let delta_lon = (moon_lon - sun_lon).value();
+    let delta_lon = (moon_lon - sun.longitude).value();
     let (sin_moon_lat, cos_moon_lat) = moon_lat.sin_cos();
     let (sin_delta_lon, cos_delta_lon) = delta_lon.sin_cos();
     let cross = (sin_moon_lat * sin_moon_lat
@@ -260,45 +246,90 @@ fn phase_from_position(
     }
 }
 
-fn zero_outputs() -> MoonOutputs {
-    MoonOutputs {
-        integrated: radiometry::PhotonsPerSquareCentimeterNanosecondSteradian::new(0.0),
-        b_flux_s10: radiometry::S10s::new(0.0),
-        v_flux_s10: radiometry::S10s::new(0.0),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::site::{AtmosphericConditions, SiteProfileConfig};
+    use siderust::coordinates::centers::Geodetic;
+    use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
+    use siderust::coordinates::spherical::Direction as SphericalDirection;
+    use tempoch::{Time, JD, TT, UTC};
+
+    fn seen_from(
+        location: Geodetic<ECEF>,
+        jd: JulianDate,
+        target: SphericalDirection<EquatorialMeanJ2000>,
+    ) -> HorizontalTarget {
+        Orientation::at(location, jd).sight(target.into()).direction
+    }
+
+    fn moon_at(time: Time<UTC>, observer: Geodetic<ECEF>) -> Moon {
+        let jd = time.to::<TT>().to::<JD>();
+        Moon::at(jd, &Orientation::at(observer, jd), SunPosition::at(jd))
+    }
+
     #[test]
     fn non_finite_lunar_states_are_errors_for_both_models() {
         let time = Time::<UTC>::from_chrono("2026-01-14T01:00:00Z".parse().unwrap());
         let observer = siderust::catalogs::observatories::EL_PARANAL.geodetic();
-        let target = crate::Target::new(Degrees::new(83.6331), Degrees::new(22.0145));
+        let conditions = AtmosphericConditions::generic_clear_sky(observer);
         for model in [
             MoonlightModel::Jones2013Spectral,
             MoonlightModel::KrisciunasSchaefer1991,
         ] {
-            let evaluator = crate::NsbEvaluator::with_config(
-                crate::NsbModelConfig::generic_clear_sky().with_moonlight_model(model),
-            )
-            .unwrap();
-            for field in 0..3 {
-                let mut sky = MoonlightSky::at(time, observer);
+            for field in 0..4 {
+                let mut moon = moon_at(time, observer);
+                let (altitude, azimuth) = (moon.direction.alt(), moon.direction.az());
+                let nan = Degrees::new(f64::NAN);
                 match field {
-                    0 => sky.phase.phase_angle = Radians::new(f64::NAN),
-                    1 => sky.distance = Kilometers::new(f64::INFINITY),
-                    _ => sky.moon_zenith = Degrees::new(f64::NAN),
+                    0 => moon.phase.phase_angle = Radians::new(f64::NAN),
+                    1 => moon.distance = Kilometers::new(f64::INFINITY),
+                    2 => moon.direction = HorizontalTarget::new_unchecked(nan, azimuth),
+                    _ => moon.direction = HorizontalTarget::new_unchecked(altitude, nan),
                 }
-                assert!(
-                    matches!(
-                        evaluator.evaluate_moonlight_with_sky(observer, time, target, &sky),
-                        Err(crate::NsbError::OutOfRange(_))
-                    ),
-                    "{model:?} field {field}"
-                );
+                for sky in [
+                    model.sky(moon, conditions),
+                    model.in_air(conditions).unwrap().sky(moon),
+                ] {
+                    assert!(
+                        matches!(sky, Err(NsbError::OutOfRange(_))),
+                        "{model:?} field {field}"
+                    );
+                }
             }
+        }
+    }
+
+    #[test]
+    fn there_is_no_moonlight_below_the_horizon() {
+        let observer = siderust::catalogs::observatories::EL_PARANAL.geodetic();
+        let time = Time::<UTC>::from_chrono("2026-01-14T01:00:00Z".parse().unwrap());
+        let place =
+            |altitude: f64| HorizontalTarget::new(Degrees::new(altitude), Degrees::new(50.0));
+        let band = [400.0, 500.0].map(Nanometers::new);
+        let conditions = AtmosphericConditions::generic_clear_sky(observer);
+        for model in [
+            MoonlightModel::Jones2013Spectral,
+            MoonlightModel::KrisciunasSchaefer1991,
+        ] {
+            let light = |moon_altitude: f64, altitude: f64| {
+                let moon = Moon {
+                    direction: place(moon_altitude),
+                    ..moon_at(time, observer)
+                };
+                let sky = model.in_air(conditions).unwrap().sky(moon).unwrap();
+                let light = sky.light(place(altitude)).unwrap();
+                if light.integrated.value() == 0.0 {
+                    assert_eq!(light.v_flux_s10.value(), 0.0);
+                    assert_eq!(sky.between(place(altitude), band).unwrap().value(), 0.0);
+                }
+                light.integrated.value()
+            };
+            for (moon, target) in [(-1.0, 40.0), (0.0, 40.0), (30.0, 0.0), (30.0, -5.0)] {
+                assert_eq!(light(moon, target), 0.0, "{model:?} {moon} {target}");
+            }
+            assert!(light(0.1, 40.0) > 0.0);
+            assert!(light(30.0, 0.1) > 0.0);
         }
     }
 
@@ -313,7 +344,7 @@ mod tests {
             .to::<TT>()
             .to::<JD>();
             let position = Vsop87Ephemeris::moon_geocentric(jd);
-            let actual = phase_from_position(jd, &position);
+            let actual = phase_from_positions(&position, SunPosition::at(jd));
             let expected = siderust::moon_phase_geocentric::<Vsop87Ephemeris>(jd);
             assert!((actual.phase_angle - expected.phase_angle).abs() < Radians::new(1e-12));
             assert!(
@@ -332,38 +363,14 @@ mod tests {
         assert_eq!(waxing, [true, true]);
     }
 
-    fn lunar_geometry(
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-    ) -> MoonlightGeometry {
-        let jd = time.to::<TT>().to::<JD>();
-        let moon_geo_ecliptic = Vsop87Ephemeris::moon_geocentric(jd);
-        lunar_geometry_from_position(jd, location, target, moon_geo_ecliptic)
-    }
-
-    fn lunar_geometry_from_position(
-        jd: siderust::time::JulianDate,
-        location: Geodetic<ECEF>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-        moon_geo_ecliptic: cartesian::Position<Geocentric, EclipticMeanJ2000, Kilometer>,
-    ) -> MoonlightGeometry {
-        lunar_sky_from_position(jd, location, moon_geo_ecliptic).geometry(jd, location, target)
-    }
-
     use siderust::astro::apparent::CorrectionPolicy;
     use siderust::event::horizontal::star_horizontal_with_policy;
     use siderust::event::lunar::meeus_ch47::moon_position_meeus_ch47;
     use siderust::qtty::Hectopascals;
 
-    fn approximate_lunar_geometry(
-        time: Time<UTC>,
-        location: Geodetic<ECEF>,
-        target: SphericalDirection<EquatorialMeanJ2000>,
-    ) -> MoonlightGeometry {
+    fn approximate_moon(time: Time<UTC>, location: Geodetic<ECEF>) -> Moon {
         let jd = time.to::<TT>().to::<JD>();
         let moon = moon_position_meeus_ch47(jd);
-        let source = horizontal_direction(target, &location, jd);
         let moon_geocentric = star_horizontal_with_policy(
             moon.ra.to::<Degree>(),
             moon.dec.to::<Degree>(),
@@ -375,16 +382,6 @@ mod tests {
         let moon_altitude = Radians::new(
             moon_geocentric.alt().to::<Radian>().value()
                 - horizontal_parallax * moon_geocentric.alt().cos(),
-        );
-        let source_altitude = source.alt().to::<Radian>();
-        let delta_azimuth =
-            (source.az().to::<Radian>() - moon_geocentric.az().to::<Radian>()).value();
-        let separation = Degrees::new(
-            (source_altitude.sin() * moon_altitude.sin()
-                + source_altitude.cos() * moon_altitude.cos() * delta_azimuth.cos())
-            .clamp(-1.0, 1.0)
-            .acos()
-            .to_degrees(),
         );
 
         let days = jd.raw().value() - 2_451_545.0;
@@ -408,21 +405,18 @@ mod tests {
                 / (2.0 * sun_moon_distance * moon_distance_au))
                 .clamp(-1.0, 1.0)
                 .acos();
-        MoonlightGeometry {
-            separation,
-            moon_zenith: Degrees::new(90.0 - moon_altitude.to::<Degree>().value()),
+        Moon {
+            direction: HorizontalTarget::new(moon_altitude.to::<Degree>(), moon_geocentric.az()),
             phase: MoonPhaseGeometry {
                 phase_angle: Radians::new(phase_angle),
                 illuminated_fraction: IlluminationFractions::new(0.5 * (1.0 + phase_angle.cos())),
                 elongation: Radians::new(delta_longitude),
                 waxing: delta_longitude < std::f64::consts::PI,
             },
-            source_zenith: Degrees::new(90.0) - source.alt(),
-            moon_distance: moon.dist,
+            distance: moon.dist - Kilometers::new(6_378.137 * moon_altitude.sin()),
         }
     }
     use chrono::{Duration, TimeZone, Utc};
-    use siderust::bodies::Moon;
     use siderust::event::lunar::phase::moon_phase_geocentric;
     use siderust::qtty::{Degrees as SiderustDegrees, Meters};
 
@@ -494,21 +488,18 @@ mod tests {
                 .with_timezone(&chrono::Utc),
         );
 
-        let paranal = Jones2013Spectral::new(location, AtmosphericConditions::paranal_average())
-            .compute(time, target)
-            .unwrap();
-        let cta_s = Jones2013Spectral::for_site_profile(location, &ctao_south_planning())
-            .compute(time, target)
-            .unwrap();
-        let cta_n = Jones2013Spectral::for_site_profile(location, &ctao_north_planning())
-            .compute(time, target)
-            .unwrap();
-        let generic = Jones2013Spectral::for_site_profile(
-            location,
-            &crate::site::SiteProfile::<crate::GenericClearSky>::generic_clear_sky().erase(),
-        )
-        .compute(time, target)
-        .unwrap();
+        let moon = moon_at(time, location);
+        let direction = seen_from(location, time.to::<TT>().to::<JD>(), target);
+
+        let light = |conditions| {
+            let sky = MoonlightModel::Jones2013Spectral.sky(moon, conditions);
+            sky.unwrap().light(direction).unwrap()
+        };
+        let generic = crate::site::SiteProfile::<crate::GenericClearSky>::generic_clear_sky();
+        let paranal = light(AtmosphericConditions::paranal_average());
+        let cta_s = light(ctao_south_planning().atmosphere_at(location));
+        let cta_n = light(ctao_north_planning().atmosphere_at(location));
+        let generic = light(generic.erase().atmosphere_at(location));
 
         for output in [&paranal, &cta_s, &cta_n, &generic] {
             assert!(output.integrated.value().is_finite());
@@ -528,87 +519,29 @@ mod tests {
         );
     }
 
+    /// A lunar series with a precision of 0.3°, a simple parallax and the low-precision Sun
+    /// of the Astronomical Almanac share no code with the geometry of the model.
     #[test]
-    fn reduced_lunar_geometry_is_bounded_and_exact_path_matches_siderust() {
-        let locations = [
-            cta_n(),
-            Geodetic::new_raw(
-                SiderustDegrees::new(-70.3147),
-                SiderustDegrees::new(-24.6834),
-                Meters::new(2_147.0),
-            ),
-        ];
-        let targets = [
-            SphericalDirection::<EquatorialMeanJ2000>::new(
-                SiderustDegrees::new(83.6331),
-                SiderustDegrees::new(22.0145),
-            ),
-            SphericalDirection::<EquatorialMeanJ2000>::new(
-                SiderustDegrees::new(266.41683),
-                SiderustDegrees::new(-29.00781),
-            ),
-        ];
+    fn the_moon_agrees_with_a_low_precision_almanac() {
+        let south = siderust::catalogs::observatories::EL_PARANAL.geodetic();
         let epoch = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).single().unwrap();
-        let mut max_moon_zenith_error: f64 = 0.0;
-        let mut max_separation_error: f64 = 0.0;
-        let mut max_phase_error: f64 = 0.0;
-        let mut max_distance_error: f64 = 0.0;
-
         for day in (0..365).step_by(7) {
             let time = Time::<UTC>::from_chrono(epoch + Duration::days(day));
             let jd = time.to::<TT>().to::<JD>();
-            for location in locations {
-                for target in targets {
-                    let exact = lunar_geometry(time, location, target);
-                    let approximate = approximate_lunar_geometry(time, location, target);
-                    let reference_moon = Moon::get_horizontal::<Kilometer>(jd, location);
-                    let reference_phase = moon_phase_geocentric::<Vsop87Ephemeris>(jd);
-
-                    assert!(
-                        (exact.moon_zenith.value()
-                            - (90.0 - reference_moon.direction().alt().value()))
-                        .abs()
-                            < 1.0e-10
-                    );
-                    assert!(
-                        (exact.phase.phase_angle.value() - reference_phase.phase_angle.value())
-                            .abs()
-                            < 1.0e-12
-                    );
-                    assert!(
-                        (exact.moon_distance.value()
-                            - reference_moon.distance.to::<Kilometer>().value())
-                        .abs()
-                            < 1.0e-8
-                    );
-
-                    max_moon_zenith_error = max_moon_zenith_error
-                        .max((approximate.moon_zenith - exact.moon_zenith).abs().value());
-                    max_separation_error = max_separation_error
-                        .max((approximate.separation - exact.separation).abs().value());
-                    max_phase_error = max_phase_error.max(
-                        (approximate.phase.phase_angle - exact.phase.phase_angle)
-                            .abs()
-                            .to::<Degree>()
-                            .value(),
-                    );
-                    max_distance_error = max_distance_error.max(
-                        (approximate.moon_distance - exact.moon_distance)
-                            .abs()
-                            .value(),
-                    );
-                }
+            for location in [cta_n(), south] {
+                let exact = moon_at(time, location);
+                let rough = approximate_moon(time, location);
+                let error = rough.direction.angular_separation(&exact.direction);
+                assert!(error < Degrees::new(0.35), "{time}: direction {error}");
+                let error = (rough.phase.phase_angle - exact.phase.phase_angle).abs();
+                let error = error.to::<Degree>();
+                assert!(error < Degrees::new(0.3), "{time}: phase {error}");
+                let error = (rough.distance - exact.distance).abs();
+                assert!(error < Kilometers::new(800.0), "{time}: distance {error}");
+                let upstream = moon_phase_geocentric::<Vsop87Ephemeris>(jd);
+                let error = (exact.phase.phase_angle - upstream.phase_angle).abs();
+                assert!(error < Radians::new(1.0e-12), "{time}: {error}");
             }
         }
-
-        eprintln!(
-            "reduced lunar max errors: zenith={max_moon_zenith_error:.6}deg separation={max_separation_error:.6}deg phase={max_phase_error:.6}deg distance={max_distance_error:.3}km"
-        );
-        // These are discovery-model envelopes, not accepted output tolerances.
-        // Exact samples classify every smooth interval and refine every crossing.
-        assert!(max_moon_zenith_error < 2.1);
-        assert!(max_separation_error < 2.2);
-        assert!(max_phase_error < 0.3);
-        assert!(max_distance_error < 7_000.0);
     }
 }

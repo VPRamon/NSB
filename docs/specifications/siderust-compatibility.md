@@ -46,6 +46,21 @@ check these exports. Release preflight rejects patches, Git sources, missing
 checksums and duplicate provider identities; Cargo's locked checks enforce
 manifest/lock agreement. No public API snapshot is changed merely for this upgrade.
 
+## Siderust functions that NSB avoids
+
+Two functions of Siderust 0.15.1 give wrong results, so the library computes these
+quantities itself from Siderust's series, rotations and coordinate types:
+
+- `Moon::get_horizontal` puts the Moon up to 1.8° from its place. It subtracts the place
+  of the observer with the wrong sign of the Earth's rotation. See
+  [Siderust #176](https://github.com/Siderust/siderust/pull/176) and
+  [where the Moon is](../nsb_components/moonlight/README.md#where-the-moon-is).
+- The altitude events (`siderust::event::altitude`) can lose a rise or a set. See
+  [Siderust #177](https://github.com/Siderust/siderust/pull/177) and
+  [rises and sets](adaptive-search.md#rises-and-sets).
+
+`nsb-gui` still draws the Moon and its events with both of them.
+
 ## Python ownership and safety
 
 NSB uses `siderust_py::interop` for canonical Observer, `direction.ICRS` and `direction.Horizontal` objects and
@@ -79,7 +94,7 @@ checksum-pinned approvals and historical evaluated revisions are preserved.
 
 Experimental single/multiple scattering remains opt-in. Generic Airglow model
 admission and independent CTAO calibration are not implied by a registry migration.
-Retain the component [Moonlight](../nsb_components/moonlight/scattering-column-correction.md),
+Retain the component [Moonlight](../nsb_components/moonlight/README.md),
 [Zodiacal](../nsb_components/zodiacal/noll-equation-correction.md),
 [model maturity](model-maturity.md) and [validation](validation.md) caveats.
 

@@ -33,9 +33,27 @@ completed.
 
 | Profile | Layer | Status | Atmosphere | Airglow |
 | --- | --- | --- | --- | --- |
-| `SiteProfile::<GenericClearSky>::generic_clear_sky()` / `NAME` `generic-clear-sky` | core `nsb` | `GenericFallback` | Pressure derived from observer altitude; default Rayleigh scale height; bundled clear-sky Mie parameters. | Bundled PALACE v1.0 Paranal continuum (`crates/nsb/data/airglow_palace_v1.dat`) and oxygen lines (`crates/nsb/data/airglow_palace_oxygen_v1.json`) with neutral site scale; generic/planning proxy even at Paranal. |
-| CLI `--site-profile cta-north`, name `ctao-north-planning` | `ctao-north-planning.toml` | `PlanningPreset` | 770 hPa, a planning value for the height of La Palma/ORM; the aerosol of Paranal, with optical depth 0.05 at 550 nm and Ångström exponent 1.38. These are scientific assumptions, not CTAO-N/ORM location aliases. | Same bundled airglow with neutral scale; no CTA-N-specific calibration is bundled yet. |
-| CLI `--site-profile cta-south`, name `ctao-south-planning` | `ctao-south-planning.toml` | `PlanningPreset` | 744 hPa and the same aerosol, which are the values of Siderust's `AtmosphereProfile::EL_PARANAL`. This does not identify the observer as Paranal. | Same bundled airglow with neutral scale; no CTA-S-specific calibration is bundled yet. |
+| `SiteProfile::<GenericClearSky>::generic_clear_sky()` / `NAME` `generic-clear-sky` | core `nsb` | `GenericFallback` | Average pressure at the height of the observer, and the clean continental aerosol of Hess et al. (1998) above that height: optical depth 0.064 at sea level, 0.018 at 2,000 m and 0.014 at 4,200 m, at 550 nm, with Ångström exponent 1.24. | Bundled PALACE v1.0 Paranal continuum (`crates/nsb/data/airglow_palace_v1.dat`) and oxygen lines (`crates/nsb/data/airglow_palace_oxygen_v1.json`) with neutral site scale; generic/planning proxy even at Paranal. |
+| CLI `--site-profile cta-north`, name `ctao-north-planning` | `ctao-north-planning.toml` | `PlanningPreset` | 788 hPa and optical depth 0.030 at 532 nm, the average pressure and the mean of clear nights in seven years of lidar at the MAGIC site, 2,200 m (Fruck et al. 2022). Ångström exponent 1.75, the middle of the range without dust at Izaña. | Same bundled airglow with neutral scale; no CTA-N-specific calibration is bundled yet. |
+| CLI `--site-profile cta-south`, name `ctao-south-planning` | `ctao-south-planning.toml` | `PlanningPreset` | 785 hPa, from the atmospheric profile of the CTAO simulation models at 2,185 m. Optical depth 0.0273 at 550 nm and Ångström exponent 1.38, measured at Cerro Paranal, 450 m higher (Patat et al. 2011). | Same bundled airglow with neutral scale; no CTA-S-specific calibration is bundled yet. |
+
+None of these aerosols is a measurement of the site on a given night. The moonlit sky is
+the one that depends on them. This is the change of the mean sky above 30.5° of altitude
+when the aerosol of a CTAO preset is multiplied, over four dark and two moonlit nights of
+2026:
+
+| Aerosol | Dark sky, South / North | Moonlit sky, South / North |
+| --- | ---: | ---: |
+| none | +0.6 % / +0.3 % | −19.5 % / −18.4 % |
+| × 0.5 | +0.3 % / +0.1 % | −9.6 % / −9.0 % |
+| × 2 | −0.6 % / −0.3 % | +17.9 % / +16.5 % |
+| × 4 | −1.9 % / −0.9 % | +49.5 % / +44.4 % |
+
+The mean at La Palma has a standard deviation of −0.013 and +0.021 among clear nights and
+a systematic uncertainty of 0.01. The transmission tables of the CTAO simulation models
+come from standard hazes, not from measurements, and have more aerosol: about 0.09 in the
+South and 0.05 in the North at 450 nm. If the night matters, use a
+[file with its own values](../user-guide/observatory-customization.md#the-atmosphere-of-your-site).
 
 Paranal provenance records the empirical lineage of the bundled airglow data. It is
 not evidence that the generic model is automatically calibrated at Paranal or

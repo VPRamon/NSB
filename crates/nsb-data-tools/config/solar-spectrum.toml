@@ -9,15 +9,15 @@ executor = "local"
 concurrency = 1
 
 [[sources]]
-name = "solar-planck-v1.toml"
-path = "../data/solar-planck-v1.toml"
-sha256 = "741bded3ad241f2a3cbabc3b4aa19c6735a944713ba8f259fd9a0b6280c30e55"
-product_id = "nsb-planck-solar-reference"
-release = "NSB analytic solar reference v1"
-metadata_url = "https://github.com/VPRamon/NSB/blob/main/LICENSE"
-retrieved_at = "repository source at generation time"
-license = "AGPL-3.0-only"
-units = "W m^-2 nm^-1"
+name = "sun_reference_stis_002.fits"
+path = "../data/sun_reference_stis_002.fits"
+sha256 = "20133cdf2a402655e3726de6b334bf09d05c9429ebd27ebf5492dc37fc89cfd8"
+product_id = "doi:10.17909/t9-khb7-4049"
+release = "CALSPEC sun_reference_stis_002"
+metadata_url = "https://archive.stsci.edu/hlsp/reference-atlases"
+retrieved_at = "2026-12-26"
+license = "CC BY 4.0"
+units = "vacuum wavelength angstrom, irradiance erg s^-1 cm^-2 angstrom^-1"
 reference_distance = "1 AU"
 
 [publish]

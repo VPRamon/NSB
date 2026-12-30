@@ -3,27 +3,33 @@
 //! Evaluator construction and the public point-evaluation facade.
 
 use super::metadata::{
-    airglow_selection_metadata, moonlight_metadata, starlight_metadata, zodiacal_metadata,
+    airglow_metadata, moonlight_metadata, starlight_metadata, twilight_metadata, zodiacal_metadata,
 };
-use super::point;
+use super::orientation::Orientation;
+use super::sky::Sky;
+use super::target::{validate_observer, HorizontalTarget};
 use super::types::*;
-use crate::components::airglow::AirglowContinuum;
-use crate::components::moonlight::MoonlightModel;
-use crate::components::zodiacal::{self, ZodiacalLight};
-use crate::components::{airglow, moonlight, starlight};
+use crate::components::starlight::StarlightSky;
+use crate::components::zodiacal::ZodiacalLight;
+use crate::components::{airglow, starlight};
 use crate::error::{NsbError, Result};
-use crate::units::angular::Degrees;
+use crate::site::air_column::AirColumn;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian;
 use std::sync::Arc;
-use tempoch::{Time, UTC};
+use tempoch::{Time, JD, TT, UTC};
 
 /// Reusable evaluator with parsed immutable component data.
+///
+/// Its clones are the same evaluator: they share the data and cost nothing to make.
 #[cfg_attr(feature = "python", pyo3::pyclass(frozen, module = "nsb"))]
+#[derive(Clone)]
 pub struct NsbEvaluator {
-    identity: Arc<()>,
-    zodiacal: ZodiacalLight,
-    airglow_continuum: Arc<AirglowContinuum>,
+    data: Arc<EvaluatorData>,
+}
+
+struct EvaluatorData {
+    airglow_emission: Arc<airglow::AirglowEmission>,
     airglow_resolved: airglow::ResolvedAirglowSelection,
     starlight: Option<starlight::Starlight>,
     config: NsbModelConfig,
@@ -44,11 +50,7 @@ impl NsbEvaluator {
         {
             return Err(NsbError::Unsupported("registered continuum fits and experimental oxygen require the standard continuum geometry; oxygen uses separate source heights".into()));
         }
-        let zodiacal = match config.zodiacal_model() {
-            zodiacal::ZodiacalModel::Leinert1998 => ZodiacalLight::leinert1998()?,
-        }
-        .with_extinction(config.zodiacal_extinction());
-        let airglow_continuum = airglow::load_continuum_for_model(airglow_resolved.model)?;
+        let airglow_emission = Arc::new(airglow::AirglowEmission::of(airglow_resolved.model)?);
         let starlight = match config.starlight_product() {
             None => None,
             Some(starlight::StarlightProduct::BundledProductionGaiaDr3) => {
@@ -62,18 +64,18 @@ impl NsbEvaluator {
             }
         };
         Ok(Self {
-            identity: Arc::new(()),
-            zodiacal,
-            airglow_continuum,
-            airglow_resolved,
-            starlight,
-            config,
+            data: Arc::new(EvaluatorData {
+                airglow_emission,
+                airglow_resolved,
+                starlight,
+                config,
+            }),
         })
     }
 
     /// Borrow the evaluator configuration.
     pub fn config(&self) -> &NsbModelConfig {
-        &self.config
+        &self.data.config
     }
 
     /// Describe selected components without performing a time-dependent
@@ -84,97 +86,83 @@ impl NsbEvaluator {
         components: ComponentMask,
     ) -> Result<Vec<NsbComponentDescriptor>> {
         let mut descriptions = Vec::new();
+        let mut describe =
+            |name, metadata| descriptions.push(NsbComponentDescriptor { name, metadata });
         if components.contains(ComponentMask::ZODIACAL) {
-            descriptions.push(NsbComponentDescriptor {
-                name: "zodiacal",
-                metadata: zodiacal_metadata(
-                    self.config.zodiacal_model(),
-                    self.config.zodiacal_extinction(),
-                ),
-            });
+            describe("zodiacal", zodiacal_metadata(self));
         }
         if components.contains(ComponentMask::STARLIGHT) {
-            if self.starlight.is_none() {
+            if self.starlight().is_none() {
                 return Err(NsbError::Unsupported(
                     "starlight component requested but no starlight product is configured".into(),
                 ));
             }
-            descriptions.push(NsbComponentDescriptor {
-                name: "starlight",
-                metadata: starlight_metadata(
-                    self.config.starlight_product(),
-                    self.starlight
-                        .as_ref()
-                        .map(|model| model.map().provenance()),
-                    self.config.starlight_extinction(),
-                    self.config.site_profile(),
-                ),
-            });
+            describe("starlight", starlight_metadata(self));
         }
         if components.contains(ComponentMask::AIRGLOW) {
-            descriptions.push(NsbComponentDescriptor {
-                name: "airglow",
-                metadata: airglow_selection_metadata(
-                    self.airglow_resolved,
-                    self.config.site_profile(),
-                    observer,
-                    self.config.airglow_geometry(),
-                    None,
-                ),
-            });
+            describe("airglow", airglow_metadata(self, observer, None));
         }
         if components.contains(ComponentMask::MOON) {
-            descriptions.push(NsbComponentDescriptor {
-                name: "moon",
-                metadata: moonlight_metadata(
-                    self.config.moonlight_model(),
-                    self.config.site_profile(),
-                    observer,
-                ),
-            });
+            describe("moon", moonlight_metadata(self, observer));
+        }
+        if components.contains(ComponentMask::TWILIGHT) {
+            describe("twilight", twilight_metadata(self, observer));
         }
         Ok(descriptions)
     }
 
     /// Evaluate selected components for one point query.
+    ///
+    /// For many directions at the same place and time, ask [`Self::sky`] once.
     pub fn evaluate(&self, query: &PointQuery) -> Result<NsbResult> {
-        super::validate_geometry(query.observer, query.target)?;
-        crate::time_range::validate_time(query.time)?;
-        let prepared = PreparedPointQuery {
-            observer: query.observer,
-            target: query.target,
-            components: query.components,
-        };
-        point::evaluate(self, &prepared, query.time)
+        self.sky_of(query)?.evaluate(query.target)
     }
 
-    /// Effect of the configured propagation on Starlight seen at `altitude`.
+    /// The sky of a query, once its target is known to be valid.
+    pub(crate) fn sky_of(&self, query: &PointQuery) -> Result<Sky> {
+        super::validate_geometry(query.observer, query.target)?;
+        self.sky(query.observer, query.time, query.components)
+    }
+
+    /// Effect of the configured propagation on Starlight, for any direction.
     ///
     /// Applied to the values of the same configuration with
     /// [`crate::StarlightExtinction::None`], it gives what [`Self::evaluate`]
-    /// reports for that altitude. Use it for images of the whole sky, where the
-    /// altitude of each pixel is already known.
+    /// reports. Use it for images of the whole sky, where the altitude and azimuth
+    /// of each pixel are already known.
     ///
     /// # Errors
-    /// Fails when no Starlight product is configured or `altitude` is not finite.
+    /// Fails when no Starlight product is configured, the map is spectral, the
+    /// observer is not finite, or the time is beyond the UT1 predictions.
     pub fn starlight_propagation(
         &self,
         observer: Observer,
-        altitude: Degrees,
-    ) -> Result<starlight::StarlightPropagation> {
-        if !altitude.is_finite() {
-            return Err(NsbError::OutOfRange("altitude must be finite".into()));
-        }
-        let model = self
-            .starlight
-            .as_ref()
-            .ok_or_else(|| NsbError::Unsupported("no starlight product is configured".into()))?;
-        match self.config.starlight_extinction() {
-            starlight::StarlightExtinction::None => {
-                Ok(starlight::StarlightPropagation::above_atmosphere())
-            }
+        time: Time<UTC>,
+    ) -> Result<starlight::GroundStarlight> {
+        validate_observer(observer)?;
+        crate::time_range::validate_time(time)?;
+        self.check_integrated_starlight()?;
+        let orientation = Orientation::at(observer, time.to::<TT>().to::<JD>());
+        Ok(self.starlight_over(&orientation)?.propagation())
+    }
+
+    /// Starlight over an observer at one instant.
+    pub(super) fn starlight_over(&self, orientation: &Orientation) -> Result<StarlightSky> {
+        let model = self.starlight_model()?;
+        let place = self.starlight_place(*orientation.observer())?;
+        Ok(model.over(place.as_ref(), orientation))
+    }
+
+    /// The air that starlight crosses over a place, unless the map values are wanted.
+    pub(crate) fn starlight_place(
+        &self,
+        observer: Observer,
+    ) -> Result<Option<starlight::StarlightPlace>> {
+        match self.config().starlight_extinction() {
+            starlight::StarlightExtinction::None => Ok(None),
             starlight::StarlightExtinction::SolarShapeFirstOrder => {
-                model.propagation(self.config.site_profile().atmosphere_at(observer), altitude)
+                let atmosphere = self.config().site_profile().atmosphere_at(observer);
+                starlight::StarlightPlace::new(observer, atmosphere).map(Some)
             }
         }
     }
@@ -187,174 +175,110 @@ impl NsbEvaluator {
     /// Starlight of [`Self::integrate_band_components`].
     ///
     /// # Errors
-    /// Fails when the band leaves 300–650 nm, `altitude` is not finite, the
-    /// configured map is spectral or absent, or the configuration does not accept
-    /// an assumed spectrum; see [`NsbModelConfig::with_starlight_spectrum`].
+    /// Fails as [`Self::starlight_propagation`] does, when the band leaves
+    /// 300–650 nm, or when the configuration does not accept an assumed spectrum;
+    /// see [`NsbModelConfig::with_starlight_spectrum`].
     pub fn starlight_band_propagation(
         &self,
         observer: Observer,
-        altitude: Degrees,
+        time: Time<UTC>,
         lower: Nanometers,
         upper: Nanometers,
-    ) -> Result<starlight::StarlightPropagation> {
+    ) -> Result<starlight::GroundStarlight> {
+        validate_observer(observer)?;
+        crate::time_range::validate_time(time)?;
         crate::band::validate_band(lower, upper)?;
-        if !altitude.is_finite() {
-            return Err(NsbError::OutOfRange("altitude must be finite".into()));
-        }
-        let model = self.starlight_with_sub_bands()?;
-        match self.config.starlight_extinction() {
-            starlight::StarlightExtinction::None => {
-                let mut air = starlight::StarlightPropagation::above_atmosphere();
-                air.direct *= starlight::source_fraction(lower, upper)?;
-                Ok(air)
-            }
-            starlight::StarlightExtinction::SolarShapeFirstOrder => model.band_propagation(
-                self.config.site_profile().atmosphere_at(observer),
-                altitude,
-                lower,
-                upper,
-            ),
-        }
+        self.check_starlight_sub_bands()?;
+        let orientation = Orientation::at(observer, time.to::<TT>().to::<JD>());
+        self.starlight_over(&orientation)?
+            .band_propagation([lower, upper])
     }
 
-    /// The Starlight model, when its sub-bands have a declared spectral basis.
-    pub(crate) fn starlight_with_sub_bands(&self) -> Result<&starlight::Starlight> {
+    /// Check that the Starlight map holds one value for the whole band.
+    fn check_integrated_starlight(&self) -> Result<()> {
         let model = self
-            .starlight
-            .as_ref()
+            .starlight()
             .ok_or_else(|| NsbError::Unsupported("no starlight product is configured".into()))?;
         if model.map().is_spectral() {
             return Err(NsbError::Unsupported(
-                "sub-bands of spectral starlight need evaluate_spectral_starlight".into(),
+                "spectral starlight needs evaluate_spectral_starlight".into(),
             ));
         }
-        match self.config.starlight_spectrum() {
-            starlight::StarlightSpectrum::SolarShape => Ok(model),
+        Ok(())
+    }
+
+    /// Check that the sub-bands of Starlight have a declared spectral basis.
+    pub(super) fn check_starlight_sub_bands(&self) -> Result<()> {
+        self.check_integrated_starlight()?;
+        match self.config().starlight_spectrum() {
+            starlight::StarlightSpectrum::SolarShape => Ok(()),
             starlight::StarlightSpectrum::Unknown => Err(NsbError::Unsupported(
                 "the starlight map has no spectrum; accept an assumed one with NsbModelConfig::with_starlight_spectrum".into(),
             )),
         }
     }
 
-    /// Starlight at the ground between two wavelengths.
-    pub(crate) fn evaluate_starlight_band(
-        &self,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-        lower: Nanometers,
-        upper: Nanometers,
-    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
-        let altitude = airglow::target_altitude(time, observer, target);
-        let air = self.starlight_band_propagation(observer, altitude, lower, upper)?;
-        let source = self.starlight_source(target)?.integrated;
-        Ok(source * air.direct.value() + air.scattered)
+    /// Whether both are clones of one evaluator.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.data, &other.data)
     }
 
-    /// Moonlight between two wavelengths.
-    pub(crate) fn evaluate_moonlight_band(
-        &self,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-        lower: Nanometers,
-        upper: Nanometers,
-    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
-        match self.config.moonlight_model() {
-            MoonlightModel::Jones2013Spectral => {
-                moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute_band(time, target, lower, upper)
-            }
-            MoonlightModel::KrisciunasSchaefer1991 => {
-                // Without light there is nothing to divide among wavelengths.
-                let full = self.evaluate_moonlight(observer, time, target)?.integrated;
-                if full.value() == 0.0 {
-                    return Ok(full);
-                }
-                Err(NsbError::Unsupported(
-                    "the Krisciunas & Schaefer moonlight model has no spectrum for a sub-band; use Jones2013Spectral".into(),
-                ))
-            }
+    pub(crate) fn zodiacal(&self) -> ZodiacalLight {
+        ZodiacalLight {
+            model: self.config().zodiacal_model(),
+            extinction: self.config().zodiacal_extinction(),
         }
     }
 
-    pub(crate) fn identity(&self) -> &Arc<()> {
-        &self.identity
-    }
-
-    pub(crate) fn zodiacal(&self) -> &ZodiacalLight {
-        &self.zodiacal
-    }
-
-    pub(crate) fn airglow_continuum(&self) -> &Arc<AirglowContinuum> {
-        &self.airglow_continuum
+    pub(crate) fn airglow_emission(&self) -> &airglow::AirglowEmission {
+        &self.data.airglow_emission
     }
 
     pub(crate) fn airglow_resolved(&self) -> airglow::ResolvedAirglowSelection {
-        self.airglow_resolved
+        self.data.airglow_resolved
     }
 
     pub(crate) fn starlight(&self) -> Option<&starlight::Starlight> {
-        self.starlight.as_ref()
+        self.data.starlight.as_ref()
     }
 
-    pub(crate) fn model_config(&self) -> &NsbModelConfig {
-        &self.config
+    /// The air above a place, in the atmosphere of the site profile.
+    pub(crate) fn air_column(&self, observer: Observer) -> Result<Arc<AirColumn>> {
+        AirColumn::shared(self.config().site_profile().atmosphere_at(observer))
     }
 
-    pub(crate) fn evaluate_airglow_resolved(
+    /// The configured airglow model at one place, through the air above it.
+    pub(crate) fn airglow_at(&self, observer: Observer, air: &Arc<AirColumn>) -> airglow::Airglow {
+        let site = self.config().site_profile();
+        airglow::Airglow::new(
+            observer,
+            Arc::clone(&self.data.airglow_emission),
+            Arc::clone(air),
+        )
+        .with_geometry(self.config().airglow_geometry().clone())
+        .with_scale(site.airglow_scale())
+        .with_calibration(site.airglow_profile.clone())
+    }
+
+    /// Starlight that reaches an observer from a direction with a known map value.
+    pub(crate) fn integrated_starlight(
         &self,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-    ) -> Result<(
-        airglow::AirglowOutputs,
-        crate::solar_activity::ResolvedSolarActivity,
-    )> {
-        let solar = crate::solar_activity::resolve_f107(time, self.config.solar_activity())?;
-        let profile = self.config.site_profile().resolve(observer);
-        let outputs =
-            airglow::Airglow::with_shared_continuum(observer, Arc::clone(&self.airglow_continuum))
-                .with_atmosphere(profile.atmosphere)
-                .with_geometry(self.config.airglow_geometry().clone())
-                .with_solar_radio_flux(solar.value)
-                .with_scale(profile.airglow.scale)
-                .with_calibration(self.config.site_profile().airglow_profile.clone())
-                .compute(time, target)?;
-        Ok((outputs, solar))
-    }
-
-    /// Starlight that reaches the observer from a resolved target.
-    pub(crate) fn evaluate_starlight(
-        &self,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-    ) -> Result<starlight::StarlightOutputs> {
-        self.starlight_at_ground(self.starlight_source(target)?, observer, time, target)
-    }
-
-    /// Apply the configured propagation to a [`Self::starlight_source`] value.
-    pub(crate) fn starlight_at_ground(
-        &self,
-        source: starlight::StarlightOutputs,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-    ) -> Result<starlight::StarlightOutputs> {
-        match (self.config.starlight_extinction(), &self.starlight) {
-            (starlight::StarlightExtinction::SolarShapeFirstOrder, Some(model)) => model.at_ground(
-                source,
-                self.config.site_profile().atmosphere_at(observer),
-                airglow::target_altitude(time, observer, target),
-            ),
-            _ => Ok(source),
-        }
+        source: PhotonsPerSquareCentimeterNanosecondSteradian,
+        place: &starlight::StarlightPlace,
+        orientation: &Orientation,
+        direction: HorizontalTarget,
+    ) -> Result<PhotonsPerSquareCentimeterNanosecondSteradian> {
+        let model = self.starlight_model()?;
+        Ok(model.integrated_at_ground(source, place, orientation, direction))
     }
 
     /// Map value above the atmosphere. It does not depend on place or time.
     pub(crate) fn starlight_source(&self, target: Target) -> Result<starlight::StarlightOutputs> {
-        let model = self.starlight.as_ref().ok_or_else(|| {
+        self.starlight_model()?.compute(target)
+    }
+
+    fn starlight_model(&self) -> Result<&starlight::Starlight> {
+        self.starlight().ok_or_else(|| {
             NsbError::Unsupported(
                 concat!(
                     "starlight component requested but no starlight product is configured; ",
@@ -364,45 +288,7 @@ impl NsbEvaluator {
                 )
                 .to_string(),
             )
-        })?;
-        model.compute(target)
-    }
-
-    pub(crate) fn evaluate_moonlight_with_sky(
-        &self,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-        sky: &moonlight::MoonlightSky,
-    ) -> Result<moonlight::MoonOutputs> {
-        match self.config.moonlight_model() {
-            MoonlightModel::KrisciunasSchaefer1991 => {
-                moonlight::KrisciunasSchaefer1991::published_reference(observer)
-                    .compute_with_sky(time, target, sky)
-            }
-            MoonlightModel::Jones2013Spectral => {
-                moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute_with_sky(time, target, sky)
-            }
-        }
-    }
-
-    pub(crate) fn evaluate_moonlight(
-        &self,
-        observer: Observer,
-        time: Time<UTC>,
-        target: Target,
-    ) -> Result<moonlight::MoonOutputs> {
-        match self.config.moonlight_model() {
-            MoonlightModel::KrisciunasSchaefer1991 => {
-                moonlight::KrisciunasSchaefer1991::published_reference(observer)
-                    .compute(time, target)
-            }
-            MoonlightModel::Jones2013Spectral => {
-                moonlight::Jones2013Spectral::for_site_profile(observer, self.config.site_profile())
-                    .compute(time, target)
-            }
-        }
+        })
     }
 }
 
@@ -509,7 +395,9 @@ mod tests {
             "solar_flux_evidence_range_sfu 67 166",
             "solar_flux_evidence_range_sfu 80 180",
         );
-        evaluator.airglow_continuum = Arc::new(source.parse().unwrap());
+        let data = Arc::get_mut(&mut evaluator.data).expect("no clone was made");
+        let emission = Arc::get_mut(&mut data.airglow_emission).expect("no sky was made");
+        emission.continuum = source.parse().unwrap();
         let time = Time::<UTC>::from_chrono("2023-09-04T01:48:00Z".parse().unwrap());
         let query = PointQuery::new(
             paranal(),

@@ -1,22 +1,41 @@
-# Pre-0.1.0 schema reset and checksum migration
+# Regenerated Starlight files
 
-All active NSB-owned formats start at v1. Candidate-v5, merge-report-v5,
-runtime CSV v2 and runtime manifest v2 (including numeric `schema_version`)
-are reset together. The merge report and nested scientific-policy format
-versions also start at 1. Scientific model identities, inputs, thresholds,
-source releases and dependency versions are unchanged. Active review inventories
-and bundles are consolidated to v1. Unsupported-version examples in negative
-tests remain deliberately unsupported.
+The numbers of the Starlight map have not changed since it was frozen for #207. Its
+files were regenerated twice because their descriptive text changed. New checksums
+need a new decision from the maintainer each time.
 
-The checksum-pinned prior approval snapshots, original rights assessment,
-previous decision and preregistration remain byte-for-byte in
-[pre-reset approval history](approval-history/pre-v1-reset/).
-Other historical notices, validation records and CI evidence can be retrieved
-from [the pre-reset Git revision](https://github.com/VPRamon/NSB/tree/3b3a59ca33e1396d6cf879226efc5cb232cd315e),
-without duplicating them in the current tree. Historical records retain their
-original identifiers and SHA-256 hashes; they are not current product references.
+## December 2026: provenance text and scope of the approval
 
-## Exact artifact identities
+- The map and its sidecar identify their external comparison only by its validation
+  run.
+- The approval covers only Starlight. It pins the Starlight entries of
+  `crates/nsb/data/manifest.toml` instead of the whole registry, and
+  `crates/nsb/STARLIGHT_DATA_NOTICES.md` instead of the notices of every component.
+  New data for another component no longer need a new Starlight approval. The rights
+  documents no longer describe the data of the other components.
+- The evidence of the earlier approvals moved out of this repository. See
+  [Earlier approvals](#earlier-approvals).
+
+| File in `crates/nsb/data/` | Before | Now |
+|---|---|---|
+| `starlight_nside128.release.csv` | `d649def4ca3c36036177f35816f3defc57e365d3f341c22a4f0dbf79051367e8` | `2c88ec210e9e40537ea99a969945329ee2841eb9586249d8bf13d7fda7a92606` |
+| `starlight_nside128.manifest.toml` | `9cd78ea9c0729fdc5c694aef2fccbc7c2dd7c01c8fa0ed0a079c4dc49b97a67d` | `fba3b2a17f1acce985f408dbd8dc602851eaf31263acc92512954e784bfec80a` |
+| `starlight_nside128.compact.release.bin` | `11479bd0b6838d06df884b76dd74575bbc42d424ec85defecf847257c0f64d7f` | `f460fe310d3abb5b12f176429a003017bfaff882a2f2959e6cf6f0c92f6664ef` |
+| `starlight_nside128.compact.manifest.toml` | `1fdaa3536520f74dd88a1ade37419234667de1cbb978b4539b4b8988b28a0cb8` | `228a3af3e5e5f854260a857b7aebdc324f44d6c4249379a4af405448b2c1a3f4` |
+
+The candidate map and the merge report are the same files as before.
+
+All 196,608 rows of the CSV and all 786,432 values of the binary are identical, bit
+for bit. The only header line that differs is `independent_comparison`. A script that
+uses no NSB code read both versions and found the same values in the CSV and in the
+binary.
+
+The external comparison was not run again. It evaluated the same numbers.
+
+## October 2026: first public schema
+
+All NSB formats restarted at version 1 before the first public release. Only format
+identifiers, checksums and their references changed.
 
 | Artifact in `crates/nsb/data/` | Original SHA-256 | Regenerated SHA-256 |
 |---|---|---|
@@ -27,9 +46,12 @@ original identifiers and SHA-256 hashes; they are not current product references
 | `starlight_nside128.compact.release.bin` | `ffd4642ca95a4efdc0e4b512838d7130fca11952a4f023d66a1ca8553a702784` | `11479bd0b6838d06df884b76dd74575bbc42d424ec85defecf847257c0f64d7f` |
 | `starlight_nside128.compact.manifest.toml` | `b1b528ed6afe3fbc9f515efe66e0c0120b0bb90398d7eb91e0b175cf5f43681b` | `1fdaa3536520f74dd88a1ade37419234667de1cbb978b4539b4b8988b28a0cb8` |
 
-## Reproduction and equivalence
+The merge report changed only its format identifiers and the checksum of the map.
 
-Use the existing command twice, once for CSV and once for compact binary:
+## Reproduction
+
+Run the staging command once for the CSV and once for the binary. It needs no
+approval and changes no registry:
 
 ```bash
 cargo run --locked -p nsb-data-tools --bin nsb-data -- dataset starlight stage-runtime \
@@ -44,48 +66,28 @@ cargo run --locked -p nsb-data-tools --bin nsb-data -- dataset starlight stage-r
   --output-sidecar crates/nsb/data/starlight_nside128.compact.manifest.toml
 ```
 
-Both transports and sidecars were regenerated a second time into temporary
-files and compared byte-for-byte. The candidate and packed CSV retain all
-196,608 scientific rows byte-for-byte. The compact binary retains all four
-f64 fields for all 196,608 pixels byte-for-byte; only its provenance header,
-header length and internal SHA-256 change. Its internal digest verifies.
-The merge report changes only format identifiers/numeric schema versions
-and the canonical-map checksum; scientific values, model and input metadata
-are identical. Validation manifests include updated hashes and byte counts.
+`cargo test -p nsb-data-tools compact_runtime_matches --locked` repeats the
+comparison between the CSV and the binary.
 
-## Renewed authorization and evidence status
+## What these changes do not claim
 
-- `redistribution-review-decision-v1.json`: the previous
-  `approved_with_conditions` decision authorized the original exact hashes,
-  inventory and bundle. The active decision is now **`approved_with_conditions`** after the
-  maintainer expressly approved the regenerated v1 bytes on 2026-10-14,
-  considering the scientific content unchanged. The new decision records its
-  own reviewer, acceptance time, exact regenerated artifact pins and
-  unchanged noncommercial/source restrictions. The original identity, timestamp, restrictions and acceptance remain
-  intact in the archive. The active decision now authorizes the new candidate/report,
-  inventory/bundle, compact pair and specifically listed publication channels.
-  This does not itself claim registry or GitHub Release publication.
-- `approval-inventory-v1.toml`, the current artifact inventory and
-  `review-bundle-v1.toml`: regenerated and checksum-pinned technical review
-  inputs; human authorization lives only in the active decision. Original documentary revisions remain archived with their former hashes.
-- `release-candidate-gates-v1.json`: its recorded hosted CI run evaluated the
-  former revision. Updated metadata does not establish a new hosted run;
-  execute the existing CI gates on this PR's new head before release.
-- `issue-207-external-cross-validation-v1.json`, combined-band validation,
-  full-sky evidence and literature-validation outputs: their numerical results
-  are retained because every scientific value is unchanged. External run IDs,
-  commits and external result hashes remain original. Updated product pins
-  are a documented format-only carry-forward, not a claim of rerunning the
-  external validator. Renew checksum-bound validation evidence before release.
-- The assessment retains the original authorization evidence and distinguishes
-  the newly recorded v1 maintainer acceptance. Updated notices retain source
-  terms, exclusions and noncommercial restrictions; this does not create an
-  upstream licence or independent legal opinion.
+- `release-candidate-gates-v1.json`, `combined-300-650-validation.json` and
+  `issue-207-external-cross-validation-v1.json` record runs on the files of that
+  time. Their numbers still apply because the map has the same values. No new run is
+  claimed.
+- Approval of a checksum does not mean that the file was published.
+- The approval is a project decision. It is not a licence from the owners of the
+  source data.
 
-The embedded registry and four-component runtime defaults remain configured
-for scientific equivalence checks. The renewed decision authorizes the exact
-new bytes within its source-specific restrictions, but does not claim that any
-registries were published. Existing promotion/release admission must continue
-to reject pending, unsigned or tampered decisions and maintain its tests;
-do not weaken or skip those safeguards.
-No new version-specific tests, scripts or workflow gates are introduced.
+## Earlier approvals
+
+The maintainer approved the original files on 2026-10-14 at 19:50:19 UTC and the files
+of the first public schema the same day at 21:17:15 UTC, with the same conditions. Both
+decisions, with their inventories, review bundles and assessments, are unchanged in the
+private repository `VPRamon/nsb-validation`, in `evidence/nsb-starlight-approvals/`.
+Its `SHA256SUMS` file has the SHA-256
+`c1c6ff24700cfa1df5173a21cf50693b3ed4dfeecaf3d7effa94f30e02d5cc8a`.
+The same files are in this repository at commit
+`96da7bc0c70c2391c5e05fe36bd9fb3db83a663f`.
+
+They authorize only the files that they name.

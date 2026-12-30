@@ -52,7 +52,8 @@ impl BoundOutcome {
 /// Only two proofs are currently admitted:
 /// - cached constant Starlight is exactly the same scalar added by
 ///   evaluate_integrated (equatorial targets without propagation only);
-/// - the prepared evaluator skips Moonlight outside its closed visibility set.
+/// - there is no Moonlight while the Moon is down. The search for its rises and sets
+///   loses none that lasts a millisecond.
 ///
 /// Dynamic (horizontal) Starlight has no whole-interval constant certificate:
 /// HEALPix nearest-pixel jumps make a smooth enclosure invalid, and adaptive
@@ -60,8 +61,8 @@ impl BoundOutcome {
 /// [`BoundOutcome::Unsupported`] rather than a false enclosure.
 ///
 /// No interpolation, geometry, sum rounding, or new physical assumptions are
-/// involved. This certifies the prepared planning signal, conditional on the
-/// existing Siderust visibility partitions, not independently the true sky.
+/// involved. This certifies the prepared planning signal, not independently the
+/// true sky.
 /// Airglow still validates inputs outside night, so it cannot use a zero shortcut.
 pub(super) fn prepared_bounds(
     prepared: &PreparedThresholdQuery,
@@ -73,10 +74,10 @@ pub(super) fn prepared_bounds(
     }
     if matches!(
         prepared.starlight,
-        PreparedStarlight::Propagated(_) | PreparedStarlight::Dynamic
+        PreparedStarlight::Propagated { .. } | PreparedStarlight::Dynamic { .. }
     ) {
-        // Propagated Starlight follows the target altitude; horizontal
-        // Starlight also varies with Earth rotation and HEALPix pixels.
+        // Propagated Starlight follows the target altitude and the sky above it;
+        // horizontal Starlight also varies with Earth rotation and HEALPix pixels.
         // Do not manufacture a constant-target certificate.
         return Ok(BoundOutcome::Unsupported);
     }
@@ -84,7 +85,7 @@ pub(super) fn prepared_bounds(
         let Some(visible) = &prepared.moon_visible_periods else {
             return Ok(BoundOutcome::Unsupported);
         };
-        // Touching a boundary is an overlap: contains_time is inclusive.
+        // Touching a boundary is an overlap: it is known to some microseconds.
         if visible
             .iter()
             .any(|p| p.start <= window.start && window.end <= p.end)
@@ -102,8 +103,8 @@ pub(super) fn prepared_bounds(
     let value = match prepared.starlight {
         PreparedStarlight::Constant(value) => value,
         PreparedStarlight::Disabled
-        | PreparedStarlight::Propagated(_)
-        | PreparedStarlight::Dynamic => Radiance::new(0.0),
+        | PreparedStarlight::Propagated { .. }
+        | PreparedStarlight::Dynamic { .. } => Radiance::new(0.0),
     };
     Ok(BoundOutcome::enclosure(RadianceBounds::constant(value)?))
 }

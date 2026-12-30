@@ -1,8 +1,6 @@
-> Current reset state: the maintainer has explicitly approved the regenerated
-> Starlight v1 artifacts with conditions and exact checksum pins in the active
-> decision. Original approvals and external/CI evidence remain preserved under
-> `approval-history/pre-v1-reset/`. See [schema-reset-v1.md](schema-reset-v1.md):
-> historical test runs relate to the pre-reset bytes, not to new executions.
+> The [regeneration record](schema-reset-v1.md) lists how these files changed since
+> the map was frozen, what stayed identical, and where the earlier approvals are.
+> The recorded test and validation runs used the files of their time.
 
 # Starlight release-candidate bundle and promotion mechanism (#102)
 
@@ -19,7 +17,7 @@ issue #103 and is not approved by this bundle.
 | File | Role |
 |---|---|
 | `release-candidate-v1.toml` | Frozen candidate identity, deterministic RFC3339 generation timestamp, checksum pin for the canonical merge report, complete bright-star provenance copied from that report, technical status, external-validation pin, and runtime identities. |
-| `redistribution-review-decision-v1.json` | The current maintainer approval of exact v1 hashes and approved distribution channels, with conditions. |
+| `redistribution-review-decision-v1.json` | The maintainer's decision on exact hashes and distribution channels, with conditions. It alone states whether they are approved. |
 | `runtime-assets-v1.toml` | Deterministic packed runtime map and schema-v1 provenance sidecar identities. |
 | `review-bundle-v1.toml` | Immutable release evidence pinned by the redistribution decision. |
 
@@ -65,8 +63,8 @@ Promotion fails closed unless all of the following agree:
    generation timestamp, exact canonical bright-star provenance, and repository
    registry entry.
 2. The technical validation and a real frozen green GitHub Actions run.
-3. The checksum-pinned external validation using the registered validator and
-   `nsb2` reference commits.
+3. The checksum-pinned external validation, with the registered validator commit
+   and reference map.
 4. The deterministic runtime map and schema-v1 sidecar checksums.
 5. The immutable review bundle and an authorized redistribution decision with
    reviewer identity, timestamp, candidate pin, inventory pin, and structured
@@ -133,7 +131,7 @@ cargo test -p nsb-data-tools compact_runtime_matches --locked -- --nocapture
 
 `runtime-assets-v1.toml` now pins these compact bytes in `[compact]`; it remains
 inside the human decision's checksum-pinned review bundle. The compact files
-are now conditionally approved, production-registered and committed. The
+are production-registered and committed. The
 existing `promote --apply` command reproduces the
 frozen CSV and sidecar, verifies their existing pins and every prior scientific
 and legal gate, converts them, verifies compact pins, and installs/registers
@@ -205,7 +203,7 @@ of unrelated workspace packages. The binary encoding itself is deterministic.
 ### Historical preregistration recovery
 
 The original preregistration recovered for #226 is preserved byte-for-byte in
-`approval-history/pre-v1-reset/validation/results/frozen-preregistration-v1.toml`.
+the [archive of earlier approvals](schema-reset-v1.md#earlier-approvals).
 The active `validation/results/frozen-preregistration-v1.toml` now uses the v1
 candidate identifier. All numerical tolerances, references and regions are
 unchanged; the validation artifact manifest records the regenerated hash and
@@ -232,11 +230,12 @@ The sole authoritative decision remains
 leaves reviewer name/role/time null and therefore cannot authorize promotion.
 It is derived from the evidence and deliberately not included in the bundle
 that its own fields reference, avoiding a hash cycle. Never automatically copy
-it over the actual authoritative decision. For the previous hashes, the maintainer expressly accepted
-the documented purpose, scope, source conditions, XHIP map-only interpretation
-and independent embedded-data finding. V2 is the explicit documentary correction
-of stale notices; the original v1 evidence and decision are preserved unchanged
-in the [amendment history](approval-history/notice-amendment-v2.md).
+it over the actual authoritative decision. To sign, the maintainer copies the
+template to the decision file, fills in the three reviewer fields and replaces the
+notes with their own. The maintainer expressly accepted the documented purpose,
+scope, source conditions, XHIP map-only interpretation and independent
+embedded-data finding in October 2026. Those decisions are
+[archived unchanged](schema-reset-v1.md#earlier-approvals).
 
 | Stage | Immutable approval inventory | Current publication inventory |
 |---|---|---|
@@ -245,19 +244,21 @@ in the [amendment history](approval-history/notice-amendment-v2.md).
 | Production registered | Same approved bytes and bundle/decision pins | `production_registered`, actual channels empty; updated registry digest |
 | Published | Same approved bytes and decision | `published`, `distributed = true`, only actual channels in `channels` |
 
-`licensing/approval-inventory-v1.toml` is the regenerated, now approved immutable
+`licensing/approval-inventory-v1.toml` is the immutable
 review snapshot pinned by the release candidate, review bundle and decision. `artifact-inventory-v1.toml`
 is the current state and is **not** an input to that checksum cycle. Initially
 both inventories describe the same assets. Promotion derives the current state
 from the snapshot; only the two compact lifecycle/current-channel fields and
-the deterministic production-registry digest may change. Source licences,
+the digest of the Starlight registry entries may change. Source licences,
 notices, planned channels and scientific identities remain exactly as approved.
 Both validators require SHA-256 for **every distributed artifact**, including
 the real external-manifest documentation file. The bundle pins that file too.
 
-The baseline registry digest in the approval snapshot is verified after removing
-only the two deterministic production entries. Repeat promotion checks all
-registry fields, installed bytes and the current inventory before writing;
+The registry digest in the approval snapshot covers the Starlight entries of
+`crates/nsb/data/manifest.toml`, without the two deterministic production entries.
+Entries of other components are outside this approval; the asset-registry test and
+the package checks verify them. Repeat promotion checks all Starlight registry
+fields, installed bytes and the current inventory before writing;
 partial, tampered or unauthorized states fail closed. Approved conditions and
 all nested bundle evidence are verified for both approval dispositions.
 Registration itself is not represented as publication. Recording actual channels

@@ -19,10 +19,6 @@ pub const REQUIRED_RUNTIME_ASSETS: &[(&str, &str)] = &[
     ("airglow_palace_v1.dat", "nsb-airglow-palace-continuum-v1"),
     ("f107_store.json", "nsb-f107-store-v1"),
     ("moonlight_mie_nsb_v1.dat", "nsb-moonlight-mie-phase-v1"),
-    (
-        "moonlight_multiscatter_nsb_v1.dat",
-        "nsb-moonlight-multiscatter-v1",
-    ),
     ("solar_spectrum.dat", "wavelength-nm_irradiance-w-m2-nm-v1"),
 ];
 

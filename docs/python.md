@@ -25,7 +25,9 @@ The distribution declares `siderust>=0.6.0,<0.7` and `tempoch>=0.5.0,<0.6`
 as runtime dependencies, so pip installs the matching canonical upstream
 packages. NSB's Rust crate and Python distribution share the same NSB release
 version; upstream Siderust and Tempoch use their own versions. See
-[Siderust compatibility](specifications/siderust-compatibility.md).
+[Siderust compatibility](specifications/siderust-compatibility.md). The
+[maps of the sky](#maps-of-the-sky) are NumPy arrays.
+
 ## Ownership boundary
 
 NSB owns the Python API for model configuration, component selection, NSB evaluation, result/component metadata, threshold planning, and reusable planning contexts.
@@ -88,7 +90,7 @@ evaluator = nsb.NsbEvaluator(config)
 
 query = nsb.PointQuery(
     ctao_south,
-    datetime(2026, 9, 27, 22, 0, tzinfo=timezone.utc),
+    datetime(2026, 9, 28, 1, 0, tzinfo=timezone.utc),
     sgr_a_star,
 )
 result = evaluator.evaluate(query)
@@ -111,15 +113,43 @@ contribution change with time. `ThresholdQuery` accepts the same horizontal
 target. Adaptive discovery is not a mathematical certificate; certified search
 rejects unsupported dynamic Starlight certificates.
 
+### Maps of the sky
+
+The Sun, the Moon, the solar activity and the air are the same for all the directions of
+one place and instant. `evaluator.sky` finds them once, in about 0.3 ms. Each direction of
+that sky then takes some microseconds, with the same result as a point evaluation:
+
+```python
+import numpy as np
+
+sky = evaluator.sky(ctao_south, query.time)
+print(sky.radiance(horizontal))  # one number; sky.evaluate(horizontal) has the components
+
+altitude = np.arange(31.0, 90.0, 2.0)
+azimuth = np.arange(0.0, 360.0, 5.0)
+radiance = sky.radiance_horizontal(altitude[:, None], azimuth)  # 30 rows, 72 columns
+row, column = np.unravel_index(np.nanargmin(radiance), radiance.shape)
+print(f"darkest at altitude {altitude[row]}°, azimuth {azimuth[column]}°")
+```
+
+`radiance_horizontal` and `radiance_icrs` take arrays in degrees, broadcast them as NumPy
+does and use all the threads of the processor. A million directions take about one second
+with eight. The result is NaN where a selected component has no value, such as below the
+altitude of 30° where the default airglow model ends; `sky.evaluate` of that direction
+raises the reason. Add `band_nm=(400.0, 500.0)` for the light between two wavelengths. For a
+map of one component, select it: `components=nsb.ComponentMask.MOON` in `evaluator.sky`.
+
+### The atmosphere of a site
+
 `SiteProfile` describes the atmosphere of a site. `SiteProfile.GENERIC_CLEAR_SKY` is the
 default, and `CTA_NORTH` and `CTA_SOUTH` are planning presets. For your own site, give
-the pressure and the aerosol:
+the pressure, the aerosol or both. The default follows from the height of the observer:
 
 ```python
 profile = nsb.SiteProfile(
     "my-observatory-clear",
     provenance="Barometer and sun photometer of the site, clear nights of 2025.",
-    surface_pressure_hpa=920.0,  # without it: from the height of the observer
+    surface_pressure_hpa=920.0,
     aerosol_optical_depth=0.12,
     aerosol_wavelength_nm=550.0,
     angstrom_exponent=1.3,
@@ -149,6 +179,7 @@ query = nsb.ThresholdQuery(
     datetime(2026, 9, 28, 4, 0, tzinfo=timezone.utc),
     max_nsb_photons_cm2_ns_sr,
     components=nsb.ComponentMask.ZODIACAL | nsb.ComponentMask.AIRGLOW,
+    target_altitude_floor_deg=30.0,  # the default airglow model ends there
 )
 
 context = evaluator.prepare_site_window_context(query)
@@ -176,6 +207,34 @@ Numerical ambiguity or resource exhaustion raises an error without a partial
 schedule. Adaptive discovery is empirical under documented model-resolution
 assumptions; it does not certify every unvisited instant. The strict certified
 methods continue to require sound interval enclosures.
+
+### A list of targets
+
+One context serves all the queries that differ only in the target, its lowest altitude or
+the limit. The searches release the interpreter, so a pool of threads runs them together:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+targets = {"Sgr A*": sgr_a_star, "NGC 253": ICRS(ra_deg=11.888, dec_deg=-25.288)}
+night = [datetime(2026, 9, day, 16, 0, tzinfo=timezone.utc) for day in (12, 13)]
+queries = [
+    nsb.ThresholdQuery(ctao_south, target, *night, 0.3, target_altitude_floor_deg=30.0)
+    for target in targets.values()
+]
+context = evaluator.prepare_site_window_context(queries[0])
+
+
+def search(query):
+    return evaluator.periods_below_threshold_with_context(context, query)
+
+
+with ThreadPoolExecutor() as pool:
+    for name, schedule in zip(targets, pool.map(search, queries)):
+        print(name, schedule.periods)
+```
+
+A year of 100 targets takes less than four seconds with eight threads.
 
 ## Time boundary
 
@@ -205,7 +264,7 @@ Evaluator construction, point evaluation, and planning operations detach from th
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install -U pip "maturin>=1.9,<2" pytest
-python -m pip install "siderust>=0.6.0,<0.7" "tempoch>=0.5.0,<0.6"
+python -m pip install "numpy>=1.22,<3" "siderust>=0.6.0,<0.7" "tempoch>=0.5.0,<0.6"
 maturin develop --locked
 python -m pytest python/tests
 ```

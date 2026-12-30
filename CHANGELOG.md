@@ -11,11 +11,33 @@ tag-triggered publication workflow succeeds.
   now goes through the atmosphere before it is added to the other components.
   Earlier versions added the top-of-atmosphere map value at every altitude, even
   below the horizon. For average Paranal conditions the sky-average contribution
-  is about 10 % lower at the zenith and 19 % lower at 60° from it. The new model
+  is about 10 % lower at the zenith and 19 % lower at 60° from it. The light that the
+  air scatters comes from the stars above the observer at that instant. The new model
   assumes a solar spectral shape and has no observational validation, so the
   default Starlight component is now labelled `generic-clear-sky`.
   `StarlightExtinction::None`, `--starlight-extinction none` or
   `nsb.StarlightExtinction.NONE` restore the previous values exactly.
+- The solar spectrum is now a measured one, the CALSPEC reference of the Space
+  Telescope Science Institute (CC BY 4.0). It was the curve of a black body at 5772 K,
+  with about 28 % too many photons below 400 nm and 5 to 11 % too few above.
+  Zodiacal light falls by 4.7 % and moonlight by 1.9 %, starlight rises by about 1 %,
+  and a dark sky is about 1 % fainter (#164).
+- The default lunar model now calculates repeated scattering for the site and uses
+  the aerosol single-scattering albedo instead of an empirical multiplier. The
+  percentages below for aerosol changes describe the isolated profile change.
+  The offline Moonlight pipeline now builds only the Mie phase grid (#318).
+- The aerosol of the atmosphere comes from published measurements. It had an optical depth
+  of 0.05 at 550 nm at every place, 1.8 times the published value for Paranal. By default
+  it is now the clean continental aerosol of Hess et al. (1998) above the height of the
+  site: 0.064 at sea level and 0.018 at 2,000 m. The CTAO presets have the pressure of the
+  site and the aerosol measured at Paranal and at La Palma. With them moonlight falls by
+  11 to 12 % and a dark sky changes by less than 0.2 %. With the default, moonlight falls
+  by 22 % at 2,600 m and by 26 % at 4,200 m, and rises by 4 % at sea level (#38).
+- The zodiacal light goes through the air and the aerosol of the site profile. It went
+  through those of Paranal at every place. It falls by 2.6 % at sea level and rises by
+  1.3 % at 4,200 m (#38).
+- The aerosol of a site profile is optional, like its pressure, in the TOML file, in
+  `SiteProfile::custom` and in `nsb.SiteProfile(…)`.
 - Airglow no longer fails when solar activity is high. The linear PALACE fit of the
   red oxygen lines turns negative above 188 sfu in some months and hours; those
   lines now count as zero. In November and December 2024 the default evaluation
@@ -27,6 +49,32 @@ tag-triggered publication workflow succeeds.
   end of a night at high latitudes or near the 180° meridian. Airglow was then added
   in daylight or left out at night: 26 of 24,000 random evaluations, 24 of them
   above 48° of latitude. No other radiance changes.
+- Airglow lasts until the Sun is 10° below the horizon, where the PALACE climatologies
+  start, and not until 18°. A point between the two limits had none. Searches with the
+  Sun below −18°, the default, give the same periods (#159).
+- Airglow says why it is zero (#151). By day its outcome is the new
+  `outside-model-domain`: NSB adds nothing, but the sky is not dark. It was
+  `physical-zero`. A target at or below the horizon has no airglow, like the other
+  components, with the new reason `target-below-horizon`. The continuum-only model gave it
+  the airglow of the horizon. Sub-bands have an outcome too, and a direction outside a
+  vertical profile is an error also by day.
+- Window searches with zodiacal light or moonlight are faster. With the default
+  components, one year of 40 targets takes 13.4 s instead of 20.1 s on 8 cores, and one
+  night of one target 7 ms instead of 25 ms on one. The Sun and the Moon come from
+  polynomials that repeat their series within the rounding of the series. The start and
+  the end of a period move by less than 0.1 s.
+- An evaluation finds the direction of its target once, not once for every component.
+  One year of 40 targets takes 10.6 s instead of 13.5 s on 8 cores. The starlight that
+  the air scatters now follows the precession of the equinoxes, which changes starlight
+  by less than 0.05 % and moves the edges of a period by less than 4 s.
+- Preparing a search of one year takes 0.1 s instead of 1.3 s, because the rises and sets
+  come from the polynomials too. One year of 40 targets takes 8.3 s instead of 10.6 s.
+- Zodiacal light, airglow and moonlight no longer compute the optical depths of the air
+  again for every evaluation. One year of 40 targets takes 1.4 s instead of 8.3 s on
+  8 cores, with the same periods. Radiances change by rounding only (#153).
+- Creating the first evaluator of a program takes 23 ms instead of 78 ms. The checksum of
+  the star map is computed twice instead of three times, with the SHA instructions of the
+  processor where it has them.
 - Certified window search no longer supports default Starlight, which now varies
   with altitude. It still supports `StarlightExtinction::None`.
 - The observational notebook compares NSB with measured spectra and with a
@@ -35,31 +83,65 @@ tag-triggered publication workflow succeeds.
 - An airglow calibration file stays valid while its replayed fit agrees with it
   within a thousandth of the uncertainty. The limit was 10⁻¹² of each value, so any
   correction of the model, however small, would have asked for a new fit.
+- In Rust, an airglow calibration file that cannot be used is a `NsbError::DataParse`. It
+  was an `OutOfRange`, like a query outside a calibration. The CLI names the file, and
+  does not accept `--site-profile` together with `--airglow-calibration`, which replaced
+  it without saying so.
+- The Starlight map files have new checksums because their provenance text changed.
+  All 786,432 radiances and uncertainties are identical. The redistribution
+  approval now covers only the Starlight files. Their notices moved to
+  `STARLIGHT_DATA_NOTICES.md` in the crate and the wheels.
 - `nsb.SiteProfile` is a class with the same three constants, not an enumeration.
   `config.site_profile` works for every profile. It was an error after
   `with_airglow_calibration_toml`.
+- Airglow from January 1961 to July 2023 uses the solar flux (F10.7) observed in
+  each month. It used a fixed 129.2 sfu, which is 43 sfu away from the observed
+  month in half of them. Later dates keep their values. The bundled store has a new
+  snapshot identifier and checksum, and F10.7 stores now need dates written with ten
+  characters, such as `2001-09-01`.
 
 ### Added
 
 - `StarlightExtinction`, with a builder and getter on `NsbModelConfig`, a CLI
   option, a `starlight_extinction` field in the JSON model audit, a Python enum
   and a choice in `nsb-gui`.
-- `NsbEvaluator::starlight_propagation`, the direct and scattered factors at one
-  altitude for whole-sky images.
+- `NsbEvaluator::sky`, the night sky over one place at one instant. Its `Sky` gives the
+  radiance, the components or a sub-band of any direction, exactly as separate
+  evaluations do, in 5 to 15 µs instead of 0.34 ms. Threads can share it (#152).
+  An `NsbEvaluator` can be cloned, and its clones share the model data.
+- `nsb.Sky` in Python, from `evaluator.sky`. Its `radiance_horizontal` and
+  `radiance_icrs` take NumPy arrays and use all the threads: a million directions take
+  about one second with eight. NumPy is a new dependency of `nsb-py`.
+- `TargetDirection::resolve_horizontal`, the altitude and azimuth where the sky models
+  see a target.
+- `NsbEvaluator::starlight_propagation`, the direct and scattered starlight of one
+  place and instant in any direction, for whole-sky images.
 - Sub-bands of moonlight in `NsbEvaluator::integrate_band` and
   `integrate_band_components`, with the Jones et al. (2013) model. A Moon above
   the horizon was an error before.
 - `StarlightSpectrum`, in Rust and Python. `SolarShape` allows sub-bands of
   integrated Starlight maps under an assumed solar colour, which can be wrong by a
-  factor of two in a narrow band. The default keeps them an error.
-  `NsbEvaluator::starlight_band_propagation` gives their factors at one altitude.
+  factor of three in a narrow band. The default keeps them an error.
+  `NsbEvaluator::starlight_band_propagation` gives their direct and scattered light.
 - `multiple_scattering_views`, `projected_starlight_multiple_scattering_views` and
   `NsbEvaluator::evaluate_spectral_starlight_views` compute multiple scattering in
   many directions with one solve. 256 directions take about twice as long as one,
   and each result is the same as in its own call (#192).
+- `ZodiacalExtinction::DirectRayleighMie`, `--zodiacal-extinction direct-rayleigh-mie`
+  and `nsb.ZodiacalExtinction.DIRECT_RAYLEIGH_MIE`: direct transmission of the zodiacal
+  light through the atmosphere of the site profile. It leaves out the light scattered
+  into the view, so it gives less light than the default, which does not change (#191).
+- `NsbEvaluator::spectral_starlight_errors` carries the statistical errors of a spectral
+  Starlight map through the atmosphere. It gives the 1σ of the direct light and an upper
+  limit for the scattered light. Other errors stay unknown (#263).
+- `ComponentMask::TWILIGHT`, `--components all,twilight` and `nsb.ComponentMask.TWILIGHT`:
+  the sunlight that the atmosphere scatters after dusk and before dawn, from the
+  measurements of Patat et al. (2006) and Yoachim et al. (2016). It is experimental and
+  opt-in, so the default sky does not change. It needs the Sun at −11° or lower. A point
+  with a higher Sun is an error, and a window search never accepts it (#159).
 - `nsb-instrument`, an unpublished library that turns ground radiance into photon
-  rates per camera pixel, with an ideal synthetic telescope. It has not been
-  compared with camera data.
+  rates per camera pixel, with an ideal synthetic telescope. A camera of 1801 pixels
+  takes 18 ms on 8 cores. It has not been compared with camera data.
 - `nsb-gui`, a native desktop explorer of the sky background by component, run
   from a checkout and not published on crates.io (#223). It needs Rust 1.95; the
   other crates keep Rust 1.89.
@@ -74,6 +156,18 @@ tag-triggered publication workflow succeeds.
 
 ### Fixed
 
+- The Moon is where it should be. It was up to 1.8° away, because its parallax used the
+  wrong sign of the rotation of the Earth. It is now within 0.0006° of the positions of
+  JPL Horizons until 2028, and within 0.008° until 2033. Moonlight rises by 1.5 to 1.8 %
+  on average and changes by −4 to +5 % in nine of ten directions. It changes by more when
+  the Moon is low. Moonrise and moonset move by up to 9 minutes at the CTAO sites.
+- Window searches no longer lose a moonrise, a night or a time when a target is visible.
+  The event search of Siderust 0.15 can miss them. Of the moonrises and moonsets of a year
+  it lost 2 in 1,000 at CTAO-South, and at 70° of latitude 6 % of the starts and ends of
+  the astronomical nights.
+- A point evaluation accepts both ends of every period. When airglow or moonlight started
+  exactly there, the radiance of the end could be up to 1 % above the limit. It needed a
+  search without a Sun filter.
 - Window search no longer stops with "polynomial fit budget" when the Moon passes
   near the target. At the CTAO sites, 58 of 400 one-week searches with the Moon
   within 5° of the target failed, and 14 of 120 of thirty days. Searches that
@@ -92,10 +186,19 @@ tag-triggered publication workflow succeeds.
   and time. Rounding could leave none, and the default model then failed.
 - Zodiacal light follows the distance between the Earth and the Sun. It is up to 4 %
   brighter in January and 4 % fainter in July than before (#292).
+- The table of the zodiacal light has the published brightness at every step. The
+  previous one had a value 9 % too faint (65° from the Sun in longitude, 30° of
+  latitude) and constants that replaced the published values within 30° of the Sun.
 - Window search no longer stops with "unresolved fit" when the zodiacal light of
   a fixed target crosses a brightness limit of the Noll extinction fit. Searches
   now cut at those times. In one-year searches of 100 test targets, 9 failed at
   CTAO-South and 12 at CTAO-North. Radiances do not change.
+- Window search no longer stops with "unresolved fit" when a fixed direction enters
+  another cell of a map at an instant that no cut marked. It now finds the jump itself.
+  5 of 2,000 random one-night searches failed.
+- A window search can cross the steps that UTC took at some midnights until 1972. With
+  airglow it stopped with "solar activity needs a UTC calendar date". An evaluation at an
+  instant inside a step panicked.
 - The statistical uncertainty of default Starlight is smaller. Independent errors of
   the map pixels were added as if they were one shared error, which made that of the
   sky mean 61 times too large: 1.03 % instead of 0.017 %. Systematic uncertainties
@@ -105,6 +208,9 @@ tag-triggered publication workflow succeeds.
   optical depth of 0.03, moonlight 30° above the horizon was 2 to 3 % too bright.
   Files written by earlier versions are rejected: fit their request again with
   `nsb-airglow-calibrate`.
+- The planning example of the Python guide failed, because it searched below the
+  altitude of 30° where the default airglow model ends. The tests now run every program
+  of the Python guides.
 
 ## [0.3.0]
 

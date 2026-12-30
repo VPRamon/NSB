@@ -20,11 +20,13 @@ impl nsb::AirglowModel
 pub const fn nsb::AirglowModel::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::components::airglow::AirglowPhysicalOutcome
 pub nsb::components::airglow::AirglowPhysicalOutcome::Evaluated
+pub nsb::components::airglow::AirglowPhysicalOutcome::OutsideModelDomain
 pub nsb::components::airglow::AirglowPhysicalOutcome::PhysicalZero
 impl nsb::components::airglow::AirglowPhysicalOutcome
 pub const fn nsb::components::airglow::AirglowPhysicalOutcome::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::components::airglow::AirglowPhysicalZeroReason
 pub nsb::components::airglow::AirglowPhysicalZeroReason::OutsideAstronomicalNight
+pub nsb::components::airglow::AirglowPhysicalZeroReason::TargetBelowHorizon
 impl nsb::components::airglow::AirglowPhysicalZeroReason
 pub const fn nsb::components::airglow::AirglowPhysicalZeroReason::as_str(self) -> &'static str
 #[non_exhaustive] pub enum nsb::components::airglow::AirglowSelection
@@ -173,6 +175,9 @@ pub nsb::components::starlight::DirectStarlightBounds::lower: qtty_core::units::
 pub nsb::components::starlight::DirectStarlightBounds::midpoint: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 pub nsb::components::starlight::DirectStarlightBounds::statistical_sigma_bound: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 pub nsb::components::starlight::DirectStarlightBounds::upper: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
+pub struct nsb::components::starlight::GroundStarlight(_)
+impl nsb::GroundStarlight
+pub fn nsb::GroundStarlight::towards(&self, direction: nsb::HorizontalTarget) -> nsb::Result<nsb::StarlightPropagation>
 #[non_exhaustive] pub struct nsb::components::starlight::StarlightBrightStarInputProvenance
 pub nsb::components::starlight::StarlightBrightStarInputProvenance::license_or_terms_url: alloc::string::String
 pub nsb::components::starlight::StarlightBrightStarInputProvenance::release: alloc::string::String
@@ -272,6 +277,7 @@ pub fn nsb::components::starlight::ValidatedStarlightMap::map(&self) -> &nsb::co
 pub fn nsb::components::starlight::ValidatedStarlightMap::shared_map(&self) -> alloc::sync::Arc<nsb::components::starlight::StarlightMap>
 pub mod nsb::components::zodiacal
 #[non_exhaustive] pub enum nsb::components::zodiacal::ZodiacalExtinction
+pub nsb::components::zodiacal::ZodiacalExtinction::DirectRayleighMie
 pub nsb::components::zodiacal::ZodiacalExtinction::Noll2012Approx
 pub nsb::components::zodiacal::ZodiacalExtinction::None
 impl nsb::ZodiacalExtinction
@@ -372,7 +378,7 @@ impl nsb::site::SiteProfileTag for nsb::site::GenericClearSky
 pub const nsb::site::GenericClearSky::NAME: &'static str
 pub struct nsb::site::SiteProfile<P: nsb::site::SiteProfileTag>
 impl nsb::site::SiteProfile<nsb::site::CustomSite>
-pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: siderust::atmosphere::mie::MieParams, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: impl core::convert::Into<core::option::Option<siderust::atmosphere::mie::MieParams>>, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
 pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::from_toml(text: &str) -> nsb::Result<Self>
 impl nsb::site::SiteProfile<nsb::site::GenericClearSky>
 pub fn nsb::site::SiteProfile<nsb::site::GenericClearSky>::generic_clear_sky() -> Self
@@ -881,11 +887,13 @@ pub fn nsb::TargetDirection::horizontal(target: nsb::HorizontalTarget) -> Self
 pub const fn nsb::TargetDirection::is_equatorial(self) -> bool
 pub const fn nsb::TargetDirection::is_horizontal(self) -> bool
 pub fn nsb::TargetDirection::resolve(self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>) -> nsb::Result<nsb::Target>
+pub fn nsb::TargetDirection::resolve_horizontal(self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>) -> nsb::Result<nsb::HorizontalTarget>
 impl core::convert::From<affn::spherical::direction::Direction<affn::frames::astro::EquatorialMeanJ2000>> for nsb::TargetDirection
 pub fn nsb::TargetDirection::from(value: nsb::Target) -> Self
 impl core::convert::From<affn::spherical::direction::Direction<affn::frames::astro::Horizontal>> for nsb::TargetDirection
 pub fn nsb::TargetDirection::from(value: nsb::HorizontalTarget) -> Self
 #[non_exhaustive] pub enum nsb::ZodiacalExtinction
+pub nsb::ZodiacalExtinction::DirectRayleighMie
 pub nsb::ZodiacalExtinction::Noll2012Approx
 pub nsb::ZodiacalExtinction::None
 impl nsb::ZodiacalExtinction
@@ -908,6 +916,7 @@ pub const nsb::ComponentMask::ALL: Self
 pub const nsb::ComponentMask::DEFAULT: Self
 pub const nsb::ComponentMask::MOON: Self
 pub const nsb::ComponentMask::STARLIGHT: Self
+pub const nsb::ComponentMask::TWILIGHT: Self
 pub const nsb::ComponentMask::ZODIACAL: Self
 impl nsb::ComponentMask
 pub const fn nsb::ComponentMask::all() -> Self
@@ -989,6 +998,9 @@ pub nsb::DirectStarlightBounds::upper: qtty_core::units::radiometry::PhotonsPerS
 pub struct nsb::GenericClearSky
 impl nsb::site::SiteProfileTag for nsb::site::GenericClearSky
 pub const nsb::site::GenericClearSky::NAME: &'static str
+pub struct nsb::GroundStarlight(_)
+impl nsb::GroundStarlight
+pub fn nsb::GroundStarlight::towards(&self, direction: nsb::HorizontalTarget) -> nsb::Result<nsb::StarlightPropagation>
 #[non_exhaustive] pub struct nsb::NsbComponent
 pub nsb::NsbComponent::b_flux_s10: qtty_core::units::radiometry::S10s
 pub nsb::NsbComponent::bv_diagnostics_available: bool
@@ -1019,12 +1031,13 @@ pub fn nsb::NsbEvaluator::config(&self) -> &nsb::NsbModelConfig
 pub fn nsb::NsbEvaluator::describe_components(&self, observer: nsb::Observer, components: nsb::ComponentMask) -> nsb::Result<alloc::vec::Vec<nsb::NsbComponentDescriptor>>
 pub fn nsb::NsbEvaluator::evaluate(&self, query: &nsb::PointQuery) -> nsb::Result<nsb::NsbResult>
 pub fn nsb::NsbEvaluator::new() -> nsb::Result<Self>
-pub fn nsb::NsbEvaluator::starlight_band_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::StarlightPropagation>
-pub fn nsb::NsbEvaluator::starlight_propagation(&self, observer: nsb::Observer, altitude: qtty_core::units::angular::Degrees) -> nsb::Result<nsb::StarlightPropagation>
+pub fn nsb::NsbEvaluator::starlight_band_propagation(&self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::GroundStarlight>
+pub fn nsb::NsbEvaluator::starlight_propagation(&self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>) -> nsb::Result<nsb::GroundStarlight>
 pub fn nsb::NsbEvaluator::with_config(config: nsb::NsbModelConfig) -> nsb::Result<Self>
 impl nsb::NsbEvaluator
 pub fn nsb::NsbEvaluator::evaluate_spectral_starlight(&self, geometry: nsb::transport::single::starlight::StarlightGeometry, view: siderust::coordinates::spherical::direction::Horizontal, band: [qtty_core::units::length::Nanometers; 2], mode: nsb::SpectralStarlightMode<'_>) -> nsb::Result<nsb::SpectralStarlightResult>
 pub fn nsb::NsbEvaluator::evaluate_spectral_starlight_views(&self, geometry: nsb::transport::single::starlight::StarlightGeometry, views: &[siderust::coordinates::spherical::direction::Horizontal], band: [qtty_core::units::length::Nanometers; 2], mode: nsb::SpectralStarlightMode<'_>) -> nsb::Result<alloc::vec::Vec<nsb::Result<nsb::SpectralStarlightResult>>>
+pub fn nsb::NsbEvaluator::spectral_starlight_errors(&self, geometry: nsb::transport::single::starlight::StarlightGeometry, views: &[siderust::coordinates::spherical::direction::Horizontal], band: [qtty_core::units::length::Nanometers; 2], mode: nsb::SpectralStarlightMode<'_>) -> nsb::Result<alloc::vec::Vec<nsb::Result<nsb::SpectralStarlightErrors>>>
 impl nsb::NsbEvaluator
 pub fn nsb::NsbEvaluator::integrate_band(&self, query: &nsb::PointQuery, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
 pub fn nsb::NsbEvaluator::integrate_band_components(&self, query: &nsb::PointQuery, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::RestrictedBandResult>
@@ -1039,6 +1052,8 @@ pub fn nsb::NsbEvaluator::periods_in_band_adaptive(&self, query: &nsb::Threshold
 pub fn nsb::NsbEvaluator::periods_in_band_adaptive_with_context(&self, context: &nsb::SiteWindowContext, query: &nsb::ThresholdQuery, minimum: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> nsb::Result<nsb::ThresholdQueryResult>
 pub fn nsb::NsbEvaluator::periods_in_band_certified_with_context(&self, context: &nsb::SiteWindowContext, query: &nsb::ThresholdQuery, minimum: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> nsb::Result<nsb::ThresholdQueryResult>
 pub fn nsb::NsbEvaluator::prepare_site_window_context(&self, query: &nsb::ThresholdQuery) -> nsb::Result<nsb::SiteWindowContext>
+impl nsb::NsbEvaluator
+pub fn nsb::NsbEvaluator::sky(&self, observer: nsb::Observer, time: tempoch_core::model::time::Time<tempoch_core::model::scale::UTC>, components: nsb::ComponentMask) -> nsb::Result<nsb::Sky>
 #[non_exhaustive] pub struct nsb::NsbModelConfig
 impl nsb::NsbModelConfig
 pub const fn nsb::NsbModelConfig::airglow_calibration_status(&self) -> nsb::site::CalibrationStatus
@@ -1097,7 +1112,7 @@ pub nsb::RestrictedBandResult::lower: qtty_core::units::length::Nanometers
 pub nsb::RestrictedBandResult::upper: qtty_core::units::length::Nanometers
 pub struct nsb::SiteProfile<P: nsb::site::SiteProfileTag>
 impl nsb::site::SiteProfile<nsb::site::CustomSite>
-pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: siderust::atmosphere::mie::MieParams, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
+pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::custom(name: impl core::convert::Into<alloc::string::String>, surface_pressure: core::option::Option<qtty_core::units::pressure::Hectopascals>, aerosol: impl core::convert::Into<core::option::Option<siderust::atmosphere::mie::MieParams>>, provenance: impl core::convert::Into<alloc::string::String>) -> nsb::Result<Self>
 pub fn nsb::site::SiteProfile<nsb::site::CustomSite>::from_toml(text: &str) -> nsb::Result<Self>
 impl nsb::site::SiteProfile<nsb::site::GenericClearSky>
 pub fn nsb::site::SiteProfile<nsb::site::GenericClearSky>::generic_clear_sky() -> Self
@@ -1115,11 +1130,24 @@ pub fn nsb::site::SiteProfile<P>::fmt(&self, formatter: &mut core::fmt::Formatte
 pub struct nsb::SiteWindowContext
 impl core::fmt::Debug for nsb::SiteWindowContext
 pub fn nsb::SiteWindowContext::fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct nsb::Sky
+impl nsb::Sky
+pub fn nsb::Sky::evaluate(&self, target: impl core::convert::Into<nsb::TargetDirection>) -> nsb::Result<nsb::NsbResult>
+pub fn nsb::Sky::integrate_band(&self, target: impl core::convert::Into<nsb::TargetDirection>, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+pub fn nsb::Sky::integrate_band_components(&self, target: impl core::convert::Into<nsb::TargetDirection>, lower: qtty_core::units::length::Nanometers, upper: qtty_core::units::length::Nanometers) -> nsb::Result<nsb::RestrictedBandResult>
+pub fn nsb::Sky::radiance(&self, target: impl core::convert::Into<nsb::TargetDirection>) -> nsb::Result<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+impl core::fmt::Debug for nsb::Sky
+pub fn nsb::Sky::fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct nsb::SolarFluxUnit
 impl qtty_core::unit::Unit for nsb::SolarFluxUnit
 pub type nsb::SolarFluxUnit::Dim = qtty_core::dimension::Dim<typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>
 pub const nsb::SolarFluxUnit::RATIO: f64
 pub const nsb::SolarFluxUnit::SYMBOL: &'static str
+#[non_exhaustive] pub struct nsb::SpectralStarlightErrors
+pub nsb::SpectralStarlightErrors::direct: core::option::Option<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+pub nsb::SpectralStarlightErrors::higher_orders: core::option::Option<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+pub nsb::SpectralStarlightErrors::single: core::option::Option<qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian>
+pub nsb::SpectralStarlightErrors::toa: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian
 #[non_exhaustive] pub struct nsb::StarlightDirect
 pub nsb::StarlightDirect::assumption: nsb::transport::single::starlight::WithinBinSpectrum
 pub nsb::StarlightDirect::atmosphere: siderust::atmosphere::layered::LayeredAtmosphere

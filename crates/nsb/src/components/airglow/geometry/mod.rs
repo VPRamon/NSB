@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
-//! Airglow target and emitting-volume line-of-sight geometry.
+//! Airglow emitting-volume line-of-sight geometry.
 //!
 //! Two deliberately separate geometry models are supported:
 //!
@@ -33,14 +33,11 @@ pub use vertical_profile::{
 };
 
 use crate::error::Result;
-use crate::evaluator::horizontal_direction;
 use crate::units::ScaleFactors;
 use integration::VERTICAL_PROFILE_INTEGRATOR_VERSION;
 use siderust::coordinates::centers::Geodetic;
-use siderust::coordinates::frames::{EquatorialMeanJ2000, ECEF};
-use siderust::coordinates::spherical::Direction as SphericalDirection;
+use siderust::coordinates::frames::ECEF;
 use siderust::qtty::{Degrees, Kilometers, Nanometers};
-use tempoch::{Time, JD, TT, UTC};
 use van_rhijn::VAN_RHIJN_IMPLEMENTATION_VERSION;
 
 /// Configurable Airglow emitting-volume line-of-sight geometry.
@@ -93,7 +90,7 @@ impl AirglowGeometryModel {
                 wavelength_max_nm: None,
                 wavelength_band: None,
                 assumptions: "geometrically thin, horizontally uniform emitting shell; historical NSB baseline".into(),
-                provenance: "Van Rhijn (1921) analytic shell factor implemented by Siderust 0.11.0".into(),
+                provenance: "Van Rhijn (1921) analytic shell factor implemented by Siderust".into(),
                 license: None,
                 validated_zenith: config.validated_zenith_domain(),
             },
@@ -164,13 +161,4 @@ pub struct AirglowGeometryMetadata {
     pub license: Option<String>,
     /// Declared zenith-angle domain.
     pub validated_zenith: ValidatedZenithDomain,
-}
-
-pub(crate) fn target_altitude(
-    time: Time<UTC>,
-    location: Geodetic<ECEF>,
-    target: SphericalDirection<EquatorialMeanJ2000>,
-) -> Degrees {
-    let jd = time.to::<TT>().to::<JD>();
-    horizontal_direction(target, &location, jd).alt()
 }

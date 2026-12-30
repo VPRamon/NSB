@@ -11,7 +11,8 @@
 use super::monthly::{resolve_monthly_evidence, MonthlyCompleteness, MonthlyF107Evidence};
 use super::record::{explicit_record, F107Kind, F107Record};
 use super::store::F107Store;
-use crate::{NsbError, SolarFluxUnits};
+use crate::time_range::civil_time;
+use crate::SolarFluxUnits;
 use chrono::{NaiveDate, NaiveDateTime};
 use std::sync::Arc;
 use tempoch::{Time, UTC};
@@ -140,11 +141,18 @@ pub fn resolve_f107(
     requested_time: Time<UTC>,
     source: &SolarActivitySource,
 ) -> crate::Result<ResolvedSolarActivity> {
-    let requested_at = civil_time(requested_time)?;
+    resolve_at(civil_time(requested_time)?, source)
+}
+
+/// [`resolve_f107`] for an instant with a known calendar label.
+pub(crate) fn resolve_at(
+    requested_at: NaiveDateTime,
+    source: &SolarActivitySource,
+) -> crate::Result<ResolvedSolarActivity> {
     let requested_date = requested_at.date();
     match source {
         SolarActivitySource::Explicit(flux) => {
-            validate_explicit_flux(*flux)?;
+            validate_flux(*flux)?;
             Ok(ResolvedSolarActivity {
                 value: *flux,
                 record: explicit_record(requested_date, flux.value()),
@@ -169,14 +177,14 @@ pub fn resolve_f107(
     }
 }
 
-fn validate_explicit_flux(flux: SolarFluxUnits) -> crate::Result<()> {
-    let value = flux.value();
-    if !value.is_finite() || value <= 0.0 {
-        return Err(crate::error::NsbError::OutOfRange(format!(
-            "explicit F10.7 must be finite and positive, got {value}"
-        )));
+pub(crate) fn validate_flux(flux: SolarFluxUnits) -> crate::Result<()> {
+    if flux.is_finite() && flux > SolarFluxUnits::new(0.0) {
+        return Ok(());
     }
-    Ok(())
+    Err(crate::error::NsbError::OutOfRange(format!(
+        "the solar radio flux (F10.7) must be finite and positive, got {} sfu",
+        flux.value()
+    )))
 }
 
 fn resolve_from_store(
@@ -212,15 +220,4 @@ fn from_evidence(
         forecast_days: Some(evidence.forecast_days),
         total_days: Some(evidence.total_days),
     }
-}
-
-/// UTC calendar label of an instant. UTC, and so its labels, starts in 1961.
-pub(crate) fn civil_time(time: Time<UTC>) -> crate::Result<NaiveDateTime> {
-    time.to_chrono()
-        .map(|civil| civil.naive_utc())
-        .ok_or_else(|| {
-            NsbError::OutOfRange(
-                "solar activity needs a UTC calendar date, from 1961-01-01 onwards".into(),
-            )
-        })
 }
