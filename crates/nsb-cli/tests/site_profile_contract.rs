@@ -30,7 +30,7 @@ fn midnight(longitude: f64) -> DateTime<Utc> {
 }
 
 fn point(longitude: f64, arguments: &[&str]) -> Command {
-    let mut command = Command::cargo_bin("nsb").unwrap();
+    let mut command = Command::cargo_bin("nsb-cli").unwrap();
     command
         .args(["--format", "json", "point", "--time"])
         .arg(midnight(longitude).to_rfc3339())

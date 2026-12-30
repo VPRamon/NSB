@@ -21,7 +21,7 @@ let sky = ComponentMask::ALL | ComponentMask::TWILIGHT;
 ```
 
 ```bash
-nsb point --components all,twilight ...
+nsb-cli point --components all,twilight ...
 ```
 
 ## How NSB calculates it
@@ -87,7 +87,7 @@ the night starts. Without twilight that same search accepts daylight, because no
 component knows that it is day.
 
 ```bash
-nsb window --components all,twilight --sun-altitude-max -11 --target-altitude-min 30 ...
+nsb-cli window --components all,twilight --sun-altitude-max -11 --target-altitude-min 30 ...
 ```
 
 Hours accepted in 2026 for 40 targets at CTAO-South, more than 30.5° above the horizon:

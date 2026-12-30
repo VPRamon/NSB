@@ -1,6 +1,6 @@
 [package]
 name = "nsb-instrument"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.89"
 publish = false
@@ -8,7 +8,7 @@ license = "AGPL-3.0-only"
 description = "Camera response to the night-sky background: photon rates per pixel from NSB radiance."
 
 [dependencies]
-nsb = { version = "=0.3.0", path = "../nsb" }
+nsb = { version = "=0.4.0", path = "../nsb" }
 
 rayon = "1.11"
 thiserror = "2.0"

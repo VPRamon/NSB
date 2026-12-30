@@ -20,7 +20,7 @@ Default CLI behavior is `warn`, so normal successful table, JSON, and CSV output
 Use an explicit level:
 
 ```sh
-nsb --log-level info point --time 2026-06-18T23:00:00Z --site CTAO-S --site-profile cta-south --ra 83.0 --dec 22.0
+nsb-cli --log-level info point --time 2026-06-18T23:00:00Z --site CTAO-S --site-profile cta-south --ra 83.0 --dec 22.0
 ```
 
 Use verbosity shorthands:
@@ -34,8 +34,8 @@ nsb -vvv window ...    # trace
 Use environment variables when the flag is not provided:
 
 ```sh
-NSB_LOG=debug nsb point ...
-RUST_LOG=nsb=trace nsb window ...
+NSB_LOG=debug nsb-cli point ...
+RUST_LOG=nsb=trace nsb-cli window ...
 ```
 
 `NSB_LOG` takes precedence over `RUST_LOG`. `RUST_LOG` may be a plain level such as `debug` or a directive such as `nsb=debug`.

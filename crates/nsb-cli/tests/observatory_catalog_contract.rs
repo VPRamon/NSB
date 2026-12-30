@@ -40,7 +40,7 @@ fn external_catalog_replaces_bundled_scope_and_selects_unknown_site() {
     let path = directory.path().join("observatories.toml");
     fs::write(&path, CUSTOM_CATALOG).unwrap();
 
-    let mut list = Command::cargo_bin("nsb").unwrap();
+    let mut list = Command::cargo_bin("nsb-cli").unwrap();
     list.args([
         "sites",
         "--observatory-catalog",
@@ -53,7 +53,7 @@ fn external_catalog_replaces_bundled_scope_and_selects_unknown_site() {
     .stdout(predicate::str::contains("El Paranal Observatory").not())
     .stdout(predicate::str::contains("CTAO South").not());
 
-    let mut show_missing_builtin = Command::cargo_bin("nsb").unwrap();
+    let mut show_missing_builtin = Command::cargo_bin("nsb-cli").unwrap();
     show_missing_builtin
         .args([
             "sites",
@@ -68,7 +68,7 @@ fn external_catalog_replaces_bundled_scope_and_selects_unknown_site() {
             "unknown observatory name or alias",
         ));
 
-    let mut point = Command::cargo_bin("nsb").unwrap();
+    let mut point = Command::cargo_bin("nsb-cli").unwrap();
     point
         .args([
             "point",
@@ -95,7 +95,7 @@ fn malformed_missing_and_duplicate_catalogs_report_useful_errors() {
     let malformed = directory.path().join("malformed.toml");
     fs::write(&malformed, "[[observatory]\n").unwrap();
 
-    let mut malformed_command = Command::cargo_bin("nsb").unwrap();
+    let mut malformed_command = Command::cargo_bin("nsb-cli").unwrap();
     malformed_command
         .args([
             "sites",
@@ -107,7 +107,7 @@ fn malformed_missing_and_duplicate_catalogs_report_useful_errors() {
         .failure()
         .stderr(predicate::str::contains("invalid observatory catalog TOML"));
 
-    let mut missing_command = Command::cargo_bin("nsb").unwrap();
+    let mut missing_command = Command::cargo_bin("nsb-cli").unwrap();
     missing_command
         .args([
             "sites",
@@ -123,7 +123,7 @@ fn malformed_missing_and_duplicate_catalogs_report_useful_errors() {
 
     let duplicate = directory.path().join("duplicate.toml");
     fs::write(&duplicate, format!("{CUSTOM_CATALOG}{CUSTOM_CATALOG}")).unwrap();
-    let mut duplicate_command = Command::cargo_bin("nsb").unwrap();
+    let mut duplicate_command = Command::cargo_bin("nsb-cli").unwrap();
     duplicate_command
         .args([
             "sites",
@@ -143,7 +143,7 @@ fn explicit_coordinate_boundaries_are_valid() {
         ("-180", "-90", "-500"),
         ("180", "90", "10000"),
     ] {
-        Command::cargo_bin("nsb")
+        Command::cargo_bin("nsb-cli")
             .unwrap()
             .args(explicit_coordinate_args(lon, lat, height))
             .assert()
@@ -169,7 +169,7 @@ fn explicit_coordinates_reject_each_invalid_dimension() {
     ];
 
     for (lon, lat, height, expected_error) in cases {
-        Command::cargo_bin("nsb")
+        Command::cargo_bin("nsb-cli")
             .unwrap()
             .args(explicit_coordinate_args(lon, lat, height))
             .assert()
@@ -206,7 +206,7 @@ fn profile_selection_is_independent_and_custom_sites_default_to_generic() {
         if let Some(profile) = profile {
             args.extend(["--site-profile", profile]);
         }
-        let output = Command::cargo_bin("nsb")
+        let output = Command::cargo_bin("nsb-cli")
             .unwrap()
             .args(args)
             .assert()
@@ -254,7 +254,7 @@ fn profile_selection_is_independent_and_custom_sites_default_to_generic() {
 
 #[test]
 fn point_and_window_accept_composed_site_aliases() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "point",
@@ -274,7 +274,7 @@ fn point_and_window_accept_composed_site_aliases() {
         .assert()
         .success();
 
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "window",

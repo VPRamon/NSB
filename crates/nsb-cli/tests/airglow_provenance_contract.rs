@@ -14,7 +14,7 @@ fn checksum_pinned_vertical_profile_is_selected_and_reported() {
     let profile = synthetic_vertical_profile("cli-synthetic-profile-v1", 1.0);
     fs::write(&profile_path, profile.to_toml_string().unwrap()).unwrap();
 
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -58,7 +58,7 @@ fn checksum_pinned_vertical_profile_is_selected_and_reported() {
 
 #[test]
 fn default_van_rhijn_csv_reports_geometry_identity() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -112,7 +112,7 @@ fn vertical_profile_csv_reports_exact_checksum_and_distinguishes_profiles() {
         let profile = synthetic_vertical_profile(id, peak);
         let path = dir.path().join(filename);
         fs::write(&path, profile.to_toml_string().unwrap()).unwrap();
-        let mut cmd = Command::cargo_bin("nsb").unwrap();
+        let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
         let output = cmd
             .args([
                 "--format",
@@ -203,7 +203,7 @@ fn vertical_profile_csv_reports_exact_checksum_and_distinguishes_profiles() {
 
 #[test]
 fn non_airglow_csv_rows_do_not_inherit_geometry_metadata() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -247,7 +247,7 @@ fn window_csv_preserves_selected_vertical_profile_identity() {
     let profile = synthetic_vertical_profile("window-csv-profile", 1.0);
     let path = dir.path().join("window-profile.toml");
     fs::write(&path, profile.to_toml_string().unwrap()).unwrap();
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -316,7 +316,7 @@ fn empty_window_csv_preserves_selected_vertical_profile_identity() {
     let profile = synthetic_vertical_profile("empty-window-csv-profile", 1.0);
     let path = dir.path().join("empty-window-profile.toml");
     fs::write(&path, profile.to_toml_string().unwrap()).unwrap();
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",
@@ -376,7 +376,7 @@ fn empty_window_csv_preserves_selected_vertical_profile_identity() {
 
 #[test]
 fn non_airglow_empty_window_csv_does_not_expose_airglow_metadata() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args([
             "--format",

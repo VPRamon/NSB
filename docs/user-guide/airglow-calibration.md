@@ -162,7 +162,7 @@ engine = nsb.NsbEvaluator(config)
 ```
 
 ```bash
-nsb --format json point \
+nsb-cli --format json point \
   --time 2023-09-04T01:48:00Z \
   --lon -70.4044 --lat -24.6275 --height 2635 \
   --ra 266.41683 --dec -29.00781 --components airglow \

@@ -1,19 +1,23 @@
 # `nsb-cli`
 
-Operational command-line interface for the `nsb` runtime library. The installed
-binary is named `nsb`.
+Operational command-line interface for the `nsb` runtime library. Since
+v0.4.0, use `nsb-cli --help` and update any scripts that previously invoked
+`nsb`. The desktop application now owns the `nsb` name.
 
 ## Installation
 
-`nsb-cli` is a workspace application and is not published as a standalone
-crates.io package in `0.3.0`. From a repository checkout:
+Choose the `nsb-cli` archive for your platform from
+[Download NSB](https://github.com/VPRamon/NSB/releases/latest), extract it and
+run `./nsb-cli --help` or `.\nsb-cli.exe --help` on Windows. You can add
+the extracted directory to your PATH. See the [installation guide](
+../../docs/user-guide/getting-started.md#precompiled-applications) for
+requirements, verification and removal.
 
-```bash
-cargo install --path crates/nsb-cli --locked
-```
+## Developer build
 
-For development without installation, use
-`cargo run --locked -p nsb-cli -- <args>`.
+From the repository root, use `cargo install --path crates/nsb-cli --locked`
+to install from source or `cargo run --locked -p nsb-cli -- <args>` to run a
+development build.
 
 This crate owns:
 
@@ -31,15 +35,15 @@ the `nsb` crate. Offline catalogue and data-product generation remain in
 
 | Command | Purpose |
 | --- | --- |
-| `nsb point` | Evaluate NSB at one UTC instant and target direction |
-| `nsb window` | Find UTC periods satisfying NSB and visibility constraints |
-| `nsb sites list` | List the effective observatory catalog (Siderust + NSB extensions) |
-| `nsb sites show <name-or-alias>` | Inspect one catalog observatory |
+| `nsb-cli point` | Evaluate NSB at one UTC instant and target direction |
+| `nsb-cli window` | Find UTC periods satisfying NSB and visibility constraints |
+| `nsb-cli sites list` | List the effective observatory catalog (Siderust + NSB extensions) |
+| `nsb-cli sites show <name-or-alias>` | Inspect one catalog observatory |
 
 ## Examples
 
 ```bash
-nsb --format json point \
+nsb-cli --format json point \
   --time 2026-06-18T23:00:00Z \
   --site CTAO-S \
   --site-profile cta-south \
@@ -47,7 +51,7 @@ nsb --format json point \
   --dec 22.0145 \
   --components all
 
-nsb --format csv window \
+nsb-cli --format csv window \
   --start 2026-06-18T20:00:00Z \
   --end 2026-06-19T06:00:00Z \
   --site CTAO-S \
@@ -76,7 +80,7 @@ pressure and aerosol of
 A validated external override requires both files:
 
 ```bash
-nsb --format json point \
+nsb-cli --format json point \
   --time 2026-06-18T23:00:00Z \
   --site CTAO-S \
   --site-profile cta-south \

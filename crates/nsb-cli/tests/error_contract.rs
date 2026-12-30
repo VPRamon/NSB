@@ -5,7 +5,7 @@ use predicates::prelude::*;
 
 #[test]
 fn invalid_site_errors() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     cmd.args([
         "point",
         "--time",
@@ -26,7 +26,7 @@ fn invalid_site_errors() {
 
 #[test]
 fn time_beyond_the_earth_rotation_predictions_errors() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     cmd.args([
         "point",
         "--time",
@@ -46,7 +46,7 @@ fn time_beyond_the_earth_rotation_predictions_errors() {
 
 #[test]
 fn invalid_nsb_range_errors() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     cmd.args([
         "window",
         "--start",
@@ -75,7 +75,7 @@ fn invalid_nsb_range_errors() {
 
 #[test]
 fn invalid_min_nsb_non_finite_errors() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "window",

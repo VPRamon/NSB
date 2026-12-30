@@ -326,7 +326,7 @@ nsb-data solar f107 resolve --time 2026-09-05T12:00:00Z
 Explicit override:
 
 ```bash
-nsb point --time 2026-08-01T12:00:00Z ... --solar-radio-flux-sfu 130
+nsb-cli point --time 2026-08-01T12:00:00Z ... --solar-radio-flux-sfu 130
 ```
 
 Update local dataset from fixtures (CI-safe operational update):

@@ -5,7 +5,7 @@ use predicates::prelude::*;
 
 #[test]
 fn sites_list_is_composed_catalog_driven() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     cmd.args(["sites", "list"])
         .assert()
         .success()
@@ -26,7 +26,7 @@ fn sites_list_is_composed_catalog_driven() {
 
 #[test]
 fn sites_show_json_reports_catalog_name_and_cli_aliases() {
-    let mut cmd = Command::cargo_bin("nsb").unwrap();
+    let mut cmd = Command::cargo_bin("nsb-cli").unwrap();
     let output = cmd
         .args(["--format", "json", "sites", "show", "PARANAL"])
         .assert()
@@ -45,7 +45,7 @@ fn sites_show_json_reports_catalog_name_and_cli_aliases() {
 
 #[test]
 fn sites_show_unknown_observatory_fails_usefully() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args(["sites", "show", "NOT-A-REAL-OBSERVATORY"])
         .assert()
@@ -57,7 +57,7 @@ fn sites_show_unknown_observatory_fails_usefully() {
 
 #[test]
 fn sites_show_csv_is_parseable_and_preserves_observatory_fields() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args(["--format", "csv", "sites", "show", "CTAO-S"])
         .assert()
@@ -121,7 +121,7 @@ fn sites_show_ctao_and_extension_aliases() {
         ),
     ];
     for (alias, name, lon, lat) in cases {
-        let output = Command::cargo_bin("nsb")
+        let output = Command::cargo_bin("nsb-cli")
             .unwrap()
             .args(["--format", "json", "sites", "show", alias])
             .assert()
@@ -147,7 +147,7 @@ fn sites_show_ctao_and_extension_aliases() {
 #[test]
 fn ctao_coordinates_differ_from_orm_and_paranal() {
     let show = |alias: &str| {
-        let output = Command::cargo_bin("nsb")
+        let output = Command::cargo_bin("nsb-cli")
             .unwrap()
             .args(["--format", "json", "sites", "show", alias])
             .assert()

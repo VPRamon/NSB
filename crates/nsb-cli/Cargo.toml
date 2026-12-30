@@ -1,6 +1,6 @@
 [package]
 name = "nsb-cli"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.89"
 publish = false
@@ -8,13 +8,13 @@ license = "AGPL-3.0-only"
 
 
 [[bin]]
-name = "nsb"
+name = "nsb-cli"
 path = "src/main.rs"
 doc = false
 
 [dependencies]
-nsb = { version = "=0.3.0", path = "../nsb" }
-nsb-presets = { version = "=0.3.0", path = "../nsb-presets" }
+nsb = { version = "=0.4.0", path = "../nsb" }
+nsb-presets = { version = "=0.4.0", path = "../nsb-presets" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }

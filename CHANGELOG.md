@@ -5,6 +5,15 @@ tag-triggered publication workflow succeeds.
 
 ## [Unreleased]
 
+## [0.4.0]
+
+### Native applications
+
+- **Breaking:** the terminal command is now `nsb-cli`. Replace `nsb --help` with
+  `nsb-cli --help` and update scripts that invoke the previous executable.
+- `nsb` now opens the desktop explorer. GitHub Releases distributes both
+  applications independently for Linux, Windows and macOS, with SHA-256 checksums.
+
 ### Changed
 
 - **Default predictions change; `MODEL_VERSION` is now `nsb-model-v2`.** Starlight

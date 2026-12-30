@@ -1,6 +1,6 @@
 [package]
 name = "nsb-gui"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.95"
 publish = false
@@ -8,14 +8,14 @@ license = "AGPL-3.0-only"
 description = "Native desktop interface for the NSB night-sky background model."
 
 [[bin]]
-name = "nsb-gui"
+name = "nsb"
 path = "src/main.rs"
 doc = false
 
 [dependencies]
-nsb = { version = "=0.3.0", path = "../nsb" }
-nsb-presets = { version = "=0.3.0", path = "../nsb-presets" }
-nsb-instrument = { version = "=0.3.0", path = "../nsb-instrument" }
+nsb = { version = "=0.4.0", path = "../nsb" }
+nsb-presets = { version = "=0.4.0", path = "../nsb-presets" }
+nsb-instrument = { version = "=0.4.0", path = "../nsb-instrument" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

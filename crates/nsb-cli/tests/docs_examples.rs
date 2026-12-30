@@ -6,7 +6,7 @@ use assert_cmd::Command;
 
 #[test]
 fn guide_point_evaluation_is_within_automatic_oxygen_domain() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -31,7 +31,7 @@ fn guide_point_evaluation_is_within_automatic_oxygen_domain() {
 
 #[test]
 fn guide_arbitrary_coordinates_evaluate_without_restricted_airglow() {
-    let output = Command::cargo_bin("nsb")
+    let output = Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",
@@ -63,7 +63,7 @@ fn guide_arbitrary_coordinates_evaluate_without_restricted_airglow() {
 
 #[test]
 fn guide_window_uses_explicit_continuum_for_broad_time_search() {
-    Command::cargo_bin("nsb")
+    Command::cargo_bin("nsb-cli")
         .unwrap()
         .args([
             "--format",

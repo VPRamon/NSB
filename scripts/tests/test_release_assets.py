@@ -4,6 +4,8 @@
 import hashlib
 import importlib.util
 import io
+import plistlib
+import struct
 import tarfile
 import tempfile
 import unittest
@@ -36,6 +38,110 @@ class ReleaseTests(unittest.TestCase):
             entry.size = len(data)
             z.addfile(entry, io.BytesIO(data))
         return release.verify_artifacts(self.dist, f"v{version}")
+
+
+    def native_archive(self, program, platform, *, extra=None, omit=None, mode=0o755):
+        tag = "v0.4.0"
+        output = self.dist / release.native_archive_name(program, tag, platform)
+        output.unlink(missing_ok=True)
+        executable = release.native_executable(program, platform)
+        system, arch = platform.split("-")
+        if system == "linux":
+            binary = b"\x7fELF\x02\x01" + bytes(12) + struct.pack("<H", 62 if arch == "x86_64" else 183)
+        elif system == "macos":
+            binary = struct.pack("<II", 0xFEEDFACF, 0x01000007 if arch == "x86_64" else 0x0100000C)
+        else:
+            binary = bytearray(160)
+            struct.pack_into("<2s", binary, 0, b"MZ")
+            struct.pack_into("<I", binary, 60, 64)
+            struct.pack_into("<4sH", binary, 64, b"PE\0\0", 0x8664)
+            struct.pack_into("<H", binary, 88, 0x020B)
+            struct.pack_into("<H", binary, 156, 2 if program == "nsb" else 3)
+        members = {executable: binary, f"{program}/README.md": b"https://github.com/VPRamon/NSB/tree/v0.4.0",
+                   f"{program}/DEPENDENCY_NOTICES.txt": b"Dependency licences"}
+        for name in release.NOTICES:
+            members[f"{program}/{name}"] = (ROOT / "crates/nsb" / name).read_bytes()
+        members[f"{program}/RUST_RUNTIME_NOTICES.html"] = b"Copyright notices for The Rust Standard Library"
+        if program == "nsb-cli" and system == "linux":
+            members[f"{program}/MUSL_COPYRIGHT"] = (ROOT / "scripts/licenses/musl-1.2.5.COPYRIGHT").read_bytes()
+        if "/NSB.app/" in executable:
+            members["nsb/NSB.app/Contents/Info.plist"] = plistlib.dumps({
+                "CFBundleExecutable": "nsb", "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": "0.4.0", "CFBundleVersion": "0.4.0",
+                "LSMinimumSystemVersion": "13.0",
+            })
+        if extra:
+            members[extra] = b"unexpected"
+        if omit:
+            del members[omit]
+        if output.suffix == ".zip":
+            with ZipFile(output, "w") as archive:
+                for name, payload in members.items():
+                    archive.writestr(name, payload)
+        else:
+            with tarfile.open(output, "w:gz") as archive:
+                for name, payload in members.items():
+                    entry = tarfile.TarInfo(name)
+                    entry.mode = mode if name == executable else 0o644
+                    entry.size = len(payload)
+                    archive.addfile(entry, io.BytesIO(payload))
+        return output
+
+    def test_native_archives_reject_invalid_entries(self):
+        verify = lambda path: release.verify_native_archive(path, "nsb-cli", "v0.4.0", "linux-x86_64")
+        for options, message in [
+            ({"extra": "../bad"}, "unsafe archive path"),
+            ({"extra": "nsb-cli/another-executable"}, "unexpected or missing"),
+            ({"extra": "nsb-cli/license"}, "duplicate archive path"),
+            ({"omit": "nsb-cli/STARLIGHT_DATA_NOTICES.md"}, "unexpected or missing"),
+            ({"mode": 0o644}, "missing executable permissions"),
+        ]:
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                verify(self.native_archive("nsb-cli", "linux-x86_64", **options))
+        path = self.native_archive("nsb-cli", "linux-x86_64")
+        path.write_bytes(path.read_bytes()[:-6])
+        with self.assertRaises(EOFError):
+            verify(path)
+
+    def test_complete_native_release_and_checksums(self):
+        files = self.artifacts("0.4.0")
+        for program in release.NATIVE_PROGRAMS:
+            for platform in release.NATIVE_PLATFORMS:
+                self.native_archive(program, platform)
+        python = self.dist / "python"
+        python.mkdir()
+        for file in files:
+            file.rename(python / file.name)
+        native = self.dist / "native"
+        native.mkdir()
+        for file in self.dist.iterdir():
+            if file.is_file():
+                file.rename(native / file.name)
+        output = self.dist / "release"
+        tag = "v0.4.0"
+        release.assemble_release(python, native, output, tag)
+        self.assertEqual(len(release.verify_release(output, tag)), 6)
+        checksums = output / "SHA256SUMS"
+        names = [line.split("  ")[1] for line in checksums.read_text().splitlines()]
+        self.assertEqual(names, sorted(names))
+        self.assertEqual(len(names), 16)
+        checksums.write_text(checksums.read_text().replace(names[-1], "replaced-name"))
+        with self.assertRaisesRegex(ValueError, "SHA256SUMS mismatch"):
+            release.verify_release(output, tag)
+        next(native.iterdir()).unlink()
+        with self.assertRaisesRegex(ValueError, "native inventory mismatch"):
+            release.verify_native_artifacts(native, tag)
+
+    def test_github_release_requires_exact_uploaded_digests(self):
+        files = self.artifacts()
+        data = {"name": "NSB v0.2.0", "tag_name": "v0.2.0", "draft": False,
+                "prerelease": False, "body": "Release notes",
+                "assets": [{"name": p.name, "size": p.stat().st_size,
+                            "digest": f"sha256:{release.sha256(p)}", "state": "uploaded"} for p in files]}
+        release.verify_github_release(data, files, "v0.2.0", "Release notes")
+        data["assets"][0]["digest"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "refusing overwrite"):
+            release.verify_github_release(data, files, "v0.2.0", "Release notes")
 
     def test_tags_and_versions(self):
         self.assertEqual(release.version_for("v0.2.0"), "0.2.0")
@@ -161,9 +267,11 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn(fragment, workflow)
         self.assertNotIn("name: crates-io", workflow)
         self.assertNotIn("--generate-notes", workflow)
-        self.assertIn('if gh release view "$RELEASE_TAG" --json name,body,assets', workflow)
-        self.assertIn("Existing GitHub Release differs from verified notes/assets", workflow)
-        self.assertIn('release["isDraft"] or release["isPrerelease"]', workflow)
+        self.assertIn('if ! gh api --include "$release_api"', workflow)
+        self.assertIn('needs: verify-native-artifacts', workflow)
+        self.assertIn('packages-dir: dist/python/', workflow)
+        self.assertIn('verify-github --tag "$RELEASE_TAG"', workflow)
+        self.assertIn('"$wheels_sha" == "$current_tag_sha"', workflow)
         self.assertNotIn("gh release edit", workflow)
         self.assertIn('[[ "$RECOVERY_MODE" == "pypi-sdist" ]]', workflow)
 
