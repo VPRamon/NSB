@@ -113,9 +113,30 @@ assert_contains "$(cat "$TMP/out")" "no coverage information" "missing file mess
 assert_contains "$(cat "$TMP/out")" "result: FAIL" "missing file fail"
 pass "production file with unexpectedly missing coverage fails closed"
 
+mkdir -p "$TMP/tree/crates/nsb/src"
+cat >"$TMP/tree/crates/nsb/src/exports.rs" <<'EOF'
+pub(crate) use crate::values::{
+    first, other::second,
+};
+EOF
+cat >"$TMP/grouped-use.diff" <<'EOF'
+diff --git a/crates/nsb/src/exports.rs b/crates/nsb/src/exports.rs
+--- a/crates/nsb/src/exports.rs
++++ b/crates/nsb/src/exports.rs
+@@ -2 +2 @@
+-    first,
++    first, other::second,
+EOF
+assert_exit 0 "$SCRIPT" diff \
+  --policy "$FIX/policy.toml" \
+  --lcov "$FIX/diff-covered.lcov" \
+  --diff-file "$TMP/grouped-use.diff" \
+  --source-root "$TMP/tree"
+assert_contains "$(cat "$TMP/out")" "no executable changed production lines" "grouped re-export message"
+pass "a changed grouped re-export can span a diff hunk boundary"
+
 # Covered test lines must not hide uncovered production lines in the same diff.
 # Build a temporary source tree so #[cfg(test)] scanning sees real files.
-mkdir -p "$TMP/tree/crates/nsb/src"
 cat >"$TMP/tree/crates/nsb/src/mixed.rs" <<'EOF'
 pub fn production() {
     let x = 1;
