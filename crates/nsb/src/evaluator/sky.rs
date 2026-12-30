@@ -434,6 +434,67 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_airglow_skies_match_fresh_point_queries() {
+        let evaluator = NsbEvaluator::with_config(
+            NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
+        )
+        .unwrap();
+        let paranal = EL_PARANAL.geodetic();
+        let greenwich = Observer::new_raw(0.0 * DEG, 51.48 * DEG, siderust::qtty::Meters::new(0.0));
+        let directions = [(35.0, 0.0), (50.0, 140.0), (70.0, 260.0)]
+            .map(|(alt, az)| HorizontalTarget::new(alt * DEG, az * DEG));
+        let [lower, upper] = [400.0, 450.0].map(Nanometers::new);
+        let components = ComponentMask::AIRGLOW;
+
+        // Sample both sides of the -10° solar-altitude cutoff at each site.
+        // The same instant also has airglow at Paranal and daylight at Greenwich.
+        let cases = [
+            (paranal, "2023-03-20T09:45:00Z", true),
+            (paranal, "2023-03-20T10:15:00Z", false),
+            (greenwich, "2023-03-20T05:00:00Z", true),
+            (greenwich, "2023-03-20T06:00:00Z", false),
+            (greenwich, "2023-03-20T09:45:00Z", false),
+        ]
+        .map(|(observer, timestamp, airglow)| {
+            let time = utc(timestamp);
+            let expected = directions.map(|direction| {
+                let query = PointQuery::new(observer, time, direction).with_components(components);
+                let value = evaluator
+                    .integrate_band(&query, lower, upper)
+                    .unwrap()
+                    .value();
+                if airglow {
+                    assert!(value > 0.0, "expected airglow at {observer:?}, {timestamp}");
+                } else {
+                    assert_eq!(value, 0.0, "expected zero at {observer:?}, {timestamp}");
+                }
+                value
+            });
+            (evaluator.sky(observer, time, components).unwrap(), expected)
+        });
+
+        const THREADS: usize = 4;
+        let start = std::sync::Barrier::new(THREADS);
+        std::thread::scope(|scope| {
+            let cases = &cases;
+            let start = &start;
+            for offset in 0..THREADS {
+                scope.spawn(move || {
+                    start.wait();
+                    for index in 0..2 * cases.len() {
+                        let (sky, expected) = &cases[(index + offset) % cases.len()];
+                        for (direction, expected) in directions.into_iter().zip(expected) {
+                            let actual =
+                                sky.integrate_band(direction, lower, upper).unwrap().value();
+                            assert_eq!(actual, *expected, "{sky:?}, {direction:?}");
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
     fn a_sky_needs_a_place_a_date_and_data() {
         let (site, time) = (EL_PARANAL.geodetic(), utc("2023-09-29T04:00:00Z"));
         let evaluator = without_starlight_product(NsbModelConfig::generic_clear_sky());
