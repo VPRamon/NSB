@@ -64,7 +64,10 @@ jobs:
       - name: Lint every GitHub Actions workflow
         # v1.7.7 predates GitHub's hosted macos-15-intel label; ignore only this
         # known label diagnostic, not expression or dependency errors.
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -ignore 'label "macos-15-intel" is unknown' .github/workflows/*.yml
+        run: >-
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          -ignore 'label "(macos-15-intel|ubuntu-26\.04)" is unknown'
+          .github/workflows/*.yml
 
   format:
     name: Format
