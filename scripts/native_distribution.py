@@ -247,8 +247,11 @@ def windows_offline(binary, enabled):
 
 def smoke(args):
     archive = args.dist / native_archive_name(args.program, args.tag, args.platform)
-    with tempfile.TemporaryDirectory(prefix="NSB installed package ") as temporary:
-        root = Path(temporary)
+    # The Windows runner's default TEMP can contain an 8.3 username alias.
+    # Firewall program filters require the full executable path.
+    parent = os.environ.get("RUNNER_TEMP") if args.windows_offline else None
+    with tempfile.TemporaryDirectory(prefix="NSB installed package ", dir=parent) as temporary:
+        root = Path(temporary).resolve(strict=True)
         verify_native_archive(archive, args.program, args.tag, args.platform, extract_to=root)
         binary = root / native_executable(args.program, args.platform)
         audit_binary(binary, args.program, args.platform)
