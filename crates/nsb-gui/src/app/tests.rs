@@ -7,17 +7,26 @@ use crate::model::{Component, ComponentSet, Pointing};
 use crate::views::{components as component_views, dome as dome_view, night as night_view};
 use crate::widgets::FIELD_MARGIN;
 use eframe::egui::{pos2, vec2, Event, Id, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+/// Coverage builds make one night series take tens of seconds. Window tests
+/// share that work, so they run one at a time.
+static WINDOW_TESTS: Mutex<()> = Mutex::new(());
 
 struct Window {
     ctx: egui::Context,
     app: NsbApp,
     time: f64,
+    _serial: MutexGuard<'static, ()>,
 }
 
 impl Window {
     /// A moonlit night over CTAO South, with its component values on screen.
     fn open() -> Self {
+        let serial = WINDOW_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let ctx = egui::Context::default();
         let now = "2026-12-24T04:00:00Z".parse().unwrap();
         let app = NsbApp::with_context(&ctx, now);
@@ -25,6 +34,7 @@ impl Window {
             ctx,
             app,
             time: 0.0,
+            _serial: serial,
         };
         window.settle();
         window
@@ -72,6 +82,10 @@ impl Window {
         while !(self.app.results.sky_is_current(&self.app.scenario)
             && self.app.results.series_is_current(&self.app.scenario))
         {
+            let results = &self.app.results;
+            if let Some(error) = results.sky_error.as_ref().or(results.night_error.as_ref()) {
+                panic!("{error}");
+            }
             assert!(start.elapsed() < Duration::from_secs(120), "still waiting");
             std::thread::sleep(Duration::from_millis(5));
             self.frame(vec![]);

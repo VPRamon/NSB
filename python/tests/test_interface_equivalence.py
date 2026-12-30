@@ -13,12 +13,17 @@ from siderust.direction import ICRS
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "crates/nsb/tests/data/interfaces"
+INPUTS = FIXTURES / "inputs.json"
 # Same kernels, with only serialization/ABI rounding permitted. Absolute floor
 # covers physically zero components; this is not a model uncertainty tolerance.
 RTOL, ATOL = 2e-12, 1e-14
-CASES = len(json.loads((FIXTURES / "inputs.json").read_text())["cases"])
-pytestmark = pytest.mark.skipif(os.environ.get("NSB_INTERFACE_TESTS") != "1",
-                              reason="enable installed Rust/Python/CLI checks explicitly")
+ENABLED = os.environ.get("NSB_INTERFACE_TESTS") == "1"
+# Isolated wheel tests copy this module without the repository fixtures.
+CASES = len(json.loads(INPUTS.read_text())["cases"]) if ENABLED else 0
+pytestmark = pytest.mark.skipif(
+    not ENABLED,
+    reason="enable installed Rust/Python/CLI checks explicitly",
+)
 
 
 def zodiacal_extinction(document, case):

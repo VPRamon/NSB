@@ -506,8 +506,23 @@ jobs:
           toolchain: 1.89.0
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install Valgrind
-        run: sudo apt-get update && sudo apt-get install --yes valgrind
+      - name: Use the baseline C library of the reviewed counts
+        # Ubuntu 26.04 runners install the amd64v3 C library. Its mathematical
+        # functions execute a different number of instructions, enough to move
+        # `map` by more than the 10 % review tolerance.
+        run: |
+          set -euo pipefail
+          printf 'APT::Architecture-Variants "";\n' | sudo tee /etc/apt/apt.conf.d/99-nsb-baseline-isa
+          sudo apt-get update
+          sudo apt-get install --yes --reinstall libc6 libc-bin
+          sudo apt-get install --yes valgrind
+          notes=$(readelf -n /usr/lib/x86_64-linux-gnu/libm.so.6)
+          printf '%s\n' "$notes"
+          printf '%s\n' "$notes" | grep -F 'x86 ISA needed: x86-64-baseline'
+          if printf '%s\n' "$notes" | grep -F 'x86-64-v3'; then
+            echo 'the C library still needs x86-64-v3' >&2
+            exit 1
+          fi
       - name: Test the comparison of counts
         run: python3 -m unittest discover -s scripts/tests -p 'test_count_instructions.py'
       - name: Compare the instruction counts with the reviewed ones

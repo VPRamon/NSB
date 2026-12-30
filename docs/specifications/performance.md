@@ -117,5 +117,7 @@ python3 scripts/count-instructions.py --update   # writes the new counts
 
 The check fails when a count is more than 10 % above or below the reviewed one, so the
 review of a change shows what it costs. The version of Rust is fixed because another one
-changes the counts by up to 30 %. Fewer instructions do not always take less time. For a
-change that is meant to be faster, measure times too.
+changes the counts by up to 30 %. The check also uses the baseline C library: the amd64v3
+library of the Ubuntu 26.04 runner changes `map` by more than 10 %, because much of that
+call is the exponential of the mathematical library. Fewer instructions do not always take
+less time. For a change that is meant to be faster, measure times too.
