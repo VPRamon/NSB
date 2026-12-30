@@ -196,7 +196,8 @@ jobs:
           inventory = tomllib.loads(Path("docs/nsb_components/starlight/licensing/artifact-inventory-v1.toml").read_text())
           for artifact in inventory["artifacts"]:
               if artifact["id"] in {"compact-runtime-map-v1", "compact-runtime-sidecar-v1"}:
-                  assert artifact["lifecycle"] == "published" and "git_repository" in artifact["channels"], "record actual Git publication before tagging"
+                  assert artifact["lifecycle"] == "published" and "git_repository" in artifact["channels"], "production assets require their approved Git publication"
+                  assert artifact["channels"] == ["crates_io", "git_repository", "pypi_sdist", "pypi_wheel"], "GitHub release publication is recorded only after the release exists"
           PYCODE
 
       - name: Verify scientific assets and regression matrices before publication
