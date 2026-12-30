@@ -228,14 +228,21 @@ def windows_offline(binary, enabled):
     if not enabled:
         yield
         return
-    rule = f"NSB smoke test {uuid.uuid4()}"
-    command = ["netsh", "advfirewall", "firewall"]
-    subprocess.run([*command, "add", "rule", f"name={rule}", "dir=out",
-                    "action=block", f"program={binary}", "enable=yes"], check=True)
+    environment = dict(os.environ, NSB_SMOKE_FIREWALL_RULE=f"NSB smoke test {uuid.uuid4()}",
+                       NSB_SMOKE_BINARY=str(binary))
+    powershell = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
+    subprocess.run([
+        *powershell,
+        "New-NetFirewallRule -DisplayName $env:NSB_SMOKE_FIREWALL_RULE -Direction Outbound "
+        "-Action Block -Program $env:NSB_SMOKE_BINARY -ErrorAction Stop | Out-Null",
+    ], check=True, env=environment)
     try:
         yield
     finally:
-        subprocess.run([*command, "delete", "rule", f"name={rule}"], check=True)
+        subprocess.run([
+            *powershell,
+            "Remove-NetFirewallRule -DisplayName $env:NSB_SMOKE_FIREWALL_RULE -ErrorAction Stop",
+        ], check=True, env=environment)
 
 
 def smoke(args):
