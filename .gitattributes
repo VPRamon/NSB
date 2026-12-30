@@ -7,3 +7,5 @@ python/tests/fixtures/airglow-calibration.toml -text
 crates/nsb/tests/data/interfaces/** -text
 # The bundled F10.7 store records the checksum of these downloads.
 crates/nsb-data-tools/tests/fixtures/f107-history/** -text
+# The Starlight redistribution decision pins the exact bytes of its review bundle.
+docs/nsb_components/starlight/release-candidate/review-bundle-v1.toml -text

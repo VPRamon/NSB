@@ -13,7 +13,7 @@ The applications run offline and each archive can be installed on its own.
 
 | System | Architecture | Requirements |
 | --- | --- | --- |
-| Linux | x86_64, aarch64 | CLI uses static MUSL. GUI needs a glibc 2.39 or newer system with X11 or Wayland and an OpenGL driver. CI uses Ubuntu 24.04 for both. |
+| Linux | x86_64, aarch64 | CLI uses static MUSL. GUI needs a glibc 2.39 or newer system with X11 or Wayland, an OpenGL driver, and XKB keyboard libraries (including `libxkbcommon-x11.so.0` on X11). CI uses Ubuntu 24.04 for both. |
 | macOS | Intel, Apple Silicon | macOS 13 deployment target. CI uses macOS 15. The GUI comes in `NSB.app`. |
 | Windows | x86_64 | Windows 10 and 11 are the Windows desktop targets. The GUI needs an OpenGL driver. CI uses Windows Server 2025. |
 
