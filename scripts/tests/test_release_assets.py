@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,6 +103,11 @@ class ReleaseTests(unittest.TestCase):
         path.write_bytes(path.read_bytes()[:-6])
         with self.assertRaises(EOFError):
             verify(path)
+
+    def test_native_archive_must_identify_the_tagged_commit(self):
+        path = self.native_archive("nsb-cli", "linux-x86_64")
+        with self.assertRaisesRegex(ValueError, "wrong source commit"):
+            release.verify_native_archive(path, "nsb-cli", "v0.4.0", "linux-x86_64", commit="a" * 40)
 
     def test_complete_native_release_and_checksums(self):
         files = self.artifacts("0.4.0")
@@ -220,12 +226,14 @@ class ReleaseTests(unittest.TestCase):
         def ready(event, mode, r, cancelled=False):
             if cancelled or r["scientific"] != "success":
                 return False
-            if event == "push":
+            if event == "push" or mode == "initial-release":
                 return r["crates"] == "success" and r["pypi"] == "success"
             return (event == "workflow_dispatch" and r["validate"] == "success" and
                     (r["sdist"] == "success" or (mode == "github-release" and r["sdist"] == "skipped")))
         base = dict(scientific="success", crates="success", pypi="success", validate="skipped", sdist="skipped")
         self.assertTrue(ready("push", "pypi-sdist", base))
+        self.assertTrue(ready("workflow_dispatch", "initial-release", base))
+        self.assertFalse(ready("workflow_dispatch", "initial-release", {**base, "pypi": "failure"}))
         for key in ("scientific", "crates", "pypi"):
             with self.subTest(key=key):
                 self.assertFalse(ready("push", "pypi-sdist", {**base, key: "failure"}))
@@ -251,6 +259,49 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid release commit"):
             release.verify_ci_run({"workflow_runs": [run]}, "main")
 
+    def test_initial_release_requires_two_successful_main_ci_runs(self):
+        tag_sha, main_sha = "a" * 40, "b" * 40
+        ci = dict(path=".github/workflows/ci.yml", head_sha=tag_sha, head_branch="main",
+                  event="push", status="completed", conclusion="success", html_url="https://example.invalid")
+        current = {"workflow_runs": [dict(ci, head_sha=main_sha)]}
+        release.verify_initial_sources(ci, tag_sha, current, main_sha)
+        for changes in ({"head_sha": main_sha}, {"path": ".github/workflows/publish.yml"},
+                        {"event": "pull_request"}, {"conclusion": "failure"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                release.verify_initial_sources(dict(ci, **changes), tag_sha, current, main_sha)
+        with self.assertRaises(ValueError):
+            release.verify_initial_sources(ci, tag_sha, {"workflow_runs": [ci]}, main_sha)
+
+    def test_initial_release_requires_absence_on_all_channels(self):
+        def query(url):
+            if existing and existing in url:
+                return {}
+            raise HTTPError(url, 404, "absent", None, None)
+
+        existing = None
+        release.require_unpublished("v0.4.0", "VPRamon/NSB", query)
+        for existing in ("crates.io", "pypi.org", "api.github.com"):
+            with self.subTest(existing=existing), self.assertRaisesRegex(ValueError, "already exists"):
+                release.require_unpublished("v0.4.0", "VPRamon/NSB", query)
+        with self.assertRaises(HTTPError):
+            release.require_unpublished("v0.4.0", "VPRamon/NSB",
+                                        self.fail_query)
+
+    @staticmethod
+    def fail_query(url):
+        raise HTTPError(url, 503, "unavailable", None, None)
+
+    def test_partial_recovery_binds_dispatch_to_tag_and_commit(self):
+        run = dict(event="workflow_dispatch", head_branch="main",
+                   path=".github/workflows/publish.yml", status="completed", conclusion="failure")
+        receipt = dict(mode="initial-release", tag="v0.4.0", sha="a" * 40)
+        release.verify_initial_origin(run, "v0.4.0", "a" * 40, receipt)
+        for changes in ({"sha": "b" * 40}, {"tag": "v0.5.0"}, {"mode": "github-release"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                release.verify_initial_origin(run, "v0.4.0", "a" * 40, dict(receipt, **changes))
+        with self.assertRaises(ValueError):
+            release.verify_initial_origin(dict(run, head_branch="feature"), "v0.4.0", "a" * 40, receipt)
+
     def test_workflow_has_explicit_success_gate_and_no_generated_notes(self):
         workflow = (ROOT / ".github/workflows/publish.yml").read_text()
         self.assertIn('gh run watch "$ci_run_id" --exit-status', workflow)
@@ -268,7 +319,11 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("name: crates-io", workflow)
         self.assertNotIn("--generate-notes", workflow)
         self.assertIn('if ! gh api --include "$release_api"', workflow)
-        self.assertIn('needs: verify-native-artifacts', workflow)
+        self.assertIn('needs: [validate, verify-native-artifacts]', workflow)
+        self.assertIn("needs.build-native-cli.result == 'skipped'", workflow)
+        self.assertIn("needs.build-native-gui.result == 'skipped'", workflow)
+        self.assertIn('inputs.ci_run_id || github.run_id', workflow)
+        self.assertIn('name: initial-release-source', workflow)
         self.assertIn('packages-dir: dist/python/', workflow)
         self.assertIn('verify-github --tag "$RELEASE_TAG"', workflow)
         self.assertIn('"$wheels_sha" == "$current_tag_sha"', workflow)
