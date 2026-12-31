@@ -222,7 +222,7 @@ def assemble_release(python_dir, native_dir, output, tag, *, commit=None):
     (output / "SHA256SUMS").write_bytes(checksum_bytes(files))
 
 
-def verify_release(directory, tag, source=ROOT, *, published=False, missing_sdist=False):
+def verify_release(directory, tag, source=ROOT, *, published=False, missing_sdist=False, commit=None):
     inventory = {path.name: path for path in directory.iterdir()}
     if len(inventory) != 17 or any(not p.is_file() or p.is_symlink() for p in inventory.values()):
         raise ValueError("expected exactly 17 regular release assets")
@@ -232,7 +232,7 @@ def verify_release(directory, tag, source=ROOT, *, published=False, missing_sdis
     for name, (program, platform) in native_inventory(tag).items():
         if name not in inventory:
             raise ValueError(f"missing native release asset: {name}")
-        verify_native_archive(inventory.pop(name), program, tag, platform, source)
+        verify_native_archive(inventory.pop(name), program, tag, platform, source, commit=commit)
     files = verify_python_files(sorted(inventory.values()), tag)
     if published or missing_sdist:
         verify_published(files, tag, missing_sdist=missing_sdist)
@@ -368,13 +368,19 @@ def require_unpublished(tag, repository, get_json):
         raise ValueError(f"{tag} already exists at {endpoint}")
 
 
-def verify_initial_origin(run, tag, sha, receipt):
+def verify_initial_origin(run, tag, sha, receipt, jobs=None):
     """A dispatch runs on main, so its head SHA identifies the workflow, not the tag."""
     if (run.get("event") != "workflow_dispatch" or run.get("head_branch") != "main"
             or run.get("path") != ".github/workflows/publish.yml"
             or run.get("status") != "completed"
             or receipt != {"mode": "initial-release", "tag": tag, "sha": sha}):
         raise ValueError("initial release receipt does not match the tagged commit")
+    if jobs is not None:
+        required = {"Validate release", "Verify the full release before publishing"}
+        for name in required:
+            results = [job["conclusion"] for job in jobs["jobs"] if job["name"] == name]
+            if results != ["success"]:
+                raise ValueError(f"unverified original release job: {name}")
 
 
 def _get_json(url):
@@ -434,6 +440,7 @@ def main(argv=None):
     release.add_argument("--tag", required=True)
     release.add_argument("--dist", type=Path, required=True)
     release.add_argument("--source", type=Path, default=ROOT)
+    release.add_argument("--commit")
     release.add_argument("--python-out", type=Path)
     state = release.add_mutually_exclusive_group()
     state.add_argument("--published", action="store_true")
@@ -458,6 +465,7 @@ def main(argv=None):
     origin.add_argument("--sha", required=True)
     origin.add_argument("--run", type=Path, required=True)
     origin.add_argument("--receipt", type=Path, required=True)
+    origin.add_argument("--jobs", type=Path)
     args = parser.parse_args(argv)
     if args.command == "initial":
         verify_initial_sources(json.loads(args.run.read_text()), args.sha,
@@ -465,7 +473,8 @@ def main(argv=None):
         require_unpublished(args.tag, args.repository, _get_json)
     elif args.command == "initial-origin":
         verify_initial_origin(json.loads(args.run.read_text()), args.tag, args.sha,
-                              json.loads(args.receipt.read_text()))
+                              json.loads(args.receipt.read_text()),
+                              json.loads(args.jobs.read_text()) if args.jobs else None)
     elif args.command == "ci":
         print(verify_ci_run(json.loads(args.runs.read_text()), args.sha))
     elif args.command == "notes":
@@ -481,7 +490,7 @@ def main(argv=None):
         verify_native_artifacts(args.dist, args.tag, commit=args.commit)
     elif args.command == "verify-release":
         files = verify_release(args.dist, args.tag, args.source, published=args.published,
-                               missing_sdist=args.missing_sdist)
+                               missing_sdist=args.missing_sdist, commit=args.commit)
         if args.python_out:
             args.python_out.mkdir(parents=True, exist_ok=False)
             for artifact in files:
