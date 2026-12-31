@@ -296,11 +296,32 @@ class ReleaseTests(unittest.TestCase):
                    path=".github/workflows/publish.yml", status="completed", conclusion="failure")
         receipt = dict(mode="initial-release", tag="v0.4.0", sha="a" * 40)
         release.verify_initial_origin(run, "v0.4.0", "a" * 40, receipt)
+        jobs = {"jobs": [
+            {"name": "Validate release", "conclusion": "success"},
+            {"name": "Verify the full release before publishing", "conclusion": "success"},
+            {"name": "Publish to crates.io", "conclusion": "skipped"},
+        ]}
+        release.verify_initial_origin(run, "v0.4.0", "a" * 40, receipt, jobs)
+        for job in jobs["jobs"][:2]:
+            job["conclusion"] = "skipped"
+            with self.assertRaisesRegex(ValueError, "unverified original release job"):
+                release.verify_initial_origin(run, "v0.4.0", "a" * 40, receipt, jobs)
+            job["conclusion"] = "success"
         for changes in ({"sha": "b" * 40}, {"tag": "v0.5.0"}, {"mode": "github-release"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 release.verify_initial_origin(run, "v0.4.0", "a" * 40, dict(receipt, **changes))
         with self.assertRaises(ValueError):
             release.verify_initial_origin(dict(run, head_branch="feature"), "v0.4.0", "a" * 40, receipt)
+
+    def test_publication_requires_explicit_success_after_skipped_builds(self):
+        workflow = (ROOT / ".github/workflows/publish.yml").read_text()
+        for job, prerequisite in (("publish-crates-io", "verify-native-artifacts"),
+                                  ("publish-pypi", "publish-crates-io")):
+            with self.subTest(job=job):
+                job_block = workflow.split(f"\n  {job}:\n", 1)[1].split("    runs-on:", 1)[0]
+                self.assertIn("if: ${{ !cancelled()", job_block)
+                self.assertIn("needs.validate.result == 'success'", job_block)
+                self.assertIn(f"needs.{prerequisite}.result == 'success'", job_block)
 
     def test_workflow_has_explicit_success_gate_and_no_generated_notes(self):
         workflow = (ROOT / ".github/workflows/publish.yml").read_text()

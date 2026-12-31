@@ -45,15 +45,26 @@ for the commit running the recovery. It validates the recorded Git publication
 against the tagged Starlight approval, downloads the ten native packages from
 the original CI and builds the Python distributions from the tagged commit.
 
-For the failed initial publication of v0.4.0, use the following command after
-the recovery workflow has merged and its main CI has passed.
+If an initial run verified all 17 files and stopped before publication, pass
+its ID as `verified_run_id` to reuse the complete set. The workflow checks the
+original validation and assembly jobs, the source receipt, the Git publication
+inventory and all archive checksums. Omit this input to build the Python
+distributions again.
+
+For v0.4.0, run 52867586381 verified the full release but skipped publication.
+After the fix has merged and its main CI has passed, dispatch the following.
 
 ```bash
 gh workflow run publish.yml --ref main \
   -f recovery_mode=initial-release \
   -f recovery_tag=v0.4.0 \
-  -f ci_run_id=52846303292
+  -f ci_run_id=52846303292 \
+  -f verified_run_id=52867586381
 ```
+
+Check the outcome of **Publish to crates.io**, **Publish to PyPI** and
+**Publish GitHub Release** individually. GitHub can report a successful run
+when it skips jobs.
 
 For partial recovery of v0.4.0 and later, enter the same original release run
 ID in both `wheels_run_id` and `sdist_run_id`. That run must have uploaded
