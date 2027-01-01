@@ -22,9 +22,16 @@ jobs:
       CHECKSUMS_SHA: 8103fbae4c1c08c055ea288e1a9e195c9900b6f40d6337fc0851413a2ebd4c73
       PACKAGE: ghcr.io/vpramon/nsb-release:v0.4.0
     steps:
-      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
-        with:
-          version: 1.5.0
+      - name: Install ORAS 1.5.0
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz \
+            --output oras.tar.gz
+          echo 'a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6  oras.tar.gz' | sha256sum --check
+          tar -xzf oras.tar.gz oras
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Download the published release and verify its files
         env:
