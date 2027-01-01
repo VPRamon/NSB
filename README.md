@@ -20,8 +20,9 @@ the same scientific engine.
 
 ![NSB desktop explorer at CTAO South showing a sky map, stacked brightness by component and observing windows](docs/images/nsb-desktop-sky.webp)
 
-*NSB v0.4.0 at CTAO South. The sky map and night chart show the modeled
-background, and the sidebar lists intervals below the selected radiance limit.*
+*NSB v0.4.0 at CTAO South with PALACE continuum airglow selected. The sky map
+extends below 30° altitude, and the sidebar lists intervals below the selected
+radiance limit.*
 
 ## Install
 
