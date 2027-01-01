@@ -7,74 +7,199 @@
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](https://www.rust-lang.org/)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
-**Night-sky background evaluation and observation planning for ground-based astronomy.**
+**Explore the night-sky background and find observing windows for your target.**
 
-NSB estimates the optical night-sky background at an observatory, UTC time,
-and target direction. It also finds observing windows that satisfy sky-brightness,
-Sun-altitude, and target-altitude constraints. Use the same Rust-powered scientific
-engine from **Rust**, **Python**, the **command line**, or the
-[**desktop explorer**](#desktop-explorer).
+Choose an observatory, night and target to see where the sky is brightest,
+what contributes to the background and when your target meets your observing
+constraints. The desktop explorer, CLI, Python bindings and Rust library use
+the same scientific engine.
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/485394ae-8629-4851-ba57-50daadb436a1" width="860" alt="All-sky integrated starlight radiance in Galactic Mollweide projection">
-</p>
-<p align="center"><sub>
-  Integrated starlight data product in Galactic coordinates; not a total NSB prediction.
-</sub></p>
+[Install the desktop app and CLI](#install) ·
+[Try an example](#quickstart) ·
+[Read the documentation](docs/README.md)
 
-## Scientific scope
+![NSB desktop explorer at CTAO South showing a sky map, stacked brightness by component and observing windows](docs/images/nsb-desktop-sky.webp)
 
-NSB combines zodiacal light, integrated starlight, airglow and scattered
-moonlight. The default configuration is a **planning model**, not an
-observatory-calibrated prediction of absolute night-sky brightness.
-
-In v0.3.0, Automatic Airglow selects the experimental PALACE Oxygen model
-(`ParanalPalaceOxygenV1`), valid for the standard continuum geometry and
-**zenith distances up to 60°**. Outside that domain NSB returns an explicit
-error rather than substituting a different model. Select
-`ParanalPalaceV1` for continuum-only calculations and broader geometries;
-that is a different physical model, not a calibrated substitute.
-
-The integrated Starlight product is a provenance-checked 300–650 nm map;
-its cross-implementation validation does not establish absolute observational
-accuracy. CTAO site profiles are planning presets, not site calibrations.
-See the [scientific validation and limitations](docs/scientific-validation.md)
-before interpreting predictions or using them in a scientific publication.
-The [model maturity contract](docs/specifications/model-maturity.md) specifies
-the status and validated domain of each component.
+*NSB v0.4.0 at CTAO South. The sky map and night chart show the modeled
+background, and the sidebar lists intervals below the selected radiance limit.*
 
 ## Install
 
-| Interface | Installation | Requirements |
-| --- | --- | --- |
-| **CLI** | Extract an `nsb-cli` archive from [Download NSB](https://github.com/VPRamon/NSB/releases/latest) | [Supported OS and architecture](docs/user-guide/getting-started.md#precompiled-applications) |
-| **Desktop GUI** | Extract an `nsb` archive from [Download NSB](https://github.com/VPRamon/NSB/releases/latest) | [Supported OS and graphical desktop](docs/user-guide/getting-started.md#precompiled-applications) |
-| **Python** | `python -m pip install nsb-py` | Python 3.10+ |
-| **Rust** | `cargo add nsb` | Rust 1.89+ |
+The prebuilt **desktop app** and **CLI** run offline. Copy the block for your
+system to install both into your home directory.
 
-Precompiled applications are introduced in v0.4.0. Use `nsb-cli --help` for the
-terminal application and `nsb` for the desktop application on Linux. On
-Windows open `nsb.exe`, and on macOS open `NSB.app`. The two applications run
-offline and can be installed independently.
+<details>
+<summary><strong>Linux and macOS</strong></summary>
 
-For reproducible library use, pin the released version and record the
-scientific asset and model identities. The PyPI distribution
-[`nsb-py`](https://pypi.org/project/nsb-py/) is imported as `nsb`.
-The [crates.io library](https://crates.io/crates/nsb) is also named `nsb`.
-The Rust example below also uses Siderust, Tempoch and Chrono at the API boundary.
+Paste into a terminal. The commands choose the archive for your system and
+CPU and check that the CLI starts.
+
+```bash
+(
+  set -eu
+  version=v0.4.0
+  case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=macos ;;
+    *) echo "Use the PowerShell instructions on Windows." >&2; exit 1 ;;
+  esac
+  case "$(uname -m)" in
+    x86_64) arch=x86_64 ;;
+    aarch64|arm64) arch=aarch64 ;;
+    *) echo "This CPU has no prebuilt NSB archive." >&2; exit 1 ;;
+  esac
+
+  dest="$HOME/.local/opt/nsb/$version"
+  downloads=$(mktemp -d)
+  trap 'rm -rf "$downloads"' EXIT
+  mkdir -p "$dest"
+
+  for app in nsb nsb-cli; do
+    archive="$app-$version-$os-$arch.tar.gz"
+    curl -fsSL "https://github.com/VPRamon/NSB/releases/download/$version/$archive" \
+      -o "$downloads/$archive"
+    tar -xzf "$downloads/$archive" -C "$dest"
+  done
+
+  "$dest/nsb-cli/nsb-cli" --help
+)
+```
+
+**Start the desktop app** on Linux from a graphical session.
+
+```bash
+"$HOME/.local/opt/nsb/v0.4.0/nsb/nsb"
+```
+
+On macOS, open the app bundle.
+
+```bash
+open "$HOME/.local/opt/nsb/v0.4.0/nsb/NSB.app"
+```
+
+**Use the CLI by name** in your current terminal.
+
+```bash
+export PATH="$HOME/.local/opt/nsb/v0.4.0/nsb-cli:$PATH"
+nsb-cli --help
+```
+
+The Linux desktop app needs glibc 2.39 or newer, a graphical session,
+OpenGL and XKB keyboard libraries. The macOS app targets macOS 13 or later.
+See the [platform requirements and troubleshooting](docs/user-guide/getting-started.md#precompiled-applications).
+
+</details>
+
+<details>
+<summary><strong>Windows (x64)</strong></summary>
+
+Paste into PowerShell to install both apps under `$HOME\NSB\v0.4.0`.
+The last two lines make `nsb-cli` available in this PowerShell session and
+show its help.
+
+```powershell
+$version = 'v0.4.0'
+$dest = Join-Path $HOME "NSB\$version"
+$base = "https://github.com/VPRamon/NSB/releases/download/$version"
+New-Item -ItemType Directory -Force -Path $dest -ErrorAction Stop | Out-Null
+
+foreach ($app in 'nsb', 'nsb-cli') {
+    $archive = "$app-$version-windows-x86_64.zip"
+    $zip = Join-Path $dest $archive
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile $zip -ErrorAction Stop
+    Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force -ErrorAction Stop
+    Remove-Item -LiteralPath $zip
+}
+
+$env:Path = "$(Join-Path $dest 'nsb-cli');$env:Path"
+nsb-cli --help
+```
+
+**Start the desktop app** from PowerShell or open `nsb.exe` in Explorer.
+
+```powershell
+Start-Process -FilePath "$HOME\NSB\v0.4.0\nsb\nsb.exe"
+```
+
+The Windows desktop app needs an OpenGL driver.
+
+</details>
+
+For manual installation and SHA-256 verification, see the
+[installation guide](docs/user-guide/getting-started.md#precompiled-applications)
+and the [release downloads](https://github.com/VPRamon/NSB/releases/latest).
+For source builds, see the [CLI](crates/nsb-cli/README.md) and
+[GUI](crates/nsb-gui/README.md) guides.
+
+### Python and Rust libraries
+
+Install the [Python distribution](https://pypi.org/project/nsb-py/) with Python
+3.10 or later. Import it as `nsb`.
+
+```bash
+python -m pip install nsb-py
+```
+
+Add the [Rust crate](https://crates.io/crates/nsb) with Rust 1.89 or later.
+The command includes the dependencies used in the example below.
 
 ```bash
 cargo add nsb siderust@0.15.1 tempoch@0.11.1 chrono@0.4
 ```
 
-Source-build instructions are in the [CLI](crates/nsb-cli/README.md) and
-[GUI](crates/nsb-gui/README.md) developer sections.
+For reproducible library use, pin the released version and record the
+scientific asset and model identities.
 
 ## Quickstart
 
-All examples use **Sagittarius A\*** (RA 266.41683°, Dec −29.00781°).
+The point-evaluation examples use **Sagittarius A\*** (RA 266.41683°, Dec −29.00781°).
 Point evaluations return integrated photon radiance over **300–650 nm**
 in `ph cm^-2 ns^-1 sr^-1`.
+
+### Desktop explorer
+
+Open the installed desktop application to find dark intervals for a target
+and see which components contribute most to the sky brightness.
+
+1. Choose an observatory and a night. Select **RA/Dec** and enter
+   `05h34m31s +22°00′52″` to track the Crab Nebula (ICRS). For a pointing
+   fixed relative to the horizon, choose **Alt/Az** instead.
+2. Drag the time marker in **Night** to see the sky map at that time. Times
+   are in UTC unless you choose another time zone. Isolate a component to
+   inspect its contribution. Turn all components back on before searching for
+   windows with the full model.
+3. In **Observing windows**, set the maximum total radiance, the minimum
+   target altitude and the maximum Sun altitude. Click an interval to jump to
+   its midpoint. The explorer uses the same search as `nsb-cli window`,
+   independent of the chart sampling.
+4. Open **Instruments** to try a synthetic telescope or define your own.
+   Inspect the incident rate at the mirror and hover over the camera to
+   compare incident and detected photon rates for each pixel.
+
+![NSB desktop Instruments view showing a synthetic telescope mirror and camera pixels, with incident and detected photon rates](docs/images/nsb-desktop-instruments.webp)
+
+**Hatching marks undefined values.** The explorer evaluates astronomical
+night only (Sun below −18°). With the default Oxygen airglow enabled, the
+total is undefined below 30° altitude and the search respects that floor.
+See the [explorer guide](crates/nsb-gui/README.md) for input formats, model
+controls and display limits.
+
+### CLI
+
+After installing the executable above, evaluate the same target, time and
+coordinates with the same generic clear-sky assumptions:
+
+```bash
+nsb-cli --format table point \
+  --time 2026-06-19T03:00:00Z \
+  --lon -70.31634 --lat -24.683427 --height 2184.6 \
+  --site-profile generic-clear-sky \
+  --ra 266.41683 --dec -29.00781
+```
+
+Use `--format json` or `--format csv` for machine-readable output.
+For observing-window searches (`nsb-cli window`), named observatories and advanced
+options, follow the [CLI getting-started guide](docs/user-guide/getting-started.md).
 
 ### Python
 
@@ -135,48 +260,26 @@ light, describe your own observatory and show what is behind a result. See also 
 [Rust API documentation](https://docs.rs/nsb).
 NSB uses Siderust and Tempoch types at its public Rust boundaries.
 
-### CLI
+## Scientific scope
 
-After installing the executable above, evaluate the same target, time and
-coordinates with the same generic clear-sky assumptions:
+NSB combines zodiacal light, integrated starlight, airglow and scattered
+moonlight. The default configuration is a **planning model**, not an
+observatory-calibrated prediction of absolute night-sky brightness.
 
-```bash
-nsb-cli --format table point \
-  --time 2026-06-19T03:00:00Z \
-  --lon -70.31634 --lat -24.683427 --height 2184.6 \
-  --site-profile generic-clear-sky \
-  --ra 266.41683 --dec -29.00781
-```
+In v0.3.0, Automatic Airglow selects the experimental PALACE Oxygen model
+(`ParanalPalaceOxygenV1`), valid for the standard continuum geometry and
+**zenith distances up to 60°**. Outside that domain NSB returns an explicit
+error rather than substituting a different model. Select
+`ParanalPalaceV1` for continuum-only calculations and broader geometries;
+that is a different physical model, not a calibrated substitute.
 
-Use `--format json` or `--format csv` for machine-readable output.
-For observing-window searches (`nsb-cli window`), named observatories and advanced
-options, follow the [CLI getting-started guide](docs/user-guide/getting-started.md).
-
-### Desktop explorer
-
-Open the installed desktop application to find dark intervals for a target
-and see which components contribute most to the sky brightness.
-
-1. Choose an observatory and a night. Select **RA/Dec** and enter
-   `05h34m31s +22°00′52″` to track the Crab Nebula (ICRS). For a pointing
-   fixed relative to the horizon, choose **Alt/Az** instead.
-2. Drag the time marker in **Night** to see the sky map at that time. Times
-   are in UTC unless you choose another time zone. Isolate a component to
-   inspect its contribution. Turn all components back on before searching for
-   windows with the full model.
-3. In **Observing windows**, set the maximum total radiance, the minimum
-   target altitude and the maximum Sun altitude. Click an interval to jump to
-   its midpoint. The explorer uses the same search as `nsb-cli window`,
-   independent of the chart sampling.
-4. Open **Instruments** to try a synthetic telescope or define your own.
-   Inspect the incident rate at the mirror and hover over the camera to
-   compare incident and detected photon rates for each pixel.
-
-**Hatching marks undefined values.** The explorer evaluates astronomical
-night only (Sun below −18°). With the default Oxygen airglow enabled, the
-total is undefined below 30° altitude and the search respects that floor.
-See the [explorer guide](crates/nsb-gui/README.md) for input formats, model
-controls and display limits.
+The integrated Starlight product is a provenance-checked 300–650 nm map;
+its cross-implementation validation does not establish absolute observational
+accuracy. CTAO site profiles are planning presets, not site calibrations.
+See the [scientific validation and limitations](docs/scientific-validation.md)
+before interpreting predictions or using them in a scientific publication.
+The [model maturity contract](docs/specifications/model-maturity.md) specifies
+the status and validated domain of each component.
 
 ## What can NSB do?
 
