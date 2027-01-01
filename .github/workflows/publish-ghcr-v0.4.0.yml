@@ -1,0 +1,62 @@
+name: Publish NSB v0.4.0 to GHCR
+
+on:
+  push:
+    branches: [release/ghcr-v0.4.0]
+    paths: [.github/workflows/publish-ghcr-v0.4.0.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: publish-ghcr-v0.4.0
+
+jobs:
+  publish:
+    if: github.repository == 'VPRamon/NSB' && github.ref == 'refs/heads/release/ghcr-v0.4.0'
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: v0.4.0
+      RELEASE_SHA: 3fce3ad72ad8f8a1f5bba25e9a211bf16835dc50
+      CHECKSUMS_SHA: 8103fbae4c1c08c055ea288e1a9e195c9900b6f40d6337fc0851413a2ebd4c73
+      PACKAGE: ghcr.io/vpramon/nsb-release:v0.4.0
+    steps:
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        with:
+          version: 1.5.0
+
+      - name: Download the published release and verify its files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"
+          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .object.sha)"
+          test "$tag_commit" = "$RELEASE_SHA"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release
+          cd release
+          echo "$CHECKSUMS_SHA  SHA256SUMS" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          diff -u <(awk '{print $2}' SHA256SUMS | LC_ALL=C sort) \
+            <(find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort)
+
+      - name: Publish and verify the OCI package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          (
+            cd release
+            oras push --artifact-type application/vnd.nsb.release.v1 \
+              --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "org.opencontainers.image.revision=$RELEASE_SHA" \
+              --annotation "org.opencontainers.image.version=${RELEASE_TAG#v}" \
+              --annotation "org.opencontainers.image.description=NSB v0.4.0 native binaries and Python distributions" \
+              "$PACKAGE" *
+          )
+          manifest="$(oras resolve "$PACKAGE")"
+          oras pull "${PACKAGE%:*}@$manifest" --output pulled
+          diff -qr release pulled
+          printf 'Verified `%s@%s`.\n' "${PACKAGE%:*}" "$manifest" >> "$GITHUB_STEP_SUMMARY"
