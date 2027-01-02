@@ -91,3 +91,5 @@ def test_presets():
     assert nsb.SiteProfile.CTA_NORTH.as_str() == "ctao-north-planning"
     assert nsb.SiteProfile.CTA_SOUTH.as_str() == "ctao-south-planning"
     assert nsb.SiteProfile.CTA_NORTH != nsb.SiteProfile.CTA_SOUTH
+    assert nsb.SiteProfile.MAGIC.as_str() == "magic-planning"
+    assert nsb.SiteProfile.HESS.as_str() == "hess-planning"

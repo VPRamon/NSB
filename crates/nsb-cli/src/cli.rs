@@ -140,7 +140,7 @@ impl FromStr for SiteProfileArg {
     fn from_str(value: &str) -> Result<Self, String> {
         if Path::new(value).extension().is_some_and(|it| it == "toml") {
             Ok(Self::File(value.into()))
-        } else if site_profiles::NAMES.contains(&value) {
+        } else if site_profiles::NAMES.contains(&value) || value == site_profiles::FACT {
             Ok(Self::BuiltIn(value.to_owned()))
         } else {
             Err(format!(
@@ -178,7 +178,8 @@ pub struct ModelArgs {
     pub components: String,
 
     /// Atmosphere of the site, selected independently of its location:
-    /// generic-clear-sky, cta-north, cta-south, or a TOML file with your own values.
+    /// generic-clear-sky, cta-north, cta-south, magic (also FACT), hess, or a TOML file
+    /// with your own values.
     #[arg(long, value_name = "NAME|FILE.toml", default_value = site_profiles::GENERIC_CLEAR_SKY)]
     pub site_profile: SiteProfileArg,
 

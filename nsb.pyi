@@ -24,6 +24,8 @@ class IoError(NsbError): ...
 class SiteProfile:
     GENERIC_CLEAR_SKY: Final[SiteProfile]
     CTA_NORTH: Final[SiteProfile]
+    MAGIC: Final[SiteProfile]
+    HESS: Final[SiteProfile]
     CTA_SOUTH: Final[SiteProfile]
     def __init__(self, name: str, *, provenance: str, aerosol_optical_depth: float | None = None, aerosol_wavelength_nm: float | None = None, angstrom_exponent: float | None = None, surface_pressure_hpa: float | None = None) -> None: ...
     @staticmethod

@@ -269,16 +269,26 @@ pub enum Atmosphere {
     GenericClearSky,
     CtaoNorth,
     CtaoSouth,
+    Magic,
+    Hess,
 }
 
 impl Atmosphere {
-    pub const ALL: [Self; 3] = [Self::GenericClearSky, Self::CtaoNorth, Self::CtaoSouth];
+    pub const ALL: [Self; 5] = [
+        Self::GenericClearSky,
+        Self::CtaoNorth,
+        Self::CtaoSouth,
+        Self::Magic,
+        Self::Hess,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::GenericClearSky => "Generic clear sky",
             Self::CtaoNorth => "CTAO North preset",
             Self::CtaoSouth => "CTAO South preset",
+            Self::Magic => "MAGIC / FACT preset",
+            Self::Hess => "H.E.S.S. preset",
         }
     }
 
@@ -287,6 +297,8 @@ impl Atmosphere {
             Self::GenericClearSky => site_profiles::GENERIC_CLEAR_SKY,
             Self::CtaoNorth => site_profiles::CTA_NORTH,
             Self::CtaoSouth => site_profiles::CTA_SOUTH,
+            Self::Magic => site_profiles::MAGIC,
+            Self::Hess => site_profiles::HESS,
         }
     }
 }

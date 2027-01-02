@@ -70,7 +70,7 @@ default effective catalog is Siderust builtins extended by
 VERITAS, FAST, GTC, …). Pass `--observatory-catalog <path>` to `point`,
 `window`, or `sites` to **replace** that effective catalog for the command.
 NSB aliases are naming conveniences only. `--site-profile` independently selects the
-atmosphere: `generic-clear-sky`, `cta-north`, `cta-south`, or a TOML file with the
+atmosphere: `generic-clear-sky`, `cta-north`, `cta-south`, `magic` (also `fact`), `hess`, or a TOML file with the
 pressure and aerosol of
 [your own site](../../docs/user-guide/observatory-customization.md#the-atmosphere-of-your-site).
 

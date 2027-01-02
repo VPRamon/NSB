@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Vallés Puig, Ramon
+schema_version = 1
+name = "magic-planning"
+provenance = """
+Planning preset for MAGIC and FACT, which share a site on La Palma. Average pressure and \
+mean aerosol of clear nights of 2013-2020 above the MAGIC lidar at 2,200 m (Fruck et al. \
+2022, MNRAS 515, 4520). The exponent is the middle of 1.5-2.0, measured without dust at \
+Izana (Maring et al. 2000). This is not a calibration of the site, and it leaves out \
+Saharan dust."""
+surface_pressure_hpa = 788.0
+
+[aerosol]
+optical_depth = 0.030
+wavelength_nm = 532.0
+angstrom_exponent = 1.75
