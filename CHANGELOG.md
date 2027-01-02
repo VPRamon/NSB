@@ -5,6 +5,14 @@ tag-triggered publication workflow succeeds.
 
 ## [Unreleased]
 
+### Added
+
+- Planning presets for the atmosphere of MAGIC and FACT (`magic`, `fact`) and of
+  H.E.S.S. (`hess`) in the command line, the desktop explorer and Python
+  (`SiteProfile.MAGIC`, `SiteProfile.HESS`). The H.E.S.S. aerosol is derived from
+  star transmissions of 2000, with an uncertainty as large as the value. None of
+  them is a calibration of the site.
+
 ### Changed
 
 - The default airglow model has a value down to the horizon (#363). It stopped 30°

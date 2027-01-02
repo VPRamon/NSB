@@ -87,6 +87,9 @@ nsb-cli point \
   --dec 22.0145
 ```
 
+The imaging telescopes have presets too: `--site MAGIC --site-profile magic`,
+`--site FACT --site-profile fact` and `--site HESS --site-profile hess`.
+
 `--site CTAO-N` alone still uses `generic-clear-sky`. The CTAO planning profiles
 carry machine-readable provenance and assumptions, but are not site-calibrated.
 CTAO North/South are distinct physical array locations from ORM/Paranal.
@@ -182,7 +185,7 @@ Such a profile is a planning preset. It describes the air above the site, and it
 not calibrate the airglow, which takes measurements: see Level 6.
 
 The CTAO presets are [files in the same format](../../crates/nsb/site-profiles). See
-[CTAO site-profile assumptions](../specifications/ctao-site-profiles.md)
+[Site-profile assumptions](../specifications/ctao-site-profiles.md)
 for their pressure, aerosol, and airglow limitations.
 
 ## Level 3: adjust supported runtime parameters

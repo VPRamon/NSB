@@ -70,7 +70,7 @@ the same Rust evaluator and uses canonical `siderust.Observer` and
 | [Validation specification](specifications/validation.md) | Evidence, tolerances, limitations, and remaining validation gaps |
 | [Validation reports index](validation/README.md) | Reproducible numerical evidence and its historical interpretation |
 | [Lessons learned index](lessons-learned/README.md) | Negative findings, repeated failure modes, and the evidence needed to reopen decisions |
-| [CTAO site-profile specification](specifications/ctao-site-profiles.md) | Exact assumptions and limitations of CTAO planning presets |
+| [Site-profile specification](specifications/ctao-site-profiles.md) | Exact assumptions and limitations of the built-in planning presets |
 | [Jones 2013 moonlight](nsb_components/moonlight/README.md) | Spectral moonlight implementation and validation boundaries |
 | [CLI schema specification](specifications/cli-schemas.md) | Stable JSON and CSV output contracts |
 

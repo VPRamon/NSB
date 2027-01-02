@@ -1,15 +1,15 @@
-# CTAO site-profile assumptions
+# Site-profile assumptions
 
 Status: Current planning-preset contract (application / CLI layer).
-Audience: CTAO planning users, reviewers, and maintainers.
-Scope: CTAO North/South planning-profile assumptions, exposed metadata, and
+Audience: Planning users of CTAO, MAGIC, FACT and H.E.S.S., reviewers, and maintainers.
+Scope: Built-in planning-profile assumptions, exposed metadata, and
 promotion requirements.
-Non-goals: This document does not claim site calibration for CTAO-N or CTAO-S.
-The generic `nsb` library does not own CTAO presets in its public API.
+Non-goals: This document does not claim site calibration for any observatory.
+The generic `nsb` library does not own these presets in its public API.
 
 NSB distinguishes generic clear-sky fallbacks from named scientific profiles
 through `SiteProfile<P>` values and `CalibrationStatus`. Names are metadata only.
-Profile resolution is an internal concern. The CTAO North and South presets are two
+Profile resolution is an internal concern. The presets are
 [files](../../crates/nsb/site-profiles) in the
 [format that any observatory can use](../user-guide/observatory-customization.md#the-atmosphere-of-your-site).
 The command line, the desktop explorer and the Python binding read them. The Rust API
@@ -58,6 +58,38 @@ South and 0.05 in the North at 450 nm. If the night matters, use a
 Paranal provenance records the empirical lineage of the bundled airglow data. It is
 not evidence that the generic model is automatically calibrated at Paranal or
 that CTAO-S inherits a Paranal calibration.
+
+## MAGIC, FACT and H.E.S.S.
+
+| Profile | Status | Atmosphere |
+| --- | --- | --- |
+| CLI `--site-profile magic` or `fact`, name `magic-planning` | `PlanningPreset` | 788 hPa and optical depth 0.030 at 532 nm above the MAGIC lidar (Fruck et al. 2022), exponent 1.75. The same values as CTAO-North, which rests on the same measurement. |
+| CLI `--site-profile hess`, name `hess-planning` | `PlanningPreset` | Optical depth 0.038 at 500 nm, exponent 1.24, **derived** as below. Pressure from the height of the observer: 818 hPa at 1,800 m. |
+
+Both use the bundled airglow with neutral scale. Neither includes a telescope response.
+
+### How the H.E.S.S. aerosol is derived
+
+Preuß et al. (2001, [astro-ph/0107120](https://arxiv.org/abs/astro-ph/0107120), §5)
+followed stars through the air at a farm 14 km from the site, at 1,800 m, between 23 June
+and 3 July 2000. For the vertical they give a total transmission with errors of 3 to 4 %.
+Molecular scattering (Bodhaine et al. 1999, at 817.8 hPa) and the Chappuis band of ozone
+are removed from it:
+
+| Wavelength | Total transmission | Total optical depth | Molecules | Ozone | Aerosol |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 360 nm | 0.60 | 0.511 | 0.452 | 0.000 | 0.059 |
+| 400 nm | 0.72 | 0.329 | 0.291 | 0.000 | 0.038 |
+| 450 nm | 0.80 | 0.223 | 0.178 | 0.002 | 0.043 |
+| 500 nm | 0.84 | 0.174 | 0.116 | 0.009 | 0.050 |
+
+A least-squares fit of the last column with an exponent of 1.24 gives 0.038 at 500 nm.
+The exponent is the one of the generic aerosol: these data do not determine it. An error of
+0.035 in a transmission moves the optical depth by about 0.04 to 0.06, so the aerosol may
+be zero or twice the value. It is a winter campaign. Biomass burning around September
+(Hahn et al. 2014, [arXiv:1502.01182](https://arxiv.org/abs/1502.01182)) adds aerosol
+that this preset does not have. A measured clear-night climatology of the site should
+replace it.
 
 ## API usage
 

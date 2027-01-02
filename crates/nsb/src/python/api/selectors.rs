@@ -41,6 +41,16 @@ impl PySiteProfile {
         ))
     }
 
+    #[classattr]
+    fn MAGIC() -> PyResult<Self> {
+        Self::from_toml(include_str!("../../../site-profiles/magic-planning.toml"))
+    }
+
+    #[classattr]
+    fn HESS() -> PyResult<Self> {
+        Self::from_toml(include_str!("../../../site-profiles/hess-planning.toml"))
+    }
+
     /// Without `surface_pressure_hpa`, the pressure follows from the height of the observer.
     /// Without the three values of the aerosol, it is the clean continental one at the
     /// height of that pressure.

@@ -142,7 +142,8 @@ map of one component, select it: `components=nsb.ComponentMask.MOON` in `evaluat
 ### The atmosphere of a site
 
 `SiteProfile` describes the atmosphere of a site. `SiteProfile.GENERIC_CLEAR_SKY` is the
-default, and `CTA_NORTH` and `CTA_SOUTH` are planning presets. For your own site, give
+default, and `CTA_NORTH`, `CTA_SOUTH`, `MAGIC` (also for FACT) and `HESS` are planning
+presets. For your own site, give
 the pressure, the aerosol or both. The default follows from the height of the observer:
 
 ```python

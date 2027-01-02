@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Vallés Puig, Ramon
+schema_version = 1
+name = "hess-planning"
+provenance = """
+Planning preset for H.E.S.S. The aerosol is derived, not measured: total transmissions of \
+0.60, 0.72, 0.80 and 0.84 at 360, 400, 450 and 500 nm (errors of 0.03 to 0.04), from stars \
+at 1,800 m, 14 km from the site, between 23 June and 3 July 2000 (Preuss et al. 2001, \
+astro-ph/0107120), less molecular scattering and ozone, fitted with an assumed exponent of \
+1.24. Its uncertainty is about 0.04, as large as the value. It does not cover the \
+biomass-burning season, around September. No surface pressure of the site was found. \
+This is not a calibration of the site."""
+
+[aerosol]
+optical_depth = 0.038
+wavelength_nm = 500.0
+angstrom_exponent = 1.24

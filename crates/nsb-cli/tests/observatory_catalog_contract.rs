@@ -250,6 +250,17 @@ fn profile_selection_is_independent_and_custom_sites_default_to_generic() {
         run("CTAO-S", None, Some("cta-south"))["model"]["preset"],
         "ctao-south-planning"
     );
+    for (site, profile, name) in [
+        ("MAGIC", "magic", "magic-planning"),
+        ("FACT", "fact", "magic-planning"),
+        ("HESS", "hess", "hess-planning"),
+    ] {
+        assert_eq!(
+            run(site, None, None)["model"]["preset"],
+            "generic-clear-sky"
+        );
+        assert_eq!(run(site, None, Some(profile))["model"]["preset"], name);
+    }
 }
 
 #[test]
