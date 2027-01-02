@@ -137,8 +137,23 @@ fn the_sky_is_described_as_it_was_evaluated() {
     for (described, expected) in sky.iter().zip(&expected) {
         assert_eq!(described.name, expected.name);
         let (actual, expected) = (&described.metadata, &expected.metadata);
-        assert_eq!(actual.provenance, expected.provenance);
+        // The zenith distance is that of the lowest part of the field.
+        let before_zenith = |text: &str| {
+            text.split("; airglow_zenith_domain")
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(
+            before_zenith(&actual.provenance),
+            before_zenith(&expected.provenance)
+        );
         assert_eq!(actual.status, expected.status);
+        if let Some(domain) = &actual.airglow_zenith_domain {
+            let axis = expected.airglow_zenith_domain.as_ref().unwrap();
+            let below_axis = domain.zenith_distance_deg - axis.zenith_distance_deg;
+            assert!((0.0..1.0).contains(&below_axis), "{below_axis}");
+        }
     }
 }
 

@@ -5,7 +5,7 @@ use super::climatology::ClimatologyCell;
 use super::extinction::scattering_path;
 use super::geometry::{AirglowGeometryModel, VanRhijnConfig};
 use super::output::AirglowOutputs;
-use super::oxygen::{validated_zenith_distance, Oxygen};
+use super::oxygen::Oxygen;
 use super::selection::{AirglowEvaluationOutcome, AirglowPhysicalZeroReason};
 use super::temporal::palace_climatology_cell;
 use crate::error::{NsbError, Result};
@@ -57,7 +57,8 @@ pub enum AirglowModel {
     /// climatological model is admitted. The default change is a
     /// release-policy reference-model choice; maturity remains experimental and
     /// does not constitute independent absolute observational admission.
-    /// Zenith distance is limited to ≤60° (Oxygen domain).
+    /// Like the continuum it reaches the horizon; see
+    /// [`super::AirglowZenithDomainDiagnostic`] for where it is extrapolated.
     ParanalPalaceOxygenV1,
 }
 
@@ -276,9 +277,6 @@ impl Airglow {
             return Err(NsbError::OutOfRange(
                 "airglow scale must be finite and non-negative".into(),
             ));
-        }
-        if self.emission.oxygen.is_some() {
-            return validated_zenith_distance(altitude);
         }
         let zenith = Degrees::new(90.0) - altitude;
         Ok(zenith.clamp(Degrees::new(0.0), Degrees::new(90.0)))

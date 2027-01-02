@@ -25,6 +25,9 @@ pub(in crate::python) struct PyNsbComponentMetadata {
     oxygen_f107_training_range_low_sfu: Option<f64>,
     oxygen_f107_training_range_high_sfu: Option<f64>,
     oxygen_f107_limitation: Option<String>,
+    airglow_zenith_distance_deg: Option<f64>,
+    airglow_zenith_extrapolated: Option<bool>,
+    airglow_zenith_limitation: Option<String>,
 }
 
 impl From<NsbComponentMetadata> for PyNsbComponentMetadata {
@@ -32,6 +35,7 @@ impl From<NsbComponentMetadata> for PyNsbComponentMetadata {
         let selection = value.airglow_selection.as_ref();
         let evaluation = value.airglow_evaluation.as_ref();
         let oxygen = value.oxygen_f107_domain.as_ref();
+        let zenith = value.airglow_zenith_domain.as_ref();
         Self {
             status: value.status.as_str().to_owned(),
             provenance: value.provenance.into_owned(),
@@ -66,6 +70,11 @@ impl From<NsbComponentMetadata> for PyNsbComponentMetadata {
                 .map(|domain| domain.training_range_high_sfu),
             oxygen_f107_limitation: oxygen.map(|_| {
                 crate::components::airglow::OxygenF107DomainDiagnostic::LIMITATION.to_owned()
+            }),
+            airglow_zenith_distance_deg: zenith.map(|domain| domain.zenith_distance_deg),
+            airglow_zenith_extrapolated: zenith.map(|domain| domain.extrapolated()),
+            airglow_zenith_limitation: zenith.map(|_| {
+                crate::components::airglow::AirglowZenithDomainDiagnostic::LIMITATION.to_owned()
             }),
         }
     }

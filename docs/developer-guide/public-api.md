@@ -398,14 +398,11 @@ and historical SemVer checks remain enforced for every frozen comparison.
 
 ### Automatic Oxygen domain and planning
 
-In v0.2.0 Automatic and explicit Oxygen enforce the same standard continuum
+Automatic and explicit Oxygen enforce the same standard continuum
 geometry at evaluator construction (`NsbError::Unsupported` for other geometry).
-Oxygen remains Experimental and limited to zenith distance ≤60°. Point/band
-queries and planning evaluations outside the domain return the model's explicit
-`NsbError::OutOfRange` (Python `nsb.OutOfRangeError`, CLI failure); no implicit continuum substitution occurs.
-Restrict a scan or track to that domain, or choose `ParanalPalaceV1` explicitly
-for historical continuum coverage. Selection metadata still distinguishes
-Automatic from explicit Oxygen even when radiances are identical.
+Oxygen remains Experimental. Point, band and planning evaluations reach the
+horizon; beyond zenith distance 60° they are extrapolated and the airglow
+metadata says so.
 
 ### Horizontal query migration
 

@@ -6,7 +6,8 @@ use crate::components::airglow::calibration::{
 };
 use crate::components::airglow::{
     AirglowEvaluationOutcome, AirglowFallbackReason, AirglowSelectionKind,
-    AirglowSelectionMetadata, OxygenF107DomainDiagnostic, NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH,
+    AirglowSelectionMetadata, AirglowZenithDomainDiagnostic, OxygenF107DomainDiagnostic,
+    NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH,
 };
 use crate::components::moonlight::MoonlightModel;
 use crate::components::starlight::{StarlightExtinction, StarlightProduct, StarlightProvenance};
@@ -122,6 +123,12 @@ pub struct NsbComponentMetadata {
     /// solar conditions. Absent for continuum-only Airglow. Never upgrades
     /// experimental maturity or site calibration.
     pub oxygen_f107_domain: Option<OxygenF107DomainDiagnostic>,
+    /// Where an evaluated airglow direction lies against the zenith range of its
+    /// scattering fit.
+    ///
+    /// Present when airglow was evaluated: not in descriptors, by day or for a target
+    /// below the horizon.
+    pub airglow_zenith_domain: Option<AirglowZenithDomainDiagnostic>,
     /// Optional emitting-volume geometry provenance for Airglow evaluations.
     pub airglow_geometry: Option<crate::components::airglow::AirglowGeometryMetadata>,
 }
@@ -174,6 +181,7 @@ pub(super) fn zodiacal_metadata(evaluator: &NsbEvaluator) -> NsbComponentMetadat
         airglow_evaluation: None,
         solar_activity: None,
         oxygen_f107_domain: None,
+        airglow_zenith_domain: None,
         airglow_geometry: None,
     }
 }
@@ -270,6 +278,7 @@ pub(super) fn airglow_metadata(
         airglow_evaluation: evaluation,
         solar_activity: solar.cloned(),
         oxygen_f107_domain: None,
+        airglow_zenith_domain: None,
         airglow_geometry: Some(geometry.metadata()),
     };
     if site_profile.airglow_profile.is_some() {
@@ -281,7 +290,7 @@ pub(super) fn airglow_metadata(
         let oxygen_asset = crate::data::bundled::bundled_asset("airglow_palace_oxygen_v1.json")
             .expect("build-verified oxygen asset");
         metadata.provenance = Cow::Owned(format!("{}; oxygen asset {} sha256 {} license CC-BY-4.0; PALACE Og/Or families; no local calibration of oxygen", metadata.provenance, oxygen_asset.path, oxygen_asset.sha256));
-        metadata.validated_domain = Cow::Owned(format!("{}; EXPERIMENTAL OXYGEN EXTENSION (Automatic planning fallback as of v0.2.0): adds Og 557.8887 nm and Or 630.2046/636.5536/639.35 nm vacuum integrated delta lines with source heights 97/250 km and separate 144-cell climatologies; line flux is not continuum-scaled; Noll wavelength-dependent scattering; molecular absorption omitted; zenith <=60 deg; linear F10.7 extrapolation outside the 67–166 sfu training range is experimental; incomplete optical line population (Na, OH, O2, N excluded); monochromatic B/V proxies remain continuum-only; not an independent absolute observational admission; temporary Paranal-derived automatic fallback until there is a global climatology", metadata.validated_domain));
+        metadata.validated_domain = Cow::Owned(format!("{}; EXPERIMENTAL OXYGEN EXTENSION (Automatic planning fallback as of v0.2.0): adds Og 557.8887 nm and Or 630.2046/636.5536/639.35 nm vacuum integrated delta lines with source heights 97/250 km and separate 144-cell climatologies; line flux is not continuum-scaled; Noll wavelength-dependent scattering; molecular absorption omitted; zenith distances beyond 60 deg are an unvalidated extrapolation; linear F10.7 extrapolation outside the 67–166 sfu training range is experimental; incomplete optical line population (Na, OH, O2, N excluded); monochromatic B/V proxies remain continuum-only; not an independent absolute observational admission; temporary Paranal-derived automatic fallback until there is a global climatology", metadata.validated_domain));
     }
     metadata
 }
@@ -364,6 +373,7 @@ fn starlight_source_metadata(
             airglow_evaluation: None,
             solar_activity: None,
             oxygen_f107_domain: None,
+            airglow_zenith_domain: None,
             airglow_geometry: None,
         },
     }
@@ -415,6 +425,7 @@ fn starlight_map_metadata(
         airglow_evaluation: None,
         solar_activity: None,
         oxygen_f107_domain: None,
+        airglow_zenith_domain: None,
         airglow_geometry: None,
     }
 }
@@ -442,6 +453,7 @@ pub(super) fn moonlight_metadata(
                 airglow_evaluation: None,
                 solar_activity: None,
                 oxygen_f107_domain: None,
+                airglow_zenith_domain: None,
                 airglow_geometry: None,
             }
         }
@@ -461,6 +473,7 @@ pub(super) fn moonlight_metadata(
                 airglow_evaluation: None,
                 solar_activity: None,
                 oxygen_f107_domain: None,
+                airglow_zenith_domain: None,
                 airglow_geometry: None,
             }
         }
@@ -485,6 +498,7 @@ pub(super) fn twilight_metadata(
         airglow_evaluation: None,
         solar_activity: None,
         oxygen_f107_domain: None,
+        airglow_zenith_domain: None,
         airglow_geometry: None,
     }
 }

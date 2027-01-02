@@ -100,9 +100,9 @@ radiance ceiling. Observer coordinates use the project's WGS84 array positions;
 atmospheric profiles remain planning assumptions. All examples use fixed,
 editable dates and solar inputs in the default 300–650 nm band.
 
-Automatic Airglow in v0.3.0 selects experimental PALACE Oxygen with standard
-continuum geometry and zenith distance ≤60°. The default examples stay inside
-this domain. The site profiles and the illustrative threshold do not establish
+Automatic Airglow selects experimental PALACE Oxygen with the standard continuum
+geometry. It is extrapolated beyond zenith distance 60°; the default examples stay
+within it. The site profiles and the illustrative threshold do not establish
 observational calibration or detector performance; consult `observational-validation.ipynb`
 for the separate scientific assessment.
 

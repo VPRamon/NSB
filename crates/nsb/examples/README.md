@@ -26,9 +26,9 @@ and the default models:
   twilight. `ComponentMask::TWILIGHT` is added by name. If a selected source has no
   value for a query, the result is an error and not a smaller sum. Their maturity
   differs: `NsbEvaluator::describe_components` gives it without evaluating them.
-- The default airglow model is experimental and has no value below 30° of altitude.
-  `AirglowModel::ParanalPalaceV1`, without oxygen lines, reaches the horizon. Name
-  the model that you chose next to the result.
+- The default airglow model is experimental. Below 30° of altitude it is an
+  extrapolation, which the component metadata says. Name the model that you chose
+  next to the result.
 - The position, the atmosphere and the airglow calibration of a site are three
   separate choices. The airglow models come from Paranal, and coordinates do not
   calibrate them for another site.

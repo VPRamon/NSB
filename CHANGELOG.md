@@ -5,6 +5,17 @@ tag-triggered publication workflow succeeds.
 
 ## [Unreleased]
 
+### Changed
+
+- The default airglow model has a value down to the horizon (#363). It stopped 30°
+  above it, and any evaluation or search there with airglow failed. Results above
+  30° do not change. Below, the scattering is an extrapolation without
+  observational validation: the airglow metadata has `airglow_zenith_domain`
+  (`airglow_zenith_extrapolated` in Python), window JSON has
+  `airglow_extrapolation_possible`, and `ThresholdQuery` has
+  `may_extrapolate_airglow`. A target altitude floor of 30° gives the earlier
+  search.
+
 ## [0.4.0]
 
 ### Native applications

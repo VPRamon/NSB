@@ -19,6 +19,7 @@ pub struct WindowOutput<'a> {
     pub min: Option<BandPhotonRadiance>,
     pub max: BandPhotonRadiance,
     pub components: ComponentMask,
+    pub airglow_extrapolation_possible: bool,
     pub config: &'a NsbModelConfig,
     pub descriptions: &'a [NsbComponentDescriptor],
     pub periods: &'a [Period<UTC>],

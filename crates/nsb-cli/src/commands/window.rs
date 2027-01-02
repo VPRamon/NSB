@@ -99,6 +99,7 @@ pub fn run(args: WindowArgs, format: OutputFormat) -> Result<()> {
             min,
             max,
             components,
+            airglow_extrapolation_possible: base_query.may_extrapolate_airglow(),
             config: evaluator.config(),
             descriptions: &descriptions,
             periods: &periods,

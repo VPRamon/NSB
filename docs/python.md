@@ -134,9 +134,9 @@ print(f"darkest at altitude {altitude[row]}°, azimuth {azimuth[column]}°")
 
 `radiance_horizontal` and `radiance_icrs` take arrays in degrees, broadcast them as NumPy
 does and use all the threads of the processor. A million directions take about one second
-with eight. The result is NaN where a selected component has no value, such as below the
-altitude of 30° where the default airglow model ends; `sky.evaluate` of that direction
-raises the reason. Add `band_nm=(400.0, 500.0)` for the light between two wavelengths. For a
+with eight. The result is NaN where a selected component has no value; `sky.evaluate` of
+that direction raises the reason. Below 30° of altitude airglow has a value that is
+extrapolated: `sky.evaluate` says so in `metadata.airglow_zenith_extrapolated`. Add `band_nm=(400.0, 500.0)` for the light between two wavelengths. For a
 map of one component, select it: `components=nsb.ComponentMask.MOON` in `evaluator.sky`.
 
 ### The atmosphere of a site

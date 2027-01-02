@@ -65,6 +65,7 @@ pub struct CameraSignal {
     /// Altitude and azimuth of the telescope axis.
     pub pointing: HorizontalTarget,
     /// Provenance and maturity of the sky components in the band of the bandpass.
+    /// The zenith record of airglow is that of the lowest part of the field.
     pub sky: Vec<NsbComponentDescriptor>,
 }
 
@@ -165,12 +166,18 @@ impl<O: Optics> InstrumentEvaluator<O> {
             return Err(InstrumentError::BelowHorizon(lowest));
         }
         // A band has its own assumptions, and only an evaluation knows which solar
-        // activity it used.
+        // activity it used. The lowest direction of the field says whether any part of
+        // it rests on extrapolated airglow.
+        let lowest_direction = directions
+            .iter()
+            .copied()
+            .min_by(|a, b| a.alt().value().total_cmp(&b.alt().value()))
+            .unwrap_or_else(|| on_sky([0.0, 0.0]));
         let (model, stars) = (&self.sky, ComponentMask::STARLIGHT);
         let (lower, upper) = (bins[0].lower, bins[bins.len() - 1].upper);
         let band = model
             .sky(site, time, query.components)?
-            .integrate_band_components(directions[0], lower, upper)?;
+            .integrate_band_components(lowest_direction, lower, upper)?;
         for (described, evaluated) in described.iter_mut().zip(band.components) {
             described.metadata = evaluated.metadata;
         }

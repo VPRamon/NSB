@@ -166,6 +166,11 @@ impl ThresholdQuery {
         Ok(query)
     }
 
+    #[getter(may_extrapolate_airglow)]
+    fn py_may_extrapolate_airglow(&self) -> bool {
+        self.may_extrapolate_airglow()
+    }
+
     #[getter(observer)]
     fn py_observer(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         observer_to_python(py, &self.observer)

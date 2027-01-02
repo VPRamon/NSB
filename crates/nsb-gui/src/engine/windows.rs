@@ -7,7 +7,7 @@
 
 use super::night::{to_utc, whole_day, SeriesKey, Span};
 use super::worker::Job;
-use crate::model::{library_time, Component, ComponentSet, ModelChoice, Site};
+use crate::model::{library_time, ComponentSet, ModelChoice, Site};
 use chrono::NaiveDate;
 use nsb::units::angular::Degrees;
 use nsb::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
@@ -23,20 +23,6 @@ pub struct WindowsKey {
     pub max_radiance: f64,
     pub min_altitude: f64,
     pub max_sun_altitude: f64,
-}
-
-impl WindowsKey {
-    /// Requested altitude limit, raised to the airglow model's own limit.
-    pub fn effective_min_altitude(&self) -> f64 {
-        effective_min_altitude(self.min_altitude, &self.series.model, self.enabled)
-    }
-}
-
-pub fn effective_min_altitude(requested: f64, model: &ModelChoice, enabled: ComponentSet) -> f64 {
-    match model.airglow_min_altitude() {
-        Some(limit) if enabled.contains(Component::Airglow) => requested.max(limit),
-        _ => requested,
-    }
 }
 
 /// Periods of the night that satisfy the criteria, from the library's search.
@@ -95,7 +81,7 @@ impl WindowsState {
         )
         .with_components(key.enabled.mask())
         .with_sun_altitude_ceiling(Some(Degrees::new(key.max_sun_altitude)))
-        .with_target_altitude_floor(Some(Degrees::new(key.effective_min_altitude())));
+        .with_target_altitude_floor(Some(Degrees::new(key.min_altitude)));
 
         let reusable = self.context.as_ref().is_some_and(|search| {
             search.site == *site

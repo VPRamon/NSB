@@ -264,7 +264,7 @@ fn typed_values_are_applied_and_mistakes_are_kept_for_correction() {
     window.enter("target-horizontal", "20 45");
     window.settle();
     let sky = window.app.results().sky.as_ref().unwrap();
-    assert!(sky.target[Component::Airglow.index()].is_none());
+    assert!(sky.target[Component::Airglow.index()].is_some());
     assert!(sky.target[Component::Zodiacal.index()].is_some());
 }
 

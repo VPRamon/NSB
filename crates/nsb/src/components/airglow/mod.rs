@@ -65,6 +65,7 @@ mod oxygen;
 mod oxygen_f107_domain;
 mod selection;
 pub(crate) mod temporal;
+mod zenith_domain;
 
 pub(crate) use extinction::NOLL_AIRGLOW_SCATTERING_FIT_MAX_ZENITH;
 pub use geometry::{
@@ -81,6 +82,7 @@ pub use selection::{
     AirglowEvaluationOutcome, AirglowFallbackReason, AirglowPhysicalOutcome,
     AirglowPhysicalZeroReason, AirglowSelection, AirglowSelectionKind, AirglowSelectionMetadata,
 };
+pub use zenith_domain::AirglowZenithDomainDiagnostic;
 
 #[cfg(test)]
 mod tests;

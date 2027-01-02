@@ -6,7 +6,7 @@ use crate::parsing::time::format_utc;
 use anyhow::Result;
 use nsb::components::airglow::{
     AirglowEvaluationOutcome, AirglowGeometryMetadata, AirglowSelectionMetadata,
-    OxygenF107DomainDiagnostic,
+    AirglowZenithDomainDiagnostic, OxygenF107DomainDiagnostic,
 };
 use nsb::solar_activity::SolarActivitySource;
 use nsb::{
@@ -44,6 +44,7 @@ struct WindowJson {
     min_nsb_ph_cm2_ns_sr: Option<f64>,
     max_nsb_ph_cm2_ns_sr: f64,
     selected_components: Vec<&'static str>,
+    airglow_extrapolation_possible: bool,
     component_metadata: Vec<ComponentDescriptorJson>,
     periods: Vec<PeriodJson>,
 }
@@ -155,6 +156,8 @@ struct ComponentMetadataJson {
     solar_activity: Option<SolarActivityJson>,
     #[serde(skip_serializing_if = "Option::is_none")]
     oxygen_f107_domain: Option<OxygenF107DomainJson>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    airglow_zenith_domain: Option<AirglowZenithDomainJson>,
     airglow_geometry: Option<AirglowGeometryJson>,
 }
 
@@ -211,6 +214,14 @@ struct OxygenF107DomainJson {
     training_range_low_sfu: f64,
     training_range_high_sfu: f64,
     numerical_range: &'static str,
+    limitation: &'static str,
+}
+
+#[derive(Serialize)]
+struct AirglowZenithDomainJson {
+    zenith_distance_deg: f64,
+    scattering_fit_max_zenith_distance_deg: f64,
+    extrapolated: bool,
     limitation: &'static str,
 }
 
@@ -328,6 +339,7 @@ pub fn write_window(output: &WindowOutput<'_>) -> Result<()> {
         min_nsb_ph_cm2_ns_sr: output.min.map(|value| value.value()),
         max_nsb_ph_cm2_ns_sr: output.max.value(),
         selected_components: component_names(output.components, output.config),
+        airglow_extrapolation_possible: output.airglow_extrapolation_possible,
         component_metadata: output
             .descriptions
             .iter()
@@ -564,6 +576,10 @@ fn component_metadata_json(metadata: &NsbComponentMetadata) -> ComponentMetadata
             .oxygen_f107_domain
             .as_ref()
             .map(oxygen_f107_domain_json),
+        airglow_zenith_domain: metadata
+            .airglow_zenith_domain
+            .as_ref()
+            .map(airglow_zenith_domain_json),
         airglow_geometry: metadata
             .airglow_geometry
             .as_ref()
@@ -578,6 +594,16 @@ fn oxygen_f107_domain_json(domain: &OxygenF107DomainDiagnostic) -> OxygenF107Dom
         training_range_high_sfu: domain.training_range_high_sfu,
         numerical_range: domain.numerical_range().as_str(),
         limitation: OxygenF107DomainDiagnostic::LIMITATION,
+    }
+}
+
+fn airglow_zenith_domain_json(domain: &AirglowZenithDomainDiagnostic) -> AirglowZenithDomainJson {
+    AirglowZenithDomainJson {
+        zenith_distance_deg: domain.zenith_distance_deg,
+        scattering_fit_max_zenith_distance_deg:
+            AirglowZenithDomainDiagnostic::FIT_MAX_ZENITH_DISTANCE.value(),
+        extrapolated: domain.extrapolated(),
+        limitation: AirglowZenithDomainDiagnostic::LIMITATION,
     }
 }
 

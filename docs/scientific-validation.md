@@ -29,7 +29,7 @@ machine-readable metadata see
 | Evaluator composition and units | Numerical and end-to-end regression tests | Software behaviour within the tested input domain, not empirical sky accuracy |
 | Zodiacal light | Leinert table anchors, Noll attenuation regressions | Generic/planning reference under documented assumptions |
 | Airglow PALACE continuum | Pinned upstream continuum, regeneration and numerical comparisons | Empirical planning model; not globally or CTAO site-calibrated |
-| Automatic PALACE Oxygen | Continuum plus Og/Or lines, deterministic equivalence to explicit Oxygen, development comparisons | **Experimental** planning estimate, standard continuum geometry and zenith distance **≤60°** |
+| Automatic PALACE Oxygen | Continuum plus Og/Or lines, deterministic equivalence to explicit Oxygen, development comparisons | **Experimental** planning estimate, standard continuum geometry; extrapolated beyond zenith distance **60°** |
 | Moonlight | Jones 2013 spectral regressions; KS91 published V-band reference case | Model comparisons and planning; no full instrument calibration |
 | Bundled Starlight | Checksum-pinned Gaia-derived 300–650 nm HEALPix map, numerical and cross-implementation checks, scoped data redistribution decision | Source-specific validated data product; independent astrophysical truth is **not** established by cross-implementation agreement |
 | Starlight propagation to the ground | Independent quadrature and layered-solver comparison of the numerical factors | Generic approximation with an assumed solar spectral shape; **no** observational validation |
@@ -99,8 +99,13 @@ versions, source hashes and scientific scope.
 ## Domains, fallbacks and uncertainty
 
 - Automatic Airglow resolves to experimental `ParanalPalaceOxygenV1`.
-  Standard continuum geometry and zenith distance **≤60°** are required.
-  Out-of-domain queries fail explicitly rather than silently switching models.
+  It requires the standard continuum geometry and never switches models silently.
+- Airglow reaches the horizon, but its Noll scattering was fitted mainly up to
+  **60°** from the zenith. Beyond that it is an extrapolation: molecular absorption
+  is missing, the red lines come from a layer near 250 km, and the oxygen lines
+  have not been compared with any observation below 30° of altitude. `airglow_zenith_domain` in the
+  component metadata marks it, and `ThresholdQuery::may_extrapolate_airglow`
+  says whether a search can look there.
 - `ParanalPalaceV1` is a supported continuum-only model with broader geometric
   applicability. Selecting it changes the scientific assumptions; record the
   choice whenever comparing observations.

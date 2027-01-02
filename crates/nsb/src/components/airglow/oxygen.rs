@@ -3,7 +3,7 @@
 //! Opt-in PALACE oxygen subset. Integrated delta-line fluxes in vacuum wavelength.
 use super::climatology::{Climatology, ClimatologyCell, Variability};
 use super::extinction::scattering_path;
-use super::geometry::{ValidatedZenithDomain, VanRhijnConfig};
+use super::geometry::VanRhijnConfig;
 use crate::site::{air_column::attenuation, AtmosphericConditions};
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
 use crate::units::{Quantity, Rayleighs, SolarFluxUnits};
@@ -86,20 +86,6 @@ impl std::str::FromStr for Oxygen {
                 .ok_or_else(|| error("invalid oxygen climatology".into()))?,
         })
     }
-}
-
-const ZENITH_DOMAIN: ValidatedZenithDomain =
-    ValidatedZenithDomain::new(Degrees::new(0.0), Degrees::new(60.0));
-
-/// Enforce the Oxygen zenith-distance domain, also by day and below the horizon.
-pub(crate) fn validated_zenith_distance(altitude: Degrees) -> Result<Degrees> {
-    ZENITH_DOMAIN
-        .admit(Degrees::new(90.0) - altitude)
-        .ok_or_else(|| {
-            NsbError::OutOfRange(
-                "experimental PALACE oxygen requires zenith distance <= 60 degrees".into(),
-            )
-        })
 }
 
 impl Oxygen {

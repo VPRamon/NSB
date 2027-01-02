@@ -356,7 +356,7 @@ fn a_calibration_is_used_as_it_was_selected_or_the_command_fails() {
 }
 
 #[test]
-fn automatic_and_explicit_oxygen_share_values_and_domain_errors() {
+fn automatic_and_explicit_oxygen_share_values_and_zenith_records() {
     let run = |ra: &str, model: &str| {
         Command::cargo_bin("nsb-cli")
             .unwrap()
@@ -392,10 +392,16 @@ fn automatic_and_explicit_oxygen_share_values_and_domain_errors() {
         auto["components"][0]["integrated_ph_cm2_ns_sr"],
         oxygen["components"][0]["integrated_ph_cm2_ns_sr"]
     );
-    for model in ["automatic", "paranal-palace-oxygen-v1"] {
-        let outside = run("90", model);
-        assert!(!outside.status.success());
-        assert!(String::from_utf8_lossy(&outside.stderr).contains("zenith distance <= 60"));
+    let domain = |output: &serde_json::Value| {
+        output["components"][0]["metadata"]["airglow_zenith_domain"].clone()
+    };
+    assert_eq!(domain(&auto)["extrapolated"], false);
+    for model in ["automatic", "paranal-palace-oxygen-v1", "paranal-palace-v1"] {
+        let low = run("15", model);
+        assert!(low.status.success());
+        let low: serde_json::Value = serde_json::from_slice(&low.stdout).unwrap();
+        assert_eq!(domain(&low)["extrapolated"], true);
+        assert!(domain(&low)["zenith_distance_deg"].as_f64().unwrap() > 60.0);
+        assert_eq!(domain(&low)["scattering_fit_max_zenith_distance_deg"], 60.0);
     }
-    assert!(run("90", "paranal-palace-v1").status.success());
 }

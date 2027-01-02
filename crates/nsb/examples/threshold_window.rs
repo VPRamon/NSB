@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     // Astronomical night, which is also the default.
     .with_sun_altitude_ceiling(Some(Degrees::new(-18.0)))
-    // The default airglow model has no value below 30° of altitude.
+    // Below 30° of altitude airglow is an extrapolation without validation.
     .with_target_altitude_floor(Some(Degrees::new(30.0)));
 
     // An empty list means that no time qualifies. A search that cannot decide is an error.

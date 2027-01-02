@@ -100,9 +100,10 @@ An unreadable library is preserved and changes stay in memory with a warning.
 
 ## Reading the results
 
-- **Hatching means "not defined", never zero.** The default Oxygen airglow model
-  is only defined above 30° altitude. While airglow is on, the total is not
-  given below that, and the window search starts there too.
+- **Hatching means "not defined", never zero.**
+- **Below 30° altitude airglow is an extrapolation** without observational
+  validation. The map marks the 30° ring; the total and the window search go
+  down to the altitude you ask for.
 - **Only astronomical night is evaluated** (Sun below −18°). The application does not
   show the twilight component of the library yet, so its sum would be misleading outside it.
 - **Totals are never partial.** If one visible component has no value, neither

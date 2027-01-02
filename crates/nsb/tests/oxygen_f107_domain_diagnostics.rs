@@ -34,8 +34,8 @@ fn parse_time(value: &str) -> Time<UTC> {
 
 fn evaluate_airglow(config: NsbModelConfig, time: Time<UTC>) -> NsbComponent {
     let location = observer();
-    // Oxygen requires zenith distance ≤ 60°. Sweep RA at the observer latitude
-    // so date-specific Automatic F10.7 cases still have a supported geometry.
+    // Sweep RA at the observer latitude so that date-specific Automatic F10.7
+    // cases have a target above the horizon.
     let evaluator = NsbEvaluator::with_config(config).unwrap();
     for step in 0..24 {
         let ra = (step as f64) * 15.0 * DEG;
