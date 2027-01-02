@@ -157,22 +157,18 @@ impl<O: Optics> InstrumentEvaluator<O> {
         // it when its corners are.
         let pixels = self.camera.pixels().iter();
         let corners = pixels.flat_map(|pixel| self.camera.outline(pixel));
-        let lowest = corners
+        let lowest_direction = corners
             .map(on_sky)
             .chain(directions.iter().copied())
-            .map(|direction| direction.alt().value())
-            .fold(f64::INFINITY, f64::min);
+            .min_by(|a, b| a.alt().value().total_cmp(&b.alt().value()))
+            .unwrap_or_else(|| on_sky([0.0, 0.0]));
+        let lowest = lowest_direction.alt().value();
         if lowest <= 0.0 {
             return Err(InstrumentError::BelowHorizon(lowest));
         }
         // A band has its own assumptions, and only an evaluation knows which solar
-        // activity it used. The lowest direction of the field says whether any part of
-        // it rests on extrapolated airglow.
-        let lowest_direction = directions
-            .iter()
-            .copied()
-            .min_by(|a, b| a.alt().value().total_cmp(&b.alt().value()))
-            .unwrap_or_else(|| on_sky([0.0, 0.0]));
+        // activity it used. The lowest direction of the field, pixel edges included,
+        // says whether any part of it rests on extrapolated airglow.
         let (model, stars) = (&self.sky, ComponentMask::STARLIGHT);
         let (lower, upper) = (bins[0].lower, bins[bins.len() - 1].upper);
         let band = model

@@ -466,3 +466,15 @@ fn other_optics_can_be_plugged_in() {
     assert!(last_expected >= expected - 1e-12);
     close(kept(last), last_expected, 1e-3);
 }
+
+/// The grid that is evaluated lies inside the pixels, so their edges reach lower.
+#[test]
+fn a_pixel_edge_beyond_the_airglow_fit_is_recorded() {
+    let camera = Camera::square(Meters::new(10.0), 1, Meters::new(1.0)).unwrap();
+    let instrument = instrument(camera, ideal(100.0), curve());
+    // The corners of the pixel reach an altitude of about 29.6°.
+    let signal = instrument.evaluate(&dark_query(32.5, 200.0)).unwrap();
+    let airglow = signal.sky.iter().find(|c| c.name == "airglow").unwrap();
+    let domain = airglow.metadata.airglow_zenith_domain.as_ref().unwrap();
+    assert!(domain.extrapolated(), "{}", domain.zenith_distance_deg);
+}
