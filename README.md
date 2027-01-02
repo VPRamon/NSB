@@ -277,6 +277,8 @@ that is a different physical model, not a calibrated substitute.
 The integrated Starlight product is a provenance-checked 300–650 nm map;
 its cross-implementation validation does not establish absolute observational
 accuracy. CTAO site profiles are planning presets, not site calibrations.
+**Moonlit skies come out too faint**: 20 to 39 % in the median against measurements of
+[two sites](docs/nsb_components/moonlight/README.md#comparison-with-measured-skies).
 See the [scientific validation and limitations](docs/scientific-validation.md)
 before interpreting predictions or using them in a scientific publication.
 The [model maturity contract](docs/specifications/model-maturity.md) specifies

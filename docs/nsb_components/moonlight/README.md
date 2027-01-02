@@ -96,6 +96,35 @@ The directional air masses follow Young (1994). This replaces the fixed
 multiple-scattering multiplier. A change of site can now change both the
 first and higher orders of scattering.
 
+## Comparison with measured skies
+
+**The default moonlight model gives a moonlit sky that is too faint.** On 2 January 2027
+NSB was compared with published UBV and uvby photometry of Sutherland
+([Winkler 2022](https://doi.org/10.1093/mnras/stac1387)) and FORS1 spectra of Paranal
+([Patat 2008](https://doi.org/10.1051/0004-6361:20079279)): 531 values of 19 nights with the
+Moon at least half lit and at least 20° high. The selection and the measures were fixed
+before any brightness was compared with a model.
+
+| Filter or band | Median error of the total brightness |
+| --- | ---: |
+| U, u | -20 %, -21 % |
+| B, v, b | -30 %, -33 %, -33 % |
+| V, y | -30 %, -37 % |
+| 365–440, 450–550, 560–650 nm | -33 %, -39 %, -31 % |
+
+- The measured moonlight is 1.3 to 2.2 times the predicted one. The ratio grows with
+  wavelength.
+- The error is larger close to the Moon and with a high Moon. In V it is -43 % within 30°
+  of the Moon and -22 % beyond 60°.
+- The values are for the generic atmosphere. With the published atmosphere of each site the
+  median error is between -18 % and -37 %.
+- The difference between measurement and prediction is counted as moonlight, although the
+  other components have errors too. The aerosol of each night is unknown. Only these two
+  sites were compared, and only the default model.
+
+A limit on the sky brightness under moonlight therefore accepts times that these data would
+reject. No correction factor is applied.
+
 ## Numerical validation
 
 Run `cargo test --locked -p nsb --lib components::moonlight::`. To reproduce the

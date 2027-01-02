@@ -30,7 +30,7 @@ machine-readable metadata see
 | Zodiacal light | Leinert table anchors, Noll attenuation regressions | Generic/planning reference under documented assumptions |
 | Airglow PALACE continuum | Pinned upstream continuum, regeneration and numerical comparisons | Empirical planning model; not globally or CTAO site-calibrated |
 | Automatic PALACE Oxygen | Continuum plus Og/Or lines, deterministic equivalence to explicit Oxygen, development comparisons | **Experimental** planning estimate, standard continuum geometry; extrapolated beyond zenith distance **60°** |
-| Moonlight | Jones 2013 spectral regressions; KS91 published V-band reference case | Model comparisons and planning; no full instrument calibration |
+| Moonlight | Jones 2013 spectral regressions; KS91 published V-band reference case; [comparison with measured skies](nsb_components/moonlight/README.md#comparison-with-measured-skies) of Sutherland and Paranal | Model comparisons and planning. The default model is **too faint** by 20 to 39 % in the median of the total brightness |
 | Bundled Starlight | Checksum-pinned Gaia-derived 300–650 nm HEALPix map, numerical and cross-implementation checks, scoped data redistribution decision | Source-specific validated data product; independent astrophysical truth is **not** established by cross-implementation agreement |
 | Starlight propagation to the ground | Independent quadrature and layered-solver comparison of the numerical factors | Generic approximation with an assumed solar spectral shape; **no** observational validation |
 | CTAO planning profiles | Explicit geographic/site assumptions | Hypothetical planning configuration, **not** CTAO-N or CTAO-S observational calibration |
