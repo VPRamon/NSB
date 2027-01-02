@@ -5,6 +5,12 @@ tag-triggered publication workflow succeeds.
 
 ## [Unreleased]
 
+### Known limitations
+
+- The default moonlight model gives a moonlit sky that is 20 to 39 % too faint in the
+  median against published measurements of Sutherland and Paranal (#300). Predictions
+  have not changed; the documentation now says so.
+
 ### Added
 
 - Planning presets for the atmosphere of MAGIC and FACT (`magic`, `fact`) and of

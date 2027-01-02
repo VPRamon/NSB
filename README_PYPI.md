@@ -68,6 +68,8 @@ airglow metadata says so; there is no observational validation there.
 The bundled Gaia-derived Starlight map has verified provenance and
 cross-implementation evidence, **not** independently established absolute
 observational accuracy. CTAO planning presets are not observatory calibrations.
+Moonlit skies come out too faint: 20 to 39 % in the median against
+[measurements of two sites](https://github.com/VPRamon/NSB/blob/main/docs/nsb_components/moonlight/README.md#comparison-with-measured-skies).
 
 Before scientific use, consult
 [validation and limitations](https://github.com/VPRamon/NSB/blob/main/docs/scientific-validation.md)
