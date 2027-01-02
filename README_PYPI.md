@@ -62,9 +62,9 @@ NSB combines zodiacal light, integrated starlight, airglow and scattered
 moonlight. The default configuration is a **planning model**, not a prediction
 of absolute night-sky brightness calibrated at an observatory.
 
-In 0.3.0, Automatic Airglow selects experimental PALACE Oxygen, limited to
-standard continuum geometry and zenith distance **≤60°**. Out-of-domain queries
-raise errors; no alternative model is silently substituted.
+Automatic Airglow selects experimental PALACE Oxygen with the standard continuum
+geometry. Beyond **60°** from the zenith its scattering is extrapolated and the
+airglow metadata says so; there is no observational validation there.
 The bundled Gaia-derived Starlight map has verified provenance and
 cross-implementation evidence, **not** independently established absolute
 observational accuracy. CTAO planning presets are not observatory calibrations.

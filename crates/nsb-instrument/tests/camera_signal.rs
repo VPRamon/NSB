@@ -137,8 +137,23 @@ fn the_sky_is_described_as_it_was_evaluated() {
     for (described, expected) in sky.iter().zip(&expected) {
         assert_eq!(described.name, expected.name);
         let (actual, expected) = (&described.metadata, &expected.metadata);
-        assert_eq!(actual.provenance, expected.provenance);
+        // The zenith distance is that of the lowest part of the field.
+        let before_zenith = |text: &str| {
+            text.split("; airglow_zenith_domain")
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(
+            before_zenith(&actual.provenance),
+            before_zenith(&expected.provenance)
+        );
         assert_eq!(actual.status, expected.status);
+        if let Some(domain) = &actual.airglow_zenith_domain {
+            let axis = expected.airglow_zenith_domain.as_ref().unwrap();
+            let below_axis = domain.zenith_distance_deg - axis.zenith_distance_deg;
+            assert!((0.0..1.0).contains(&below_axis), "{below_axis}");
+        }
     }
 }
 
@@ -450,4 +465,16 @@ fn other_optics_can_be_plugged_in() {
     let last_expected = 1.0 - 50.0 * (x.hypot(y) / 28.0).powi(2);
     assert!(last_expected >= expected - 1e-12);
     close(kept(last), last_expected, 1e-3);
+}
+
+/// The grid that is evaluated lies inside the pixels, so their edges reach lower.
+#[test]
+fn a_pixel_edge_beyond_the_airglow_fit_is_recorded() {
+    let camera = Camera::square(Meters::new(10.0), 1, Meters::new(1.0)).unwrap();
+    let instrument = instrument(camera, ideal(100.0), curve());
+    // The corners of the pixel reach an altitude of about 29.6°.
+    let signal = instrument.evaluate(&dark_query(32.5, 200.0)).unwrap();
+    let airglow = signal.sky.iter().find(|c| c.name == "airglow").unwrap();
+    let domain = airglow.metadata.airglow_zenith_domain.as_ref().unwrap();
+    assert!(domain.extrapolated(), "{}", domain.zenith_distance_deg);
 }

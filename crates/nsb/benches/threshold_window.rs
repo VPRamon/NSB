@@ -191,7 +191,7 @@ fn bench_sky_directions(c: &mut Criterion) {
     let time = parse("2023-09-04T01:48:00Z");
     let prepare = || evaluator.sky(paranal(), time, ComponentMask::ALL);
     let sky = prepare().expect("sky");
-    // The default airglow has no value below 30 degrees.
+    // Stay above 30 degrees, where airglow is not extrapolated.
     let directions: Vec<HorizontalTarget> = (0..100)
         .map(f64::from)
         .map(|i| HorizontalTarget::new((31.0 + 0.58 * i) * DEG, 137.5 * i * DEG))
@@ -255,7 +255,7 @@ fn bench_window_duration_components(c: &mut Criterion) {
 }
 
 fn bench_physical_regimes(c: &mut Criterion) {
-    // Broad planning windows leave the Oxygen ZD <=60° domain.
+    // Continuum only, so that timings compare with earlier revisions.
     let evaluator = NsbEvaluator::with_config(
         NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
     )
@@ -333,7 +333,7 @@ fn bench_physical_regimes(c: &mut Criterion) {
 }
 
 fn bench_regression_workloads(c: &mut Criterion) {
-    // Broad planning windows leave the Oxygen ZD <=60° domain.
+    // Continuum only, so that timings compare with earlier revisions.
     let evaluator = NsbEvaluator::with_config(
         NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
     )
@@ -528,7 +528,7 @@ fn window_case(
 }
 
 fn smoke_test() {
-    // Broad planning windows leave the Oxygen ZD <=60° domain.
+    // Continuum only, so that timings compare with earlier revisions.
     let evaluator = NsbEvaluator::with_config(
         NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
     )

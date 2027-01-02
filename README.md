@@ -180,8 +180,8 @@ and see which components contribute most to the sky brightness.
 ![NSB desktop Instruments view showing a synthetic telescope mirror and camera pixels, with incident and detected photon rates](docs/images/nsb-desktop-instruments.webp)
 
 **Hatching marks undefined values.** The explorer evaluates astronomical
-night only (Sun below −18°). With the default Oxygen airglow enabled, the
-total is undefined below 30° altitude and the search respects that floor.
+night only (Sun below −18°). Below 30° altitude the airglow is an
+extrapolation without observational validation, and the explorer says so.
 See the [explorer guide](crates/nsb-gui/README.md) for input formats, model
 controls and display limits.
 
@@ -225,8 +225,8 @@ print(f"NSB: {result.integrated_photons_cm2_ns_sr:.3e} ph/(cm² ns sr)")
 
 This example uses CTAO South's coordinates with the **generic clear-sky**
 profile and experimental Automatic Oxygen Airglow, not a site-calibrated CTAO
-model. The chosen night-time target lies within Oxygen's zenith-distance
-≤60° domain. Python input times must be timezone-aware. For component breakdowns, planning and site profiles, see the
+model. The chosen night-time target is less than 60° from the zenith, where airglow
+is not extrapolated. Python input times must be timezone-aware. For component breakdowns, planning and site profiles, see the
 [Python guide](docs/python.md).
 
 ### Rust
@@ -267,11 +267,11 @@ NSB combines zodiacal light, integrated starlight, airglow and scattered
 moonlight. The default configuration is a **planning model**, not an
 observatory-calibrated prediction of absolute night-sky brightness.
 
-In v0.3.0, Automatic Airglow selects the experimental PALACE Oxygen model
-(`ParanalPalaceOxygenV1`), valid for the standard continuum geometry and
-**zenith distances up to 60°**. Outside that domain NSB returns an explicit
-error rather than substituting a different model. Select
-`ParanalPalaceV1` for continuum-only calculations and broader geometries;
+Automatic Airglow selects the experimental PALACE Oxygen model
+(`ParanalPalaceOxygenV1`) with the standard continuum geometry. Its scattering
+was fitted for **zenith distances up to 60°**; beyond that NSB extrapolates it to
+the horizon and marks the result in the airglow metadata. Select
+`ParanalPalaceV1` for continuum-only calculations and custom geometries;
 that is a different physical model, not a calibrated substitute.
 
 The integrated Starlight product is a provenance-checked 300–650 nm map;

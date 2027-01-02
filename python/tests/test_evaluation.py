@@ -142,18 +142,22 @@ def test_automatic_and_explicit_oxygen_identity_and_domain(observer, direction, 
     assert auto.integrate_band(query, 300, 650) == oxygen.integrate_band(query, 300, 650)
     assert auto.evaluate(query).components[0].metadata.airglow_selection_kind == "automatic"
     assert oxygen.evaluate(query).components[0].metadata.airglow_selection_kind == "explicit"
-    # 22° above the horizon.
-    outside = ICRS(ra_deg=15, dec_deg=-24.6275)
-    query = nsb.PointQuery(observer, point_time, outside, components=nsb.ComponentMask.AIRGLOW)
-    for evaluator in (auto, oxygen):
-        with pytest.raises(nsb.OutOfRangeError, match="zenith distance <= 60"):
-            evaluator.integrate_band(query, 300, 650)
-        with pytest.raises(nsb.OutOfRangeError, match="zenith distance <= 60"):
-            evaluator.periods_below_threshold(nsb.ThresholdQuery(
-                observer, outside, point_time, point_time.replace(hour=2), 1e6,
-                components=nsb.ComponentMask.AIRGLOW,
-                sun_altitude_ceiling_deg=None, target_altitude_floor_deg=None))
-    assert continuum.integrate_band(query, 300, 650) > 0
+    assert auto.evaluate(query).components[0].metadata.airglow_zenith_extrapolated is False
+    # 22° above the horizon, where the scattering is extrapolated.
+    low = ICRS(ra_deg=15, dec_deg=-24.6275)
+    query = nsb.PointQuery(observer, point_time, low, components=nsb.ComponentMask.AIRGLOW)
+    for evaluator in (auto, oxygen, continuum):
+        assert evaluator.integrate_band(query, 300, 650) > 0
+        metadata = evaluator.evaluate(query).components[0].metadata
+        assert metadata.airglow_zenith_extrapolated is True
+        assert metadata.airglow_zenith_distance_deg > 60
+        assert "extrapolated" in metadata.airglow_zenith_limitation
+    window = nsb.ThresholdQuery(
+        observer, low, point_time, point_time.replace(hour=2), 1e6,
+        components=nsb.ComponentMask.AIRGLOW,
+        sun_altitude_ceiling_deg=None, target_altitude_floor_deg=None)
+    assert window.may_extrapolate_airglow
+    assert auto.periods_below_threshold(window).periods
 
 
 @pytest.mark.parametrize("sfu, classification", [

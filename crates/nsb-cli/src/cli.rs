@@ -98,7 +98,7 @@ pub enum MoonlightModelArg {
 
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
 pub enum AirglowModelArg {
-    /// Automatic experimental PALACE Oxygen planning selection (zenith distance <= 60 degrees).
+    /// Automatic experimental PALACE Oxygen planning selection (extrapolated beyond 60 degrees from the zenith).
     #[default]
     Automatic,
     /// Explicit continuum-only Paranal PALACE reference model.

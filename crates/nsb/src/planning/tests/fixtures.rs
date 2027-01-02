@@ -171,11 +171,8 @@ pub(super) fn evaluator_with_moon(
     } else {
         config
     };
-    // Planning algorithm regressions intentionally pin continuum-only Airglow:
-    // Automatic resolves to Oxygen whose zenith-distance domain is ≤60°, while
-    // these scans exercise targets that leave that domain. Explicit continuum
-    // preserves historical planning coverage without a silent Oxygen→continuum
-    // fallback in production Automatic policy.
+    // Planning algorithm regressions intentionally pin continuum-only Airglow, so
+    // that their reference intervals do not change with the oxygen lines.
     NsbEvaluator::with_config(
         config
             .with_moonlight_model(moon)

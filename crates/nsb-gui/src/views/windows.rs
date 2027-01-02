@@ -3,9 +3,9 @@
 //! Observing windows below the radiance limit.
 
 use super::night::format_threshold;
-use super::Results;
-use crate::engine::effective_min_altitude;
+use super::{active_airglow_limit, Results};
 use crate::ephemeris::{self, ASTRONOMICAL_NIGHT};
+use crate::model::ModelChoice;
 use crate::scenario::Scenario;
 use crate::text::{self, format_duration, format_number, format_radiance};
 use crate::theme::{self, palette};
@@ -91,12 +91,11 @@ fn limits(ui: &mut Ui, scenario: &mut Scenario, dragged: Option<f64>) {
     })
     .response
     .on_hover_text("NSB covers astronomical night only, so −18° is the highest limit.");
-    let effective =
-        effective_min_altitude(scenario.min_altitude, &scenario.model, scenario.shown());
-    if effective > scenario.min_altitude {
+    if active_airglow_limit(scenario).is_some_and(|limit| scenario.min_altitude < limit) {
         ui.label(
             RichText::new(format!(
-                "Searched above {effective:.0}°, where Oxygen airglow is defined"
+                "Below {:.0}°, airglow is an extrapolation",
+                ModelChoice::AIRGLOW_FITTED_MIN_ALTITUDE
             ))
             .font(theme::small())
             .color(palette(ui).ink_secondary),

@@ -144,13 +144,6 @@ fn the_day_is_outside_the_model_and_not_dark() {
 
 #[test]
 fn directions_outside_the_selected_model_are_errors_at_any_time() {
-    // The oxygen lines are defined down to 30° of altitude. Below the horizon too, the
-    // limit is what the model says.
-    let oxygen = evaluator(NsbModelConfig::generic_clear_sky());
-    for altitude in [29.0, -20.0] {
-        assert_always_an_error(&oxygen, altitude, out_of_range);
-    }
-
     let layer = VerticalEmissionProfile::new(
         VerticalEmissionProfileDefinition::new(
             "test-layer",

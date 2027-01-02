@@ -9,7 +9,7 @@ use crate::model::{Component, ComponentSet, Pointing};
 use crate::scenario::Scenario;
 use crate::text::{self, format_radiance, RADIANCE_UNIT};
 use crate::theme::{self, palette, sky_color, stroke};
-use crate::widgets::{fact, hatch, plate_beside};
+use crate::widgets::{fact, plate_beside};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, ColorImage, CursorIcon, Id, Mesh, Painter, Pos2, Rect,
     RichText, Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2,
@@ -474,21 +474,14 @@ fn facts(
         &degrees(ephemeris::sun_alt_az(site, time).0),
     );
 
-    if active_airglow_limit(scenario).is_some() && dome.is_some() {
+    if let Some(limit) = active_airglow_limit(scenario).filter(|_| dome.is_some()) {
         ui.add_space(14.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(24.0, 12.0), Sense::hover());
-        hatch(ui.painter(), rect, palette(ui).hatch);
-        ui.painter().rect_stroke(
-            rect,
-            0.0,
-            stroke(1.0, palette(ui).ink_secondary),
-            egui::StrokeKind::Inside,
-        );
-        ui.add_space(3.0);
         ui.label(
-            RichText::new("Oxygen airglow is not defined below 30°, so neither is the total.")
-                .font(theme::small())
-                .color(palette(ui).ink_secondary),
+            RichText::new(format!(
+                "Below the {limit:.0}° ring, airglow is an extrapolation without validation."
+            ))
+            .font(theme::small())
+            .color(palette(ui).ink_secondary),
         );
     }
 

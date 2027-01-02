@@ -115,11 +115,15 @@ evaluator, plus selection kind and typed fallback reason. The first-release
 Automatic v0.2.0 identity is `paranal-palace-oxygen-v1` (experimental
 Paranal-derived planning fallback). This combines the checksum-pinned PALACE v1.0
 continuum with experimental Og/Or oxygen emission lines, requires the standard
-continuum geometry and zenith distance ≤60°, and does not constitute independent
+continuum geometry, and does not constitute independent
 absolute observational admission. The explicit `paranal-palace-v1` selection
 retains the historical continuum-only model, without oxygen lines; it also
 preserves wider zenith-angle and custom-geometry workflows. Metadata identifies
 Automatic versus explicit Oxygen separately despite identical numerical results.
+
+An evaluated airglow component also has `airglow_zenith_domain`: its zenith
+distance and whether it lies beyond the 60° of the scattering fit. Descriptors, the
+day and targets below the horizon have none.
 
 Physical outcomes live in a separate `airglow_evaluation` field present only
 after a time-dependent evaluation, of the whole band or of a sub-band. Descriptors from

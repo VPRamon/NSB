@@ -66,7 +66,7 @@ Required behavior:
   (`as_str()` → `global-planning-model-unavailable`). Explicit continuum-only
   selection remains available. The default change is a release-policy
   reference-model choice, not an independent absolute observational admission.
-  Oxygen domain limits (including zenith ≤ 60°) apply to Automatic.
+  Oxygen needs the standard continuum geometry, also under Automatic.
 - **Scientific admission is separate.** The selection and fallback fields say
   which model runs and why; they are not validation certificates. Inspect
   `NsbComponentMetadata::status` (`Experimental` for Oxygen) and
@@ -228,8 +228,9 @@ conceptually distinct stages. Uncertainty propagation uses the same selected
 geometry multiplier as the nominal continuum.
 
 The Noll effective extinction factors were fitted primarily for zenith distances
-`z <= 60 deg`. NSB evaluates the same parametric form at larger angles but marks
-that use as extrapolation with weaker upstream validation. Molecular absorption
+`z <= 60 deg`. NSB evaluates the same parametric form down to the horizon, for the
+continuum and the oxygen lines, and marks that use as extrapolation in
+`airglow_zenith_domain`. Molecular absorption
 from the full Cerro Paranal ASM/SkyCalc pipeline is not reproduced.
 
 ## Continuum provenance and scope
@@ -319,8 +320,8 @@ The zenith result is exactly normalized to one. The observer altitude comes from
 the supplied `Geodetic<ECEF>` location; no observatory altitude is hidden in the
 model. The supported domain is above the geometric horizon (`0 <= z <= 90 deg`)
 and may be narrowed by profile metadata. A target at or below the horizon has no
-airglow. With the oxygen lines, which are included by default, any zenith distance
-above 60° is an error. A target that lies beyond one of these limits by less than
+airglow. The oxygen lines have no narrower domain than the continuum. A target that
+lies beyond one of these limits by less than
 1e-6 degrees, a rounding error, is taken at the limit.
 
 At the geometric horizon a thin shell produces altitude-dependent factors

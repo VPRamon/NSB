@@ -104,8 +104,8 @@ nsb-cli --format csv \
   --target-altitude-min 20
 ```
 
-The broad time-window example explicitly selects the continuum-only model:
-Automatic Oxygen is experimental and limited to zenith distance ≤60°.
+The broad time-window example explicitly selects the continuum-only model.
+Automatic Oxygen is experimental and extrapolated beyond 60° from the zenith.
 Switching models must be reported with any scientific result.
 
 Window search uses adaptive discovery by default, with exact physical radiance

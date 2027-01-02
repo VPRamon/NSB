@@ -11,7 +11,8 @@ use super::types::{ComponentMask, NsbComponent, NsbResult, Observer};
 use super::{NsbEvaluator, Orientation, Sight};
 use crate::band::{validate_band, RestrictedBandComponent, RestrictedBandResult};
 use crate::components::airglow::{
-    temporal::is_airglow_night, Airglow, AirglowModel, AirglowMoment, OxygenF107DomainDiagnostic,
+    temporal::is_airglow_night, Airglow, AirglowEvaluationOutcome, AirglowModel, AirglowMoment,
+    AirglowZenithDomainDiagnostic, OxygenF107DomainDiagnostic,
 };
 use crate::components::moonlight::{Moon, MoonlightSky};
 use crate::components::starlight::StarlightSky;
@@ -22,8 +23,10 @@ use crate::site::air_column::AirColumn;
 use crate::solar_activity::{resolve_at, ResolvedSolarActivity};
 use crate::spectra::{BandLight, BAND};
 use crate::time_range::{civil_time, validate_time};
+use crate::units::angular::Degrees;
 use crate::units::length::Nanometers;
 use crate::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian as BandPhotonRadiance;
+use crate::NsbComponentMetadata;
 use std::cell::LazyCell;
 use std::fmt;
 use std::sync::Arc;
@@ -235,6 +238,7 @@ impl Sky {
             provenance.push_str(&domain.provenance_fragment());
             metadata.oxygen_f107_domain = Some(domain);
         }
+        record_zenith_domain(&mut metadata, now, altitude);
         Ok(Some(NsbComponent {
             relative_uncertainty: light.relative_uncertainty,
             ..NsbComponent::new("airglow", band, metadata)
@@ -302,8 +306,10 @@ impl Sky {
             zodiacal.map(|light| part("zodiacal", light, zodiacal_metadata(evaluator))),
             starlight.map(|light| part("starlight", light, starlight_band_metadata(evaluator))),
             airglow.zip(self.airglow.as_ref()).map(|(light, sky)| {
-                let evaluated = Some((&sky.solar, sky.now.outcome(sight.direction.alt())));
-                let metadata = airglow_metadata(evaluator, self.observer(), evaluated);
+                let altitude = sight.direction.alt();
+                let evaluated = Some((&sky.solar, sky.now.outcome(altitude)));
+                let mut metadata = airglow_metadata(evaluator, self.observer(), evaluated);
+                record_zenith_domain(&mut metadata, &sky.now, altitude);
                 part("airglow", light, metadata)
             }),
             moonlight.map(|light| {
@@ -364,6 +370,22 @@ impl Sky {
     fn observer(&self) -> Observer {
         *self.orientation.observer()
     }
+}
+
+/// Say where an evaluated airglow direction lies against its scattering fit.
+fn record_zenith_domain(
+    metadata: &mut NsbComponentMetadata,
+    now: &AirglowMoment,
+    altitude: Degrees,
+) {
+    if now.outcome(altitude) != AirglowEvaluationOutcome::EVALUATED {
+        return;
+    }
+    let domain = AirglowZenithDomainDiagnostic::at_altitude(altitude);
+    let provenance = metadata.provenance.to_mut();
+    provenance.push_str("; ");
+    provenance.push_str(&domain.provenance_fragment());
+    metadata.airglow_zenith_domain = Some(domain);
 }
 
 fn total(parts: impl Iterator<Item = BandPhotonRadiance>) -> BandPhotonRadiance {

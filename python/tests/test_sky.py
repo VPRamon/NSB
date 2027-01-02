@@ -87,13 +87,11 @@ def test_arrays_follow_the_rules_of_numpy(evaluator, observer):
             sky.radiance_horizontal(no_number, 0)
 
 
-def test_a_direction_without_a_value_is_nan_and_a_wrong_one_an_error(evaluator, observer):
+def test_a_low_direction_has_a_value_and_a_wrong_one_is_an_error(evaluator, observer):
     sky = evaluator.sky(observer, MOONLIT)
-    # The default airglow model ends 60 degrees from the zenith.
-    radiance = sky.radiance_horizontal([60, 20, -5], 250)
-    assert np.isnan(radiance).tolist() == [False, True, True]
-    with pytest.raises(nsb.OutOfRangeError, match="zenith"):
-        sky.evaluate(Horizontal(20, 250))
+    assert np.isfinite(sky.radiance_horizontal([60, 20, -5], 250)).all()
+    airglow = {c.name: c for c in sky.evaluate(Horizontal(20, 250)).components}["airglow"]
+    assert airglow.metadata.airglow_zenith_extrapolated
     for direction in [(np.nan, 0), (60, np.inf)]:
         with pytest.raises(nsb.OutOfRangeError, match="finite"):
             sky.radiance_horizontal(*direction)

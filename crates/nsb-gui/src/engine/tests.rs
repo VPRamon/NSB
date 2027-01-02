@@ -100,47 +100,28 @@ fn component_values_add_up_to_the_library_total() {
 }
 
 #[test]
-fn a_low_target_only_loses_airglow() {
+fn a_low_target_and_the_low_dome_have_airglow() {
     let view = first_view(moonlit_sky(Pointing::Horizontal {
         alt: 20.0,
         az: 40.0,
     }));
     for component in Component::ALL.into_iter().filter(|c| c.available()) {
-        assert_eq!(
-            view.target[component.index()].is_none(),
-            component == Component::Airglow,
-            "{component:?}"
-        );
+        assert!(view.target[component.index()].is_some(), "{component:?}");
     }
-    assert_eq!(
-        total_radiance(&view.target, ComponentSet::all_available()),
-        None
-    );
-}
-
-#[test]
-fn the_dome_is_undefined_exactly_below_the_airglow_limit() {
-    let view = first_view(moonlit_sky(Pointing::Horizontal { alt: 90.0, az: 0.0 }));
+    let all = ComponentSet::all_available();
+    let total = total_radiance(&view.target, all).unwrap();
     let dome = view.dome.as_ref().unwrap();
     let airglow = ComponentSet::only(Component::Airglow);
-    for altitude in [0.0, 12.0, 29.9, 30.1, 48.0, 90.0] {
-        assert_eq!(
+    for altitude in [0.1, 12.0, 29.9, 30.1, 48.0, 90.0] {
+        assert!(
             dome.total_at(altitude, 10.0, airglow).is_some(),
-            altitude >= ModelChoice::OXYGEN_MIN_ALTITUDE,
             "altitude {altitude}"
         );
     }
-    let limit = Some(ModelChoice::OXYGEN_MIN_ALTITUDE);
-    assert_eq!(dome.lowest_altitude(airglow), limit);
-    let mut rest = ComponentSet::all_available();
-    rest.toggle(Component::Airglow);
-    assert!(dome.total_at(0.0, 0.0, rest).is_some());
 
     // Interpolation between vertices agrees with the exact target value.
-    let all = ComponentSet::all_available();
-    let zenith = dome.total_at(90.0, 0.0, all).unwrap();
-    let exact = total_radiance(&view.target, all).unwrap();
-    assert!((zenith / exact - 1.0).abs() < 1e-3, "{zenith} {exact}");
+    let drawn = dome.total_at(20.0, 40.0, all).unwrap();
+    assert!((drawn / total - 1.0).abs() < 1e-2, "{drawn} {total}");
 }
 
 #[test]
@@ -255,9 +236,9 @@ fn the_darkest_moment_is_always_inside_astronomical_night() {
     assert_eq!(series.at(frame.display.start), None);
 }
 
-/// The Crab rises and sets through 30°, which used to fail the whole request.
+/// The Crab rises and sets through 30°, where airglow starts to be extrapolated.
 #[test]
-fn windows_respect_the_airglow_limit_and_the_threshold() {
+fn windows_respect_the_altitude_limit_and_the_threshold() {
     let request = windows_request(
         Pointing::Equatorial {
             ra: 83.633_1,
@@ -270,13 +251,12 @@ fn windows_respect_the_airglow_limit_and_the_threshold() {
     worker.submit(request.clone());
     let windows = worker.recv_timeout(PATIENCE).unwrap().unwrap();
     assert_eq!(windows.key, request);
-    assert_eq!(request.effective_min_altitude(), 30.0);
     let periods = windows.periods.as_ref().unwrap();
     assert!(!periods.is_empty());
     for period in periods {
         for time in [period.start, period.end] {
             let altitude = request.series.pointing.alt_az(&site(), time).0;
-            assert!(altitude > 29.99, "{altitude}");
+            assert!(altitude > request.min_altitude - 0.01, "{altitude}");
         }
         let inside = period.start + period.duration() / 2;
         let total =

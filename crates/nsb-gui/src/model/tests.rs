@@ -130,11 +130,3 @@ fn starlight_follows_the_atmosphere_unless_it_is_read_above_it() {
         );
     }
 }
-
-#[test]
-fn only_the_continuum_airglow_model_reaches_the_horizon() {
-    let mut model = ModelChoice::default();
-    assert_eq!(model.airglow_min_altitude(), Some(30.0));
-    model.airglow = Some(AirglowModel::ParanalPalaceV1);
-    assert_eq!(model.airglow_min_altitude(), None);
-}

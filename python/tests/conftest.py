@@ -26,10 +26,9 @@ def evaluator():
 
 @pytest.fixture
 def continuum_evaluator():
-    """Explicit continuum-only Airglow for high-ZD planning regressions.
+    """Explicit continuum-only Airglow for planning regressions.
 
-    Automatic resolves to Oxygen (ZD ≤ 60°). Scans that leave that domain must
-    select continuum explicitly rather than relying on a silent fallback.
+    Their reference intervals do not change with the oxygen lines.
     """
     return nsb.NsbEvaluator(
         nsb.NsbModelConfig.generic_clear_sky().with_airglow_model(

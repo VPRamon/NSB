@@ -246,7 +246,7 @@ fn automatic_and_explicit_oxygen_require_standard_geometry() {
 }
 
 #[test]
-fn daytime_out_of_domain_is_rejected_for_automatic_and_explicit_oxygen() {
+fn daytime_is_zero_far_from_the_zenith_for_every_model() {
     use nsb::units::length::Nanometers;
 
     let location = observer(-70.4044, -24.6275, 2635.0);
@@ -263,56 +263,42 @@ fn daytime_out_of_domain_is_rejected_for_automatic_and_explicit_oxygen() {
     for selection in [
         AirglowSelection::Automatic,
         AirglowSelection::Explicit(REFERENCE_MODEL),
+        AirglowSelection::Explicit(AirglowModel::ParanalPalaceV1),
     ] {
         let evaluator = NsbEvaluator::with_config(
             NsbModelConfig::generic_clear_sky().with_airglow_selection(selection),
         )
         .unwrap();
-        assert!(
-            matches!(evaluator.evaluate(&query), Err(nsb::NsbError::OutOfRange(message)) if message.contains("zenith distance <= 60"))
-        );
-        assert!(
-            matches!(evaluator.integrate_band(&query, lower, upper), Err(nsb::NsbError::OutOfRange(message)) if message.contains("zenith distance <= 60"))
+        assert_eq!(evaluator.evaluate(&query).unwrap().integrated.value(), 0.0);
+        assert_eq!(
+            evaluator
+                .integrate_band(&query, lower, upper)
+                .unwrap()
+                .value(),
+            0.0
         );
     }
-
-    // The historical continuum explicitly permits high zenith distances. By day it
-    // has nothing to give.
-    let continuum = NsbEvaluator::with_config(
-        NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1),
-    )
-    .unwrap();
-    assert_eq!(continuum.evaluate(&query).unwrap().integrated.value(), 0.0);
-    assert_eq!(
-        continuum
-            .integrate_band(&query, lower, upper)
-            .unwrap()
-            .value(),
-        0.0
-    );
 }
 
 #[test]
-fn automatic_and_explicit_oxygen_return_identical_domain_errors() {
+fn automatic_and_explicit_oxygen_agree_where_they_are_extrapolated() {
     let location = observer(-70.4044, -24.6275, 2635.0);
-    let query = PointQuery::new(location, time(), Target::new(90.0 * DEG, location.lat()))
+    // About 22° above the horizon.
+    let query = PointQuery::new(location, time(), Target::new(15.0 * DEG, location.lat()))
         .with_components(ComponentMask::AIRGLOW);
-    for selection in [
+    let [automatic, explicit] = [
         AirglowSelection::Automatic,
         AirglowSelection::Explicit(REFERENCE_MODEL),
-    ] {
-        let evaluator = NsbEvaluator::with_config(
-            NsbModelConfig::generic_clear_sky().with_airglow_selection(selection),
-        )
-        .unwrap();
-        assert!(
-            matches!(evaluator.evaluate(&query), Err(nsb::NsbError::OutOfRange(message)) if message.contains("zenith distance <= 60"))
-        );
-    }
-    assert!(NsbEvaluator::with_config(
-        NsbModelConfig::generic_clear_sky().with_airglow_model(AirglowModel::ParanalPalaceV1)
-    )
-    .unwrap()
-    .evaluate(&query)
-    .is_ok());
+    ]
+    .map(|selection| {
+        let config = NsbModelConfig::generic_clear_sky().with_airglow_selection(selection);
+        let result = NsbEvaluator::with_config(config)
+            .unwrap()
+            .evaluate(&query)
+            .unwrap();
+        let domain = result.components[0].metadata.airglow_zenith_domain.as_ref();
+        assert!(domain.unwrap().extrapolated());
+        result.integrated
+    });
+    assert_eq!(automatic, explicit);
 }

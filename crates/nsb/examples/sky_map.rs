@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ComponentMask::DEFAULT,
     )?;
 
-    // The default airglow model has no value below 30° of altitude.
+    // Below 30° of altitude airglow is an extrapolation, so the map stops there.
     let azimuths = (0..360).step_by(45);
     let mut darkest = (f64::INFINITY, HorizontalTarget::new(90.0 * DEG, 0.0 * DEG));
     println!("Radiance in ph/(cm² ns sr), by azimuth from the north through the east");

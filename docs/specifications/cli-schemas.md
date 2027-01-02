@@ -41,7 +41,12 @@ Identifier: `nsb-cli-window-json-v1`.
 
 The output includes the same version/model audit block, selected component
 metadata, requested bounds, and periods. Periods use RFC3339 UTC timestamps and
-seconds.
+seconds. `airglow_extrapolation_possible` is true when airglow is selected and the
+target floor lies below 30° of altitude.
+
+In point JSON, an evaluated airglow component has `airglow_zenith_domain`, with
+`zenith_distance_deg`, `scattering_fit_max_zenith_distance_deg`, `extrapolated` and
+`limitation`. Point CSV keeps its columns: the same record is in `provenance`.
 
 ## Point CSV v1
 

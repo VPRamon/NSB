@@ -64,6 +64,20 @@ impl ThresholdQuery {
         }
     }
 
+    /// Whether this search can look where airglow is extrapolated: airglow is selected
+    /// and the target floor, if any, lies below 30° of altitude.
+    ///
+    /// It says nothing about the periods that a search finds. See
+    /// [`AirglowZenithDomainDiagnostic`](crate::components::airglow::AirglowZenithDomainDiagnostic).
+    pub fn may_extrapolate_airglow(&self) -> bool {
+        let lowest_fitted =
+            Degrees::new(90.0) - airglow::AirglowZenithDomainDiagnostic::FIT_MAX_ZENITH_DISTANCE;
+        self.components.contains(ComponentMask::AIRGLOW)
+            && self
+                .target_altitude_floor
+                .is_none_or(|floor| floor < lowest_fitted)
+    }
+
     /// Restrict or expand the composed contributors.
     pub fn with_components(mut self, components: ComponentMask) -> Self {
         self.components = components;

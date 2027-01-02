@@ -377,24 +377,16 @@ fn assert_out_of_range(err: crate::error::NsbError) {
 }
 
 #[test]
-fn the_zenith_limit_of_oxygen_comes_before_any_zero() {
+fn oxygen_is_zero_only_by_day_or_below_the_horizon() {
     let emission = AirglowEmission::of(AirglowModel::ParanalPalaceOxygenV1).unwrap();
     let model = with_emission(paranal(), emission);
     let [night, daylight] = ["2023-09-04T01:48:00Z", "2023-09-04T16:00:00Z"];
-    let out = at_altitude(&model, daylight, 60.0).unwrap();
-    assert_eq!(out.integrated, BandPhotonRadiance::zero());
+    let low = at_altitude(&model, night, 15.0).unwrap();
+    assert!(low.integrated > BandPhotonRadiance::zero());
 
-    for (time, altitude) in [
-        (night, 15.0),
-        (night, -20.0),
-        (daylight, 15.0),
-        (daylight, -20.0),
-    ] {
-        let err = at_altitude(&model, time, altitude)
-            .expect_err("a direction outside the model must not silently become zero");
-        assert!(
-            matches!(err, crate::error::NsbError::OutOfRange(message) if message.contains("zenith distance <= 60"))
-        );
+    for (time, altitude) in [(night, -20.0), (daylight, 15.0), (daylight, -20.0)] {
+        let out = at_altitude(&model, time, altitude).unwrap();
+        assert_eq!(out.integrated, BandPhotonRadiance::zero());
     }
 }
 

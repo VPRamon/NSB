@@ -106,9 +106,9 @@ See the [external manifest contract](../nsb_components/starlight/external-manife
 ## Airglow
 
 Automatic Airglow in v0.2.0 combines the bundled PALACE continuum template
-with experimental Og/Or Oxygen lines. It is limited to zenith distance ≤60°
-and standard continuum geometry, also by day; unsupported
-queries fail rather than silently returning continuum or zero. Explicit
+with experimental Og/Or Oxygen lines and the standard continuum geometry. Beyond
+60° from the zenith the scattering is an extrapolation without validation, which the
+component metadata marks. Explicit
 `ParanalPalaceV1` keeps the historical continuum-only model. The default
 continuum Van Rhijn thin shell represents 88 km. The explicit continuum model
 also permits a validated, checksum-pinned vertical emission profile; spherical

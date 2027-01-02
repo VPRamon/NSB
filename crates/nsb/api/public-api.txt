@@ -88,6 +88,12 @@ pub nsb::components::airglow::AirglowWavelengthApplicability::max: qtty_core::un
 pub nsb::components::airglow::AirglowWavelengthApplicability::min: qtty_core::units::length::Nanometers
 impl nsb::components::airglow::AirglowWavelengthApplicability
 pub fn nsb::components::airglow::AirglowWavelengthApplicability::new(min: qtty_core::units::length::Nanometers, max: qtty_core::units::length::Nanometers, band: impl core::convert::Into<alloc::string::String>) -> Self
+#[non_exhaustive] pub struct nsb::components::airglow::AirglowZenithDomainDiagnostic
+pub nsb::components::airglow::AirglowZenithDomainDiagnostic::zenith_distance_deg: f64
+impl nsb::components::airglow::AirglowZenithDomainDiagnostic
+pub const nsb::components::airglow::AirglowZenithDomainDiagnostic::FIT_MAX_ZENITH_DISTANCE: qtty_core::units::angular::Degrees
+pub const nsb::components::airglow::AirglowZenithDomainDiagnostic::LIMITATION: &str
+pub fn nsb::components::airglow::AirglowZenithDomainDiagnostic::extrapolated(&self) -> bool
 #[non_exhaustive] pub struct nsb::components::airglow::OxygenF107DomainDiagnostic
 pub nsb::components::airglow::OxygenF107DomainDiagnostic::applied_sfu: f64
 pub nsb::components::airglow::OxygenF107DomainDiagnostic::training_range_high_sfu: f64
@@ -1019,6 +1025,7 @@ pub nsb::NsbComponentDescriptor::name: &'static str
 pub nsb::NsbComponentMetadata::airglow_evaluation: core::option::Option<nsb::components::airglow::AirglowEvaluationOutcome>
 pub nsb::NsbComponentMetadata::airglow_geometry: core::option::Option<nsb::components::airglow::AirglowGeometryMetadata>
 pub nsb::NsbComponentMetadata::airglow_selection: core::option::Option<nsb::components::airglow::AirglowSelectionMetadata>
+pub nsb::NsbComponentMetadata::airglow_zenith_domain: core::option::Option<nsb::components::airglow::AirglowZenithDomainDiagnostic>
 pub nsb::NsbComponentMetadata::band_diagnostic: nsb::BandDiagnostic
 pub nsb::NsbComponentMetadata::oxygen_f107_domain: core::option::Option<nsb::components::airglow::OxygenF107DomainDiagnostic>
 pub nsb::NsbComponentMetadata::provenance: alloc::borrow::Cow<'static, str>
@@ -1177,6 +1184,7 @@ pub nsb::ThresholdQuery::window: tempoch_core::period::Period<tempoch_core::mode
 impl nsb::ThresholdQuery
 pub const nsb::ThresholdQuery::DEFAULT_SUN_ALTITUDE_CEILING: qtty_core::units::angular::Degrees
 pub const nsb::ThresholdQuery::DEFAULT_TARGET_ALTITUDE_FLOOR: qtty_core::units::angular::Degrees
+pub fn nsb::ThresholdQuery::may_extrapolate_airglow(&self) -> bool
 pub fn nsb::ThresholdQuery::new(observer: nsb::Observer, target: impl core::convert::Into<nsb::TargetDirection>, window: tempoch_core::period::Period<tempoch_core::model::scale::UTC>, threshold: qtty_core::units::radiometry::PhotonsPerSquareCentimeterNanosecondSteradian) -> Self
 pub fn nsb::ThresholdQuery::with_components(self, components: nsb::ComponentMask) -> Self
 pub fn nsb::ThresholdQuery::with_sun_altitude_ceiling(self, sun_altitude_ceiling: core::option::Option<qtty_core::units::angular::Degrees>) -> Self

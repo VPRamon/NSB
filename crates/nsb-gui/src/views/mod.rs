@@ -114,13 +114,6 @@ impl Results {
             return "The target is below the horizon.".into();
         }
         if shown.contains(Component::Airglow) {
-            if let Some(limit) = scenario
-                .model
-                .airglow_min_altitude()
-                .filter(|limit| altitude < *limit)
-            {
-                return format!("Oxygen airglow is not defined below {limit}° altitude.");
-            }
             if let Some(Err(message)) = self.series.as_ref().map(|series| &series.solar_flux) {
                 return message.clone();
             }
@@ -146,12 +139,12 @@ pub fn no_night_reason(scenario: &Scenario) -> Option<String> {
     ))
 }
 
-/// Whether the Oxygen limit applies to the totals being shown.
+/// Altitude below which the totals being shown rest on extrapolated airglow.
 pub fn active_airglow_limit(scenario: &Scenario) -> Option<f64> {
     scenario
-        .model
-        .airglow_min_altitude()
-        .filter(|_| scenario.shown().contains(Component::Airglow))
+        .shown()
+        .contains(Component::Airglow)
+        .then_some(ModelChoice::AIRGLOW_FITTED_MIN_ALTITUDE)
 }
 
 /// Total of the shown components.

@@ -318,8 +318,8 @@ impl Default for ModelChoice {
 }
 
 impl ModelChoice {
-    /// Lowest altitude at which the Oxygen airglow model is defined.
-    pub const OXYGEN_MIN_ALTITUDE: f64 = 30.0;
+    /// Altitude below which the scattering of airglow is extrapolated.
+    pub const AIRGLOW_FITTED_MIN_ALTITUDE: f64 = 30.0;
 
     pub fn config(&self) -> NsbModelConfig {
         let mut config = NsbModelConfig::generic_clear_sky()
@@ -334,11 +334,6 @@ impl ModelChoice {
         }
         site_profiles::apply(config, self.atmosphere.token())
             .expect("every Atmosphere variant names a known profile")
-    }
-
-    /// Altitude limit of the selected airglow model, if it has one.
-    pub fn airglow_min_altitude(&self) -> Option<f64> {
-        (self.airglow != Some(AirglowModel::ParanalPalaceV1)).then_some(Self::OXYGEN_MIN_ALTITUDE)
     }
 
     /// The part of the choice that `component` depends on.
